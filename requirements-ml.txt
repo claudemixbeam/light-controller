@@ -23,7 +23,7 @@ madmom @ git+https://github.com/CPJKU/madmom.git
 BeatNet
 
 # PANNs sound tagger (Cnn14). The first start downloads ~330 MB of weights
-# to ~/panns_data.
+# to models/ in the repo root (git-ignored).
 panns-inference
 
 # YAMNet sound tagger, an alternative to PANNs. Uncomment to use it.

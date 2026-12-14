@@ -133,9 +133,10 @@ Install notes:
 - If pip refuses BeatNet's old pins (`numba==0.54.1`), use
   `python -m pip install --no-deps BeatNet`. pyaudio, which BeatNet imports, is
   not needed: the app supplies a stand-in when it is missing.
-- PANNs needs 327 MB of weights in `~/panns_data`. `setup_ml.py` (or the app on
-  first start) fetches them from a Hugging Face mirror first, because the official
-  host (Zenodo) is often throttled to well under 1 MB/s, and falls back to Zenodo.
+- PANNs needs 327 MB of weights in `models/` at the repo root (git-ignored).
+  `setup_ml.py` (or the app on first start) fetches them from a Hugging Face mirror
+  first, because the official host (Zenodo) is often throttled to well under
+  1 MB/s, and falls back to Zenodo.
   Either way the file is checked against the MD5 published on the Zenodo record,
   so a bad or altered file is deleted, not loaded. Downloads resume after drops and
   restarts. You can also download `Cnn14_mAP=0.431.pth` yourself and put it in
@@ -224,6 +225,7 @@ light-controller/
 ├── README.md           This file
 ├── AGENTS.md           Rules for AI coding agents working in this repo
 ├── config/             Runtime data: config.json, presets.json, nodes.json
+├── models/             Downloaded ML model weights (git-ignored, created on first use)
 ├── static/             Web UI (index.html, sw.js); static/vendor/ is third-party, do not edit
 ├── tests/              Python unit tests and test vectors
 │   └── js/             Node client tests and the optional Playwright check

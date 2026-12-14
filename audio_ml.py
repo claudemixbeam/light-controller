@@ -66,7 +66,9 @@ MADMOM_RATE = 44100
 PANNS_RATE = 32000
 YAMNET_RATE = 16000
 
-PANNS_DATA_DIR = Path.home() / "panns_data"
+# Downloaded model files live in models/ at the repo root (git-ignored),
+# not in panns_inference's default ~/panns_data.
+PANNS_DATA_DIR = Path(__file__).resolve().parent / "models"
 PANNS_CHECKPOINT = PANNS_DATA_DIR / "Cnn14_mAP=0.431.pth"
 PANNS_LABELS_CSV = PANNS_DATA_DIR / "class_labels_indices.csv"
 PANNS_CHECKPOINT_URL = "https://zenodo.org/records/3987831/files/Cnn14_mAP=0.431.pth?download=1"
@@ -744,7 +746,7 @@ def fetch_panns(
     on_bytes: Callable[[int, int | None, float], None] | None = None,
     on_source: Callable[[str], None] | None = None,
 ) -> None:
-    """Put the PANNs labels and Cnn14 weights in ``~/panns_data``.
+    """Put the PANNs labels and Cnn14 weights in ``models/``.
 
     Tries the fast mirror first and Zenodo next; every source is checked
     against the official MD5. A partial file is resumed from whichever
@@ -781,6 +783,34 @@ def fetch_panns(
 
 def _import_error(name: str, exc: BaseException) -> BackendUnavailable:
     return BackendUnavailable(f"{name}: {type(exc).__name__}: {exc}")
+
+
+def _provide_panns_config() -> None:
+    """panns_inference.config reads its labels from ``~/panns_data`` when it is
+    imported (and tries to fetch them there with `wget`). Supply that module
+    from the copy in ``models/`` instead, with the same names, so the package
+    never touches the home folder."""
+    import sys
+    import types
+
+    name = "panns_inference.config"
+    if name in sys.modules:
+        return
+    with open(PANNS_LABELS_CSV, newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))[1:]
+    ids = [row[1] for row in rows]
+    labels = [row[2] for row in rows]
+    module = types.ModuleType(name)
+    module.sample_rate = PANNS_RATE
+    module.labels_csv_path = str(PANNS_LABELS_CSV)
+    module.labels = labels
+    module.ids = ids
+    module.classes_num = len(labels)
+    module.lb_to_ix = {label: i for i, label in enumerate(labels)}
+    module.ix_to_lb = dict(enumerate(labels))
+    module.id_to_ix = {item: i for i, item in enumerate(ids)}
+    module.ix_to_id = dict(enumerate(ids))
+    sys.modules[name] = module
 
 
 def _provide_pyaudio_stub() -> None:
@@ -924,6 +954,7 @@ class PannsBackend:
             on_status("downloading")
             fetch_panns(on_progress=on_status, stop=stop)
         on_status("loading")
+        _provide_panns_config()
         from panns_inference import AudioTagging, labels
 
         self.labels = [str(item) for item in labels]

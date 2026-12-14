@@ -569,6 +569,38 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual((folder / "cnn14.pth").read_bytes(), self.PAYLOAD)
         self.assertTrue(audio_ml.panns_ready())
 
+    def test_panns_files_live_in_models_at_the_repo_root(self):
+        from pathlib import Path
+
+        root = Path(audio_ml.__file__).resolve().parent
+        self.assertEqual(audio_ml.PANNS_DATA_DIR, root / "models")
+        self.assertEqual(audio_ml.PANNS_CHECKPOINT.parent, root / "models")
+        self.assertEqual(audio_ml.PANNS_LABELS_CSV.parent, root / "models")
+
+    def test_panns_config_comes_from_the_models_folder(self):
+        import sys
+        from pathlib import Path
+
+        csv_path = Path(self.tmp.name) / "labels.csv"
+        csv_path.write_text(
+            'index,mid,display_name\n0,/m/09x0r,"Speech"\n1,/m/04rlf,"Music"\n',
+            encoding="utf-8",
+        )
+        name = "panns_inference.config"
+        saved = sys.modules.pop(name, None)
+        self.addCleanup(sys.modules.pop, name, None)
+        if saved is not None:
+            self.addCleanup(sys.modules.__setitem__, name, saved)
+        with mock.patch.object(audio_ml, "PANNS_LABELS_CSV", csv_path):
+            audio_ml._provide_panns_config()
+        config = sys.modules[name]
+        self.assertEqual(config.labels, ["Speech", "Music"])
+        self.assertEqual(config.classes_num, 2)
+        self.assertEqual(config.sample_rate, 32000)
+        self.assertEqual(config.lb_to_ix["Music"], 1)
+        self.assertEqual(config.ix_to_id[0], "/m/09x0r")
+        self.assertEqual(config.labels_csv_path, str(csv_path))
+
     def test_existing_file_is_not_downloaded_again(self):
         self.target.write_bytes(self.PAYLOAD)
         audio_ml._download(self.url, self.target, min_bytes=10)

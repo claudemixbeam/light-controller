@@ -33,6 +33,13 @@ const lib = new Function(
   "\nreturn { audClamp, audShapeCurve, audWashLevel, audSimulate };"
 )();
 
+// eslint-disable-next-line no-new-func
+const eq = new Function(
+  "const EQ_SHAPES = [\"sharp\", \"soft\", \"smooth\"];\n" +
+  ["eqShapeOf", "eqShapeTiming", "eqBlur"].map(extractFunction).join("\n") +
+  "\nreturn { eqShapeOf, eqShapeTiming, eqBlur };"
+)();
+
 let failures = 0;
 function check(name, ok) {
   if (!ok) {
@@ -52,6 +59,18 @@ check("bass_pulse formula", near(
 check("presence scales output", near(lib.audWashLevel(0.5, 0.8, 0.5, base), lib.audWashLevel(0.5, 0.8, 1, base) * 0.5));
 check("silence sits at base glow", near(lib.audWashLevel(0, 0, 1, base), 0.30));
 check("max is at least base + 5%", near(lib.audWashLevel(1, 1, 1, { ...base, min_brightness: 0.6, max_brightness: 0.2 }), 0.6 + 0.8 * 0.05));
+
+// Spectrum shape: sharp is raw and instant, smooth spreads more than soft.
+check("unknown shape falls back to soft", eq.eqShapeOf("blobby") === "soft" && eq.eqShapeOf(null) === "soft");
+check("sharp has no easing", eq.eqShapeTiming("sharp", false).attackTau === 0 && eq.eqShapeTiming("sharp", false).releaseTau === 0);
+check("smooth falls slower than soft", eq.eqShapeTiming("smooth", false).releaseTau > eq.eqShapeTiming("soft", false).releaseTau);
+{
+  const spike = [0, 0, 0, 1, 0, 0, 0];
+  const out = (shape) => eq.eqBlur(spike, new Array(spike.length).fill(0), shape);
+  check("sharp keeps raw bins", out("sharp").join() === spike.join());
+  check("soft is the 1-2-1 blur", near(out("soft")[3], 0.5) && near(out("soft")[2], 0.25) && near(out("soft")[1], 0));
+  check("smooth spreads two bins", near(out("smooth")[3], 6 / 16) && near(out("smooth")[1], 1 / 16));
+}
 
 // Curves match shape_envelope_curve.
 check("cubic curve", near(lib.audShapeCurve(0.5, "cubic"), Math.pow(0.5, 1.85)));

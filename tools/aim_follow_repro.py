@@ -51,7 +51,7 @@ async def fake_send_raw(message: str) -> bool:
 
 app.qlc.send_raw = fake_send_raw  # type: ignore[assignment]
 
-cfg_json = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+cfg_json = json.loads((ROOT / "config" / "config.json").read_text(encoding="utf-8"))
 FIXTURES = [f for f in app.state.fixtures if str(f.get("mode")).upper() == "MOVING"]
 TRUSSES = app.state.trusses
 ACFG = aim.normalize_config(app.state.aim_config)

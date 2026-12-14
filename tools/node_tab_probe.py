@@ -1,6 +1,6 @@
 """Restore the user's graph: remove the two Value nodes my probe added (ids 18, 19),
 then push the corrected graph through the app's own WS protocol."""
-# Run from the repo root (reads and writes ./nodes.json): python tools/node_tab_probe.py
+# Run from the repo root (reads and writes ./config/nodes.json): python tools/node_tab_probe.py
 import json
 from playwright.sync_api import sync_playwright
 
@@ -8,7 +8,7 @@ URL = "http://127.0.0.1:8000/"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 # 1. Build the restored graph (drop the probe-added Value nodes and their links)
-with open("nodes.json", encoding="utf-8") as f:
+with open("config/nodes.json", encoding="utf-8") as f:
     g = json.load(f)
 drop = {n["id"] for n in g["nodes"] if n["type"] == "input.value"}
 g["nodes"] = [n for n in g["nodes"] if n["id"] not in drop]
@@ -53,7 +53,7 @@ with sync_playwright() as p:
     browser.close()
 
 # 2. Fix nodes.json on disk to match (the server saves on set_graph, but be sure)
-with open("nodes.json", "w", encoding="utf-8", newline="\n") as f:
+with open("config/nodes.json", "w", encoding="utf-8", newline="\n") as f:
     json.dump(g, f, indent=2)
     f.write("\n")
-print("nodes.json restored")
+print("config/nodes.json restored")

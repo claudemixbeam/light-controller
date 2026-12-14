@@ -17,7 +17,7 @@ from unittest import mock
 
 import app
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent  # repo root (this file lives in tests/)
 
 PROBE = """
 import app

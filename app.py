@@ -122,6 +122,9 @@ AUDIO_SETTLE_SEC = 0.15
 # Absolute per-channel pacing: at most one CH write per 50 ms (20 Hz).
 # The DMX frame rate stays ~45 Hz and the latest value always wins.
 CH_SEND_MIN_INTERVAL_SEC = 0.05
+
+# All White overlay level (runtime-only feature; see state.white_universes).
+ALL_WHITE_LEVEL = 255
 QLC_SEND_TIMEOUT_SEC = 0.5
 DMX_FRAME_SEC = 0.022
 
@@ -175,7 +178,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.10,
         "max_speed_deg_s": 300,
         "release_sec": 1.0,
         "follow_hold": True,
@@ -882,6 +885,10 @@ class RigState:
         # is generated first and these values are layered on top each tick.
         self.manual_channels: dict[tuple[int, int], int] = {}
 
+        # Universes forced to full white by the All White button. Runtime-only:
+        # never saved to config or presets, a server restart means off.
+        self.white_universes: set[int] = set()
+
         # Spectrum subscription and the latest immutable bins. The audio
         # thread replaces the tuple in one assignment; nothing mutates it.
         self.spectrum_wanted: bool = False
@@ -918,6 +925,10 @@ class RigState:
 
     def set_manual_channel(self, global_ch: int, value: int) -> None:
         self.manual_channels[channel_key(global_ch)] = max(0, min(255, int(value)))
+
+    def clear_white_universe(self, universe: int) -> None:
+        """Blackout for one universe also releases that universe's white."""
+        self.white_universes.discard(int(universe))
 
     def replace_fixtures(self, fixtures: list[dict[str, Any]]) -> None:
         """Swap the fixture list and drop state for channels it no longer uses.
@@ -1265,7 +1276,12 @@ class QlcBridge:
                         pass
                 return False
 
-    async def set_channels(self, updates: list[tuple[int, int]], force: bool = False) -> None:
+    async def set_channels(
+        self,
+        updates: list[tuple[int, int]],
+        force: bool = False,
+        aim_channels: set[int] | None = None,
+    ) -> None:
         now = time.monotonic()
         if not force and self.send_lock.locked():
             # A poll/status send is already in flight; skip this frame instead
@@ -1301,6 +1317,11 @@ class QlcBridge:
             if force or previous != clamped_val:
                 delta = 255 if previous is None else abs(clamped_val - previous)
                 manual = channel_key(clamped_ch) in state.manual_channels
+                # Aim-driven pan/tilt bypass the sub-delta dead-band: a moving
+                # head needs every level. The 0.05 s pacing still applies (the
+                # value is re-offered on the next 22 ms frame, so nothing is
+                # lost), which keeps Aim at about 20 Hz or better.
+                aim_driven = bool(aim_channels) and clamped_ch in aim_channels
                 due = (
                     force
                     or previous is None
@@ -1316,7 +1337,7 @@ class QlcBridge:
                     and previous is not None
                     and clamped_val not in (0, 255)
                     and not settled
-                    and (delta < AUDIO_SEND_MIN_DELTA or not due)
+                    and (not due or (delta < AUDIO_SEND_MIN_DELTA and not aim_driven))
                 ):
                     continue
                 self.last_sent[clamped_ch] = clamped_val
@@ -2214,6 +2235,94 @@ def compute_fixture_channels(fx: dict[str, Any], index: int, phase: float) -> li
     return nodegraph.fixture_channels_from_values(fx, current_look_values(fx, index, phase))
 
 
+def all_white_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
+    """Channels All White writes for one fixture, from its channel layout.
+
+    RGB: R,G,B.  DRGBW: dimmer,R,G,B,W.  MOVING: dimmer,R,G,B,W only —
+    pan/tilt stay with the engine and Aim.
+    """
+    base = (int(fixture.get("universe", 1)) - 1) * 512 + int(fixture.get("start_addr", 1))
+    mode = str(fixture.get("mode", "")).upper()
+    if mode == "RGB":
+        return (base, base + 1, base + 2)
+    if mode == "MOVING":
+        return (base + 2, base + 3, base + 4, base + 5, base + 6)
+    return (base, base + 1, base + 2, base + 3, base + 4)
+
+
+def all_white_frame(
+    fixtures: list[dict[str, Any]],
+    universes: set[int] | None,
+    level: int = ALL_WHITE_LEVEL,
+) -> list[tuple[int, int]]:
+    """Explicit white channels for every fixture in a white universe."""
+    if not universes:
+        return []
+    frame: list[tuple[int, int]] = []
+    seen: set[int] = set()
+    for fixture in fixtures:
+        if int(fixture.get("universe", 1)) not in universes:
+            continue
+        for channel in all_white_channels_for_fixture(fixture):
+            if channel in seen:
+                continue
+            seen.add(channel)
+            frame.append((channel, level))
+    return frame
+
+
+def all_white_release_frame(
+    fixtures: list[dict[str, Any]],
+    universes: set[int] | None,
+    manual_channels: dict[tuple[int, int], int],
+    audio_on: bool,
+) -> list[tuple[int, int]]:
+    """Transition frame for releasing white.
+
+    With audio ON the engine resumes, so nothing is sent.  With audio OFF the
+    dimmer/colour channels white wrote are zeroed — unless a manual override
+    exists, which is restored instead.  Pan/tilt are never written.
+    """
+    if audio_on or not universes:
+        return []
+    manual_values = {
+        (universe - 1) * 512 + channel: value
+        for (universe, channel), value in manual_channels.items()
+    }
+    frame: list[tuple[int, int]] = []
+    seen: set[int] = set()
+    for fixture in fixtures:
+        if int(fixture.get("universe", 1)) not in universes:
+            continue
+        for channel in all_white_channels_for_fixture(fixture):
+            if channel in seen:
+                continue
+            seen.add(channel)
+            frame.append((channel, manual_values.get(channel, 0)))
+    return frame
+
+
+def apply_all_white(
+    updates: list[tuple[int, int]],
+    fixtures: list[dict[str, Any]],
+    universes: set[int] | None,
+) -> list[tuple[int, int]]:
+    """Overlay full white on a DMX frame; runs LAST so white beats everything.
+
+    Only fixture dimmer/colour channels are written, never pan/tilt, so Aim
+    and the engine keep steering while a head shows white.
+    """
+    if not universes:
+        return updates
+    values = dict(updates)
+    for fixture in fixtures:
+        if int(fixture.get("universe", 1)) not in universes:
+            continue
+        for channel in all_white_channels_for_fixture(fixture):
+            values[channel] = ALL_WHITE_LEVEL
+    return list(values.items())
+
+
 def apply_manual_channels(
     updates: list[tuple[int, int]],
     manual: dict[tuple[int, int], int],
@@ -2252,6 +2361,73 @@ def build_engine_updates(now: float, phase: float) -> list[tuple[int, int]]:
     return updates
 
 
+def aim_head_statuses(
+    fixtures: list[dict[str, Any]],
+    manual_channels: dict[tuple[int, int], int],
+    held: set[int],
+    blackout: bool,
+) -> dict[str, str]:
+    """Per moving-head Aim status: ok / manual / held / audio_sync_off / blackout."""
+    statuses: dict[str, str] = {}
+    for fixture in fixtures:
+        if str(fixture.get("mode", "")).upper() != "MOVING":
+            continue
+        name = str(fixture.get("id", "?"))
+        if blackout:
+            statuses[name] = "blackout"
+        elif not fixture.get("audio_sync", True):
+            statuses[name] = "audio_sync_off"
+        else:
+            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
+                fixture.get("start_addr", 1)
+            )
+            if channel_key(base) in manual_channels or channel_key(base + 1) in manual_channels:
+                statuses[name] = "manual"
+            elif base in held or base + 1 in held:
+                statuses[name] = "held"
+            else:
+                statuses[name] = "ok"
+    return statuses
+
+
+def aim_blockers_payload(
+    fixtures: list[dict[str, Any]],
+    manual_channels: dict[tuple[int, int], int],
+    held: set[int],
+    blackout: bool,
+) -> dict[str, str] | None:
+    """Blocked heads only; None when Aim is off or every head can follow."""
+    if state.aim.mode == "off":
+        return None
+    blocked = {
+        name: status
+        for name, status in aim_head_statuses(
+            fixtures, manual_channels, held, blackout
+        ).items()
+        if status != "ok"
+    }
+    return blocked or None
+
+
+_aim_head_status: dict[str, str] = {}
+
+
+def log_aim_head_status(
+    fixtures: list[dict[str, Any]],
+    manual_channels: dict[tuple[int, int], int],
+    held: set[int],
+    blackout: bool,
+) -> None:
+    """Log per-head Aim status transitions (manual/held/blackout win over Aim)."""
+    for name, status in aim_head_statuses(
+        fixtures, manual_channels, held, blackout
+    ).items():
+        if _aim_head_status.get(name) != status:
+            old = _aim_head_status.get(name, "init")
+            _aim_head_status[name] = status
+            vlog(1, f"[Aim] head {name}: {old} -> {status}", f"aim_head_{name}")
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
     start_time = time.monotonic()
@@ -2285,10 +2461,23 @@ async def dmx_loop() -> None:
             held = qlc.held_channels()
             if held:
                 updates = drop_held_channels(updates, held)
+            # All White runs last: it beats engine, Aim, manual and holds.
+            updates = apply_all_white(
+                updates, state.fixtures, state.white_universes
+            )
+            if VERBOSE >= 1:
+                log_aim_head_status(
+                    state.fixtures,
+                    state.manual_channels,
+                    held,
+                    state.audio_paused_by_blackout,
+                )
             if updates:
                 if VERBOSE >= 1:
                     phase0_stats.note_dmx_frame(time.monotonic())
-                await qlc.set_channels(updates)
+                await qlc.set_channels(
+                    updates, aim_channels=state.aim_layer.last_channels
+                )
 
         delay = next_frame - time.monotonic()
         if delay > 0:
@@ -2334,6 +2523,7 @@ async def telemetry_loop() -> None:
             "qlc_connected": state.qlc_connected,
             "audio_enabled": state.audio_enabled,
             "audio_paused_by_blackout": state.audio_paused_by_blackout,
+            "all_white": sorted(state.white_universes),
             "audio_device": state.audio_device_name,
             "audio_error": state.audio_error,
             "config_version": state.config_version,
@@ -2354,6 +2544,14 @@ async def telemetry_loop() -> None:
         aim_payload = aim_telemetry_payload()
         if aim_payload is not None:
             payload["aim"] = aim_payload
+            blockers = aim_blockers_payload(
+                state.fixtures,
+                state.manual_channels,
+                qlc.held_channels(),
+                state.audio_paused_by_blackout,
+            )
+            if blockers:
+                payload["aim_blockers"] = blockers
         if functions_version != last_functions_version:
             payload["functions"] = state.functions
             last_functions_version = functions_version
@@ -2375,6 +2573,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_error": state.config_error,
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
+        "all_white": sorted(state.white_universes),
         "audio_mode": state.audio_mode,
         "beat_sensitivity": state.beat_sensitivity,
         "attack_rate": state.attack_rate,
@@ -2632,6 +2831,30 @@ async def api_set_channels(payload: ChannelPayload):
     return {"ok": True}
 
 
+async def handle_all_white(on: bool) -> None:
+    """Latch or release the All White overlay with a forced transition frame.
+
+    The forced send (with the adopt/ignore grace set by set_channels) keeps
+    QlcEditDetector from reading our own white values as external QLC+ edits.
+    """
+    async with qlc.frame_lock:
+        if on:
+            state.white_universes = {
+                int(fixture.get("universe", 1)) for fixture in state.fixtures
+            }
+            frame = all_white_frame(state.fixtures, state.white_universes)
+        else:
+            frame = all_white_release_frame(
+                state.fixtures,
+                state.white_universes,
+                state.manual_channels,
+                state.audio_enabled,
+            )
+            state.white_universes.clear()
+        await qlc.set_channels(frame, force=True)
+    await ui_hub.broadcast(get_full_snapshot())
+
+
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
     state.set_audio_enabled(False, blackout=True)
@@ -2646,6 +2869,7 @@ async def api_blackout(universe: int):
     async with qlc.frame_lock:
         zeros.extend(state.take_raw_dmx_release())
         state.manual_channels.clear()
+        state.clear_white_universe(target)
         await qlc.set_channels(zeros, force=True)
     await ui_hub.broadcast(get_full_snapshot())
     return {"ok": True, "universe": target}
@@ -2752,7 +2976,29 @@ async def dashboard_ws(ws: WebSocket):
 
             elif mtype == "set_aim":
                 # Validation lives in AimState: bad input is ignored, never fatal.
-                state.aim.set(msg.get("mode"), msg.get("u"), msg.get("v"))
+                before_aim = state.aim.snapshot()
+                if state.aim.set(msg.get("mode"), msg.get("u"), msg.get("v")):
+                    after_aim = state.aim.snapshot()
+                    if after_aim["mode"] != before_aim["mode"]:
+                        vlog(
+                            1,
+                            f"[Aim] mode {before_aim['mode']} -> {after_aim['mode']} "
+                            f"target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
+                            "aim_mode",
+                        )
+                    elif (after_aim["u"], after_aim["v"]) != (before_aim["u"], before_aim["v"]):
+                        vlog(
+                            1,
+                            f"[Aim] target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
+                            "aim_target",
+                        )
+                else:
+                    vlog(
+                        1,
+                        f"[Aim] rejected set_aim mode={msg.get('mode')!r} "
+                        f"u={msg.get('u')!r} v={msg.get('v')!r}",
+                        "aim_reject",
+                    )
 
             elif mtype == "aim_calibrate":
                 # Read-only: solve and reply, never touch the fixture or config.
@@ -2893,8 +3139,14 @@ async def dashboard_ws(ws: WebSocket):
                 async with qlc.frame_lock:
                     zeros.extend(state.take_raw_dmx_release())
                     state.manual_channels.clear()
+                    state.clear_white_universe(univ)
                     await qlc.set_channels(zeros, force=True)
                 await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "all_white":
+                # Explicit boolean: idempotent, safe with several clients.
+                if isinstance(msg.get("on"), bool):
+                    await handle_all_white(msg["on"])
 
             elif mtype == "toggle_function":
                 fid = int(msg["id"])

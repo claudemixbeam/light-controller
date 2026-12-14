@@ -787,6 +787,7 @@
 
     .top-audio { display: flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; }
     .top-audio-toggle { white-space: nowrap; min-height: 28px; padding: 4px 9px; font-size: 11.5px; }
+    .audio-label-short { display: none; }
     .audio-pause-hint { font-size: 10px; line-height: 1.1; color: var(--amber); white-space: nowrap; }
     .top-meters { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
     .top-meter { display: inline-flex; align-items: center; gap: 3px; }
@@ -803,8 +804,26 @@
     .mini-fill { display: block; height: 100%; width: 0%; }
     .top-blackout { display: inline-flex; align-items: stretch; gap: 3px; flex: 0 0 auto; }
     .top-blackout button { min-height: 28px; padding: 3px 8px; font-size: 11px; border-radius: 5px; }
+    .top-white { display: inline-flex; align-items: stretch; flex: 0 0 auto; }
+    .top-white button {
+      min-height: 28px; padding: 3px 8px; font-size: 11px; border-radius: 5px;
+      background: #f4f4f5; border-color: #d4d4d8; color: #18181b;
+    }
+    .top-white button:hover { background: #ffffff; border-color: #a1a1aa; }
+    .top-white button[aria-pressed="true"] {
+      background: #ffffff; border-color: var(--sky);
+      box-shadow: 0 0 0 1px var(--sky), 0 0 12px rgba(14, 165, 239, 0.5);
+    }
     .danger-outline { background: transparent; color: var(--rose); border-color: rgba(244,63,94,0.55); }
     .danger-outline:hover { background: rgba(244,63,94,0.12); border-color: var(--rose); }
+
+    /* The bar must stay one row at every width: items never wrap or shrink,
+       and only below 360px does the bar scroll horizontally. */
+    .topbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .topbar::-webkit-scrollbar { display: none; }
+    .topbar > * { flex-shrink: 0; }
+    /* While paused by blackout the hint takes the meters' slot: no width change. */
+    #audioPauseHint:not([hidden]) ~ #topMeters { display: none; }
 
     /* Tab bar */
     .tabbar {
@@ -1659,12 +1678,41 @@
       .desk-panel .faders-grid { grid-template-columns: repeat(4, minmax(52px, 1fr)); grid-template-rows: repeat(4, minmax(180px, 1fr)); }
       .topbar { gap: 4px; padding: 0 6px; }
       .top-blackout button { padding: 3px 6px; }
+      .top-white button { padding: 3px 6px; }
       .top-meter { gap: 0; }
       .top-meter-label { display: none; }
       .top-meter .mini-track { width: 19px; }
       .top-audio-toggle { padding: 4px 7px; }
       .tab { gap: 4px; padding: 0 6px; font-size: 11px; }
       .tab .icon { width: 13px; height: 13px; }
+    }
+    /* Full status text needs ~975px; below that the badges become dots (tooltips keep the meaning). */
+    @media (max-width: 990px) {
+      .status-cluster { gap: 3px; }
+      .status-cluster .badge { font-size: 0; padding: 3px 5px; gap: 0; }
+    }
+    @media (max-width: 900px) {
+      .top-meter-label { display: none; }
+      .top-meter .mini-track { width: 22px; }
+    }
+    @media (max-width: 820px) {
+      .brand-name { display: none; }
+    }
+    @media (max-width: 640px) {
+      /* Meters are hidden; the hint text would add width, so only the amber tint marks the pause. */
+      .top-meters { display: none; }
+      .audio-pause-hint { display: none; }
+      body.audio-paused #btnAudioToggle { border-color: var(--amber); color: var(--amber); background: rgba(245,158,11,0.12); }
+    }
+    @media (max-width: 540px) {
+      .topbar { gap: 3px; padding: 0 4px; }
+      .status-cluster { gap: 2px; }
+      .seg-btn { padding: 3px 5px; }
+      .top-audio-toggle { padding: 4px 5px; }
+      .top-blackout button { padding: 3px 5px; }
+      .top-white button { padding: 3px 5px; }
+      .audio-label-full { display: none; }
+      .audio-label-short { display: inline; }
     }
 
     /* Node graph editor (Phase 3) */
@@ -1852,6 +1900,7 @@
     body.layout-compact .top-meter-label { display: none; }
     body.layout-compact .mini-track { width: 22px; height: 4px; }
     body.layout-compact .top-blackout button { min-height: 24px; font-size: 10.5px; padding: 1px 6px; }
+    body.layout-compact .top-white button { min-height: 24px; font-size: 10.5px; padding: 1px 6px; }
     body.layout-compact .tab { min-height: 33px; padding: 0 9px; font-size: 10.5px; }
     body.layout-compact .tab .icon { width: 13px; height: 13px; }
     body.layout-compact .tab-content { min-height: 0; }
@@ -1969,7 +2018,7 @@
       .icon-btn { width: 40px; height: 40px; min-height: 40px; }
       .rail-btn { height: 44px; min-height: 44px; }
       .tab { min-height: calc(var(--tabbar-h) - 1px); }
-      .top-blackout button, .top-audio-toggle { min-height: 36px; }
+      .top-blackout button, .top-white button, .top-audio-toggle { min-height: 36px; }
       .fixture-card-top button, .truss-pill button { min-height: 36px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -2037,7 +2086,7 @@
         </div>
 
         <div class="top-audio">
-          <button id="btnAudioToggle" class="primary top-audio-toggle" onclick="toggleAudio()" title="Toggle audio-reactive output">Audio Reactive: ON</button>
+          <button id="btnAudioToggle" class="primary top-audio-toggle" onclick="toggleAudio()" title="Toggle audio-reactive output" aria-label="Audio Reactive: ON"><span class="audio-label-full">Audio Reactive: </span><span class="audio-label-short">Audio: </span><span id="audioToggleState">ON</span></button>
           <span id="audioPauseHint" class="audio-pause-hint" hidden>Paused by blackout</span>
           <div id="topMeters" class="top-meters" aria-hidden="true">
             <span class="top-meter" title="Bass"><span class="top-meter-label">B</span><span class="mini-track"><span id="miniBass" class="mini-fill" style="background:var(--rose);"></span></span></span>
@@ -2051,6 +2100,9 @@
           <button class="danger" onclick="triggerBlackoutAll()" title="Blackout all universes">All</button>
           <button class="danger danger-outline" onclick="triggerBlackoutUniverse(1)" title="Blackout universe 1">U1</button>
           <button class="danger danger-outline" onclick="triggerBlackoutUniverse(2)" title="Blackout universe 2">U2</button>
+        </div>
+        <div class="top-white">
+          <button id="btnAllWhite" aria-pressed="false" onclick="toggleAllWhite()" title="All white: full white on every fixture. Press again to release.">White</button>
         </div>
         <span id="boUniv" hidden>1</span>
       </header>
@@ -2252,6 +2304,7 @@
                 <button type="button" data-aim-mode="click" aria-pressed="false" onclick="setAimMode('click')">Click</button>
                 <button type="button" data-aim-mode="follow" aria-pressed="false" onclick="setAimMode('follow')">Follow</button>
               </div>
+              <p id="aimBlockers" class="hint" hidden></p>
 
               <div class="aim-stage">
                 <h3>Stage</h3>
@@ -2277,8 +2330,8 @@
               </div>
 
               <div class="ctrl-box">
-                <label for="aimGlide"><span>Glide</span><span id="aimGlideValue" class="mono">0.25 s</span></label>
-                <input id="aimGlide" type="range" min="0.05" max="1" step="0.05" value="0.25" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
+                <label for="aimGlide"><span>Glide</span><span id="aimGlideValue" class="mono">0.10 s</span></label>
+                <input id="aimGlide" type="range" min="0.05" max="1" step="0.05" value="0.10" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
               </div>
               <div class="ctrl-box">
                 <label for="aimMaxSpeed"><span>Max speed</span><span id="aimMaxSpeedValue" class="mono">300°/s</span></label>
@@ -3331,6 +3384,9 @@
     function setAudioPauseHint(paused) {
       const el = document.getElementById("audioPauseHint");
       if (el) el.hidden = !paused;
+      document.body.classList.toggle("audio-paused", !!paused);
+      const btn = document.getElementById("btnAudioToggle");
+      if (btn) btn.title = paused ? "Paused by blackout" : "Toggle audio-reactive output";
     }
 
     function setConnectionUi(connected) {
@@ -3373,7 +3429,7 @@
       setLivePill(connected);
       const audioBtn = document.getElementById("btnAudioToggle");
       if (audioBtn) audioBtn.disabled = !connected;
-      document.querySelectorAll(".top-blackout button").forEach((btn) => {
+      document.querySelectorAll(".top-blackout button, .top-white button").forEach((btn) => {
         btn.disabled = !connected;
       });
       const banner = document.getElementById("offlineBanner");
@@ -3414,6 +3470,9 @@
         telemetryRateHz = 0;
         telemetryUiAt = 0;
         lastTelemetryAt = performance.now();
+        // The server loses runtime Aim state on restart/reconnect, so a stale
+        // dedupe key must never swallow the user's next Click/Follow send.
+        aimUi.lastSentKey = "";
         setConnectionUi(true);
       };
 
@@ -3450,6 +3509,7 @@
         } else if (msg.type === "snapshot") {
           const wasAudioEnabled = !!state.audio_enabled;
           state = { ...state, ...msg };
+          if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
           nodeUiOnSnapshot(msg.nodes, msg);
           if (msg.aim) aimApplySnapshot(msg.aim);
           if (msg.aim_cfg) aimApplyConfig(msg.aim_cfg);
@@ -3524,10 +3584,15 @@
             stageAim.mode = "off";
             requestStageDraw();
           }
+          // Heads that cannot follow Aim right now (manual/holds/blackout win).
+          updateAimBlockers(
+            msg.aim_blockers && typeof msg.aim_blockers === "object" ? msg.aim_blockers : null
+          );
           if (typeof msg.audio_paused_by_blackout === "boolean") {
             state.audio_paused_by_blackout = msg.audio_paused_by_blackout;
             setAudioPauseHint(msg.audio_paused_by_blackout);
           }
+          if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
           uiStatus.audioText = msg.audio_error
             ? `Audio Error: ${msg.audio_error}`
             : `Audio Loopback: ${msg.audio_device}`;
@@ -3702,7 +3767,11 @@
     function syncControlsFromState() {
       const btn = document.getElementById("btnAudioToggle");
       if (btn) {
-        btn.textContent = `Audio Reactive: ${state.audio_enabled ? "ON" : "OFF"}`;
+        const label = `Audio Reactive: ${state.audio_enabled ? "ON" : "OFF"}`;
+        const stateTxt = document.getElementById("audioToggleState");
+        if (stateTxt) stateTxt.textContent = state.audio_enabled ? "ON" : "OFF";
+        else btn.textContent = label;
+        btn.setAttribute("aria-label", label);
         btn.className = state.audio_enabled ? "primary top-audio-toggle" : "top-audio-toggle";
         btn.setAttribute("aria-pressed", state.audio_enabled ? "true" : "false");
       }
@@ -5680,6 +5749,21 @@
       for (const u of universes) sendMsg({ type: "blackout", universe: u });
     }
 
+    // ---- All White (latched overlay; server state is the source of truth) ----
+    function syncAllWhiteUi(universes) {
+      const btn = document.getElementById("btnAllWhite");
+      if (!btn) return;
+      const on = Array.isArray(universes) && universes.length > 0;
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+
+    function toggleAllWhite() {
+      if (!liveConnected) return;
+      // No optimistic toggle: the snapshot/telemetry handlers set the state.
+      const on = !(Array.isArray(state.all_white) && state.all_white.length > 0);
+      sendMsg({ type: "all_white", on });
+    }
+
     // ---- Studio tabs, preview settings, compact layout ----
     const LS_PREVIEW_FPS = "lc.previewFps.v1";
     const LS_PREVIEW_QUALITY = "lc.previewQuality.v1";
@@ -6519,7 +6603,7 @@
       stage_width_m: 8.0,
       stage_depth_m: 6.0,
       truss_height_m: 4.5,
-      glide_sec: 0.25,
+      glide_sec: 0.10,
       max_speed_deg_s: 300,
       release_sec: 1.0,
       follow_hold: true
@@ -6536,12 +6620,15 @@
       height_m: null
     };
     const AIM_SEND_INTERVAL_MS = 1000 / 30;
+    // ?aimdebug=1 logs set_aim sends, dedupe skips and snapshot overwrites.
+    const AIM_DEBUG = new URLSearchParams(window.location.search).get("aimdebug") === "1";
 
     const aimUi = {
       cfg: { ...AIM_CONFIG_DEFAULTS },
       mode: "off",
       u: 0.5,
       v: 0.5,
+      hover: null,
       canvas: null,
       ctx: null,
       wrap: null,
@@ -6692,7 +6779,7 @@
       const glideEl = document.getElementById("aimGlide");
       const speedEl = document.getElementById("aimMaxSpeed");
       if (glideEl) {
-        aimUi.cfg.glide_sec = aimClamp(aimNumber(glideEl.value, 0.25), 0.05, 1.0);
+        aimUi.cfg.glide_sec = aimClamp(aimNumber(glideEl.value, 0.10), 0.05, 1.0);
       }
       if (speedEl) {
         aimUi.cfg.max_speed_deg_s = aimClamp(aimNumber(speedEl.value, 300), 30, 720);
@@ -6737,11 +6824,23 @@
 
     function aimApplySnapshot(snapshot) {
       if (!snapshot || typeof snapshot !== "object") return;
+      // A snapshot generated before our latest set_aim must not revert the
+      // newer local mode/target. While a send is pending or just left, the
+      // local state is the source of truth; the server catches up moments
+      // later and the next idle snapshot syncs normally again.
+      if (aimUi.pending || aimUi.sendTimer || performance.now() - aimUi.lastSendAt < 250) {
+        if (AIM_DEBUG) console.debug("[aim] snapshot ignored, local aim is newer", snapshot);
+        return;
+      }
+      const previous = { mode: aimUi.mode, u: aimUi.u, v: aimUi.v };
       aimUi.mode = ["off", "click", "follow"].includes(snapshot.mode) ? snapshot.mode : "off";
       const u = aimNumber(snapshot.u, aimUi.u);
       const v = aimNumber(snapshot.v, aimUi.v);
       aimUi.u = aimClamp(u, 0, 1);
       aimUi.v = aimClamp(v, 0, 1);
+      if (AIM_DEBUG && (previous.mode !== aimUi.mode || previous.u !== aimUi.u || previous.v !== aimUi.v)) {
+        console.debug("[aim] snapshot overwrote local aim", previous, "->", { mode: aimUi.mode, u: aimUi.u, v: aimUi.v });
+      }
       aimSyncModeButtons();
       aimUpdateCursor();
     }
@@ -6776,8 +6875,16 @@
       const key = `${message.mode}:${message.u}:${message.v}`;
       // A click fires pointerdown and pointerup with the same target; sending
       // the identical frame twice would break the 30 Hz coalescing contract.
-      if (key === aimUi.lastSentKey) return;
-      if (sendMsg(message)) aimUi.lastSentKey = key;
+      if (key === aimUi.lastSentKey) {
+        if (AIM_DEBUG) console.debug("[aim] skipped duplicate set_aim", key);
+        return;
+      }
+      if (sendMsg(message)) {
+        if (AIM_DEBUG) console.debug("[aim] sent set_aim", key);
+        aimUi.lastSentKey = key;
+      } else if (AIM_DEBUG) {
+        console.debug("[aim] set_aim dropped, socket not open", key);
+      }
     }
 
     function aimQueueSend(force = false) {
@@ -6809,6 +6916,9 @@
         aimUi.trail = [];
         aimUi.ripples = [];
       } else {
+        // Activating from the mode button: the pointer is not on the canvas,
+        // so prefer the last hover position over a stale previous target.
+        if (aimUi.hover) aimSetTarget(aimUi.hover.u, aimUi.hover.v, false);
         aimStartLoop();
       }
       aimQueueSend(true);
@@ -7208,6 +7318,28 @@
       else hint.textContent = "Click to aim every moving head. Follow mode tracks your cursor.";
     }
 
+    const AIM_BLOCKER_LABELS = {
+      manual: "manual fader",
+      held: "QLC+ edit hold",
+      audio_sync_off: "audio sync off",
+      blackout: "blackout",
+    };
+
+    function updateAimBlockers(blockers) {
+      const el = document.getElementById("aimBlockers");
+      if (!el) return;
+      if (!blockers) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+      }
+      const text = Object.entries(blockers)
+        .map(([id, status]) => `${id}: ${AIM_BLOCKER_LABELS[status] || status}`)
+        .join(" | ");
+      el.textContent = `Not following Aim — ${text}`;
+      el.hidden = false;
+    }
+
     function aimHeadAtEvent(event) {
       const point = aimUvFromEvent(event);
       if (!point) return null;
@@ -7445,6 +7577,7 @@
         if (aimUi.mode === "off") return;
         event.preventDefault();
         aimUi.pointerDown = true;
+        aimUi.hover = aimUvFromEvent(event);
         try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
         aimTargetFromEvent(event, true);
       });
@@ -7455,6 +7588,7 @@
           return;
         }
         if (aimUi.reach) return;
+        aimUi.hover = aimUvFromEvent(event);
         if (aimUi.mode === "follow" || (aimUi.mode === "click" && aimUi.pointerDown)) {
           event.preventDefault();
           aimTargetFromEvent(event, false);
@@ -7480,6 +7614,7 @@
         aimQueueSend(true);
       });
       canvas.addEventListener("pointerleave", () => {
+        aimUi.hover = null;
         if (aimUi.pending) aimQueueSend(true);
       });
 

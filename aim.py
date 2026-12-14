@@ -15,7 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "stage_width_m": 8.0,
     "stage_depth_m": 6.0,
     "truss_height_m": 4.5,
-    "glide_sec": 0.25,
+    "glide_sec": 0.10,
     "max_speed_deg_s": 300.0,
     "release_sec": 1.0,
     "follow_hold": True,
@@ -74,7 +74,7 @@ def normalize_config(raw: Any) -> dict[str, Any]:
         "stage_width_m": _clamp(_finite(source.get("stage_width_m"), 8.0), 0.5, 100.0),
         "stage_depth_m": _clamp(_finite(source.get("stage_depth_m"), 6.0), 0.5, 100.0),
         "truss_height_m": _clamp(_finite(source.get("truss_height_m"), 4.5), 0.5, 30.0),
-        "glide_sec": _clamp(_finite(source.get("glide_sec"), 0.25), 0.05, 1.0),
+        "glide_sec": _clamp(_finite(source.get("glide_sec"), 0.10), 0.05, 1.0),
         "max_speed_deg_s": _clamp(_finite(source.get("max_speed_deg_s"), 300.0), 30.0, 720.0),
         "release_sec": _clamp(_finite(source.get("release_sec"), 1.0), 0.0, 10.0),
         "follow_hold": _flag(source.get("follow_hold"), True),
@@ -449,7 +449,7 @@ class AimSmoother:
         if dt <= 0.0:
             return self.pan, self.tilt
 
-        tau = max(0.001, _finite(glide_sec, 0.25))
+        tau = max(0.001, _finite(glide_sec, 0.10))
         alpha = 1.0 - math.exp(-dt / tau)
         next_pan = self.pan + (target_pan - self.pan) * alpha
         next_tilt = self.tilt + (target_tilt - self.tilt) * alpha
@@ -532,6 +532,9 @@ class AimLayer:
 
     def __init__(self) -> None:
         self._smoothers: dict[str, AimSmoother] = {}
+        # Global channel indexes pan/tilt were last written on, so the QLC+
+        # bridge can exempt them from the audio dead-band.
+        self.last_channels: set[int] = set()
 
     def reset(self) -> None:
         self._smoothers.clear()
@@ -548,16 +551,19 @@ class AimLayer:
     ) -> list[tuple[int, int]]:
         if blackout:
             self._smoothers.clear()
+            self.last_channels = set()
             return updates
 
         active_cfg = normalize_config(cfg)
         aim_state.advance(dt, active_cfg["release_sec"])
         if aim_state.mode == "off" and aim_state.release <= 0.0:
             self._smoothers.clear()
+            self.last_channels = set()
             return updates
 
         engine = {int(ch): int(value) for ch, value in updates}
         live_keys: set[str] = set()
+        aim_channels: set[int] = set()
 
         for index, fixture in enumerate(fixtures):
             if str(fixture.get("mode", "")).upper() != "MOVING":
@@ -619,6 +625,10 @@ class AimLayer:
             tilt_byte = int(round(_clamp(tilt_value, 0.0, 255.0)))
             _set_channel(updates, pan_channel, pan_byte)
             _set_channel(updates, tilt_channel, tilt_byte)
+            aim_channels.add(pan_channel)
+            aim_channels.add(tilt_channel)
+
+        self.last_channels = aim_channels
 
         if aim_state.mode == "off" and aim_state.release <= 0.0:
             self._smoothers.clear()

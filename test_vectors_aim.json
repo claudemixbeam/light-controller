@@ -3,7 +3,7 @@
     "stage_width_m": 8.0,
     "stage_depth_m": 6.0,
     "truss_height_m": 4.5,
-    "glide_sec": 0.25,
+    "glide_sec": 0.1,
     "max_speed_deg_s": 300.0,
     "release_sec": 1.0,
     "follow_hold": true
@@ -39,7 +39,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -85,7 +85,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -131,7 +131,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -177,7 +177,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -223,7 +223,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -269,7 +269,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -316,7 +316,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -362,7 +362,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -408,7 +408,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true
@@ -454,7 +454,7 @@
         "stage_width_m": 8.0,
         "stage_depth_m": 6.0,
         "truss_height_m": 4.5,
-        "glide_sec": 0.25,
+        "glide_sec": 0.1,
         "max_speed_deg_s": 300.0,
         "release_sec": 1.0,
         "follow_hold": true

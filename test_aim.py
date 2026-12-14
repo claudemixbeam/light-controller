@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import unittest
 from pathlib import Path
 
@@ -918,6 +919,216 @@ class ConfigRoundTripTests(unittest.TestCase):
         snapshot = app.get_full_snapshot()
         self.assertIn("aim", snapshot)
         self.assertEqual(set(snapshot["aim"]), {"mode", "u", "v"})
+
+
+class AimFollowRootCauseTests(unittest.IsolatedAsyncioTestCase):
+    """Phase-1 characterization tests for the 'lights ignore Aim' report."""
+
+    class ProbeBridge(app.QlcBridge):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sent: list[str] = []
+
+        async def send_raw(self, message: str) -> bool:
+            self.sent.append(message)
+            return True
+
+    def test_hypothesis_1_constant_velocity_lag_is_velocity_times_glide(self):
+        # The smoother is exponential: tracking a target that moves at a
+        # constant 40 bytes/s with glide_sec 0.25 settles at a ~10 byte
+        # (~21 degrees) lag. That is the Follow-mode trailing seen on canvas.
+        smoother = aim.AimSmoother()
+        cal = aim.normalize_calibration({})
+        dt = 0.02
+        target_pan = 100.0
+        pan, _ = smoother.step(target_pan, 128.0, dt, 0.25, 10000.0, cal)
+        for _ in range(100):
+            target_pan += 40.0 * dt
+            pan, _ = smoother.step(target_pan, 128.0, dt, 0.25, 10000.0, cal)
+        lag = target_pan - pan
+        self.assertGreater(lag, 5.0)
+        self.assertLess(abs(lag - 10.0), 3.0)
+
+    async def test_hypothesis_2_dead_band_drops_aim_bytes_and_channels_lie(self):
+        # Aim pan/tilt are not marked manual, so the audio dead-band applies:
+        # 1-2 byte steps are skipped, and state.channels records values QLC+
+        # never received (the canvas/Stage "lie").
+        bridge = self.ProbeBridge()
+        pan = 100
+        app.state.manual_channels.pop((1, pan), None)
+        try:
+            await bridge.set_channels([(pan, 120)])
+            bridge._last_send_at[pan] = time.monotonic() - 0.1
+            await bridge.set_channels([(pan, 121)])
+            await bridge.set_channels([(pan, 122)])
+            self.assertEqual(bridge.sent, ["CH|100|120"])
+            self.assertEqual(bridge.last_sent[pan], 120)
+            self.assertEqual(app.state.channels[pan], 122)
+        finally:
+            app.state.channels.pop(pan, None)
+
+    def test_fix_blockers_payload_only_when_head_cannot_follow(self):
+        fixtures = [
+            moving_fixture(id="fx_ok"),
+            moving_fixture(id="fx_manual", start_addr=20),
+            moving_fixture(id="fx_dark", start_addr=40, audio_sync=False),
+        ]
+        app.state.aim.set("follow", 0.5, 0.5)
+        try:
+            # All clear -> no key at all.
+            self.assertIsNone(
+                app.aim_blockers_payload(fixtures[:2], {}, set(), False)
+            )
+            # A manual fader on one head's pan shows just that head.
+            blockers = app.aim_blockers_payload(
+                fixtures, {(1, 20): 200}, set(), False
+            )
+            self.assertEqual(blockers, {"fx_manual": "manual", "fx_dark": "audio_sync_off"})
+            # audio_sync:false alone shows as blocked while Aim is active.
+            self.assertEqual(
+                app.aim_blockers_payload(fixtures[2:], {}, set(), False),
+                {"fx_dark": "audio_sync_off"},
+            )
+            # Blackout flags every head.
+            self.assertEqual(
+                app.aim_blockers_payload(fixtures, {}, set(), True),
+                {"fx_ok": "blackout", "fx_manual": "blackout", "fx_dark": "blackout"},
+            )
+            # Aim off -> no key even with blockers.
+            app.state.aim.set("off")
+            self.assertIsNone(
+                app.aim_blockers_payload(fixtures, {(1, 20): 200}, set(), False)
+            )
+        finally:
+            app.state.aim.set("off")
+
+    def test_fix_default_glide_sec_is_0_10(self):
+        # 0.25 s made Follow trail the cursor by ~1-1.4 m (harness A rows);
+        # 0.10 s keeps the glide visible but cuts the lag to ~40%.
+        self.assertEqual(aim.DEFAULT_CONFIG["glide_sec"], 0.10)
+        self.assertEqual(aim.normalize_config({})["glide_sec"], 0.10)
+
+    async def test_fix_aim_channels_bypass_dead_band_but_stay_paced(self):
+        # Aim-driven channels must deliver every level (the value is re-offered
+        # each 22 ms frame, so pacing alone limits them to ~20 Hz) while audio
+        # channels keep the sub-delta dead-band.
+        bridge = self.ProbeBridge()
+        pan, audio = 100, 200
+        app.state.manual_channels.pop((1, pan), None)
+        try:
+            await bridge.set_channels([(pan, 120), (audio, 50)], aim_channels={pan})
+            bridge._last_send_at[pan] = time.monotonic() - 0.1
+            bridge._last_send_at[audio] = time.monotonic() - 0.1
+            await bridge.set_channels(
+                [(pan, 121), (audio, 51)], aim_channels={pan}
+            )
+            bridge._last_send_at[pan] = time.monotonic() - 0.1
+            await bridge.set_channels(
+                [(pan, 122), (audio, 52)], aim_channels={pan}
+            )
+            self.assertEqual(
+                bridge.sent,
+                ["CH|100|120", "CH|200|50", "CH|100|121", "CH|100|122"],
+            )
+            self.assertEqual(bridge.last_sent[pan], 122)
+            # The audio channel keeps the dead-band: only 50 was sent.
+            self.assertEqual(bridge.last_sent[audio], 50)
+        finally:
+            app.state.channels.pop(pan, None)
+            app.state.channels.pop(audio, None)
+
+    async def test_fix_aim_layer_reports_channels_it_wrote(self):
+        layer = aim.AimLayer()
+        state = aim.AimState()
+        state.set("click", 0.88, 0.67)
+        fixtures = [moving_fixture(id="fx_a"), moving_fixture(id="fx_b", start_addr=9)]
+        updates = layer.apply([], state, fixtures, TRUSSES, DEFAULT_CFG, 0.02)
+        expected = set()
+        for fx in fixtures:
+            base = (int(fx["universe"]) - 1) * 512 + int(fx["start_addr"])
+            expected.update((base, base + 1))
+        self.assertEqual(layer.last_channels, expected)
+        self.assertTrue(expected.issubset({ch for ch, _val in updates}))
+
+    async def test_hypothesis_8_locked_send_lock_skips_whole_aim_frame(self):
+        bridge = self.ProbeBridge()
+        await bridge.send_lock.acquire()
+        try:
+            await bridge.set_channels([(101, 140), (102, 200)])
+        finally:
+            bridge.send_lock.release()
+            app.state.channels.pop(101, None)
+            app.state.channels.pop(102, None)
+        self.assertEqual(bridge.sent, [])
+        self.assertNotIn(101, app.state.channels)
+
+    def test_hypothesis_6_held_channels_drop_aim_bytes(self):
+        updates = [(1, 140), (2, 200)]
+        self.assertEqual(app.drop_held_channels(updates, {1}), [(2, 200)])
+        self.assertEqual(app.drop_held_channels(updates, set()), updates)
+
+    def test_hypothesis_6_detector_ignores_aim_glide_readback(self):
+        # A poll reply that matches values Aim recently sent is not an edit;
+        # the pan/tilt channel must not be adopted or held during a glide.
+        detector = app.QlcEditDetector()
+        recent = {1: [(999.0, 100), (999.9, 103)]}
+        first = detector.observe(
+            universe=1,
+            values=bytearray([103]),
+            overrides=None,
+            now=1000.0,
+            recent_sent=recent,
+            tracked=set(),
+            allowed=True,
+        )
+        self.assertEqual(first, [])
+        second = detector.observe(
+            universe=1,
+            values=bytearray([103]),
+            overrides=None,
+            now=1000.0 + app.ADOPT_MIN_GAP_SEC + 0.01,
+            recent_sent=recent,
+            tracked=set(),
+            allowed=True,
+        )
+        self.assertEqual(second, [])
+        self.assertEqual(detector.held(1001.0, max_age=5.0), set())
+
+    def test_hypothesis_6_detector_adopts_lagging_readback(self):
+        # Characterization of the risk path: a read-back that lags a fast Aim
+        # glide by more than ADOPT_VALUE_DELTA is reported as an external edit
+        # after two polls. The caller then calls state.set_manual_channel with
+        # it, so that head's pan/tilt becomes manual and silently stops
+        # following Aim.
+        detector = app.QlcEditDetector()
+        recent = {1: [(999.0, 100), (999.9, 103)]}
+        detector.observe(
+            universe=1,
+            values=bytearray([110]),
+            overrides=None,
+            now=1000.0,
+            recent_sent=recent,
+            tracked=set(),
+            allowed=True,
+        )
+        adopted = detector.observe(
+            universe=1,
+            values=bytearray([110]),
+            overrides=None,
+            now=1000.0 + app.ADOPT_MIN_GAP_SEC + 0.01,
+            recent_sent=recent,
+            tracked=set(),
+            allowed=True,
+        )
+        self.assertEqual(adopted, [(1, 110)])
+
+    def test_hypothesis_7_set_aim_ignores_invalid_input(self):
+        state = aim.AimState()
+        self.assertTrue(state.set("click", 0.5, 0.5))
+        self.assertFalse(state.set("click"))
+        self.assertEqual((state.mode, state.u, state.v), ("click", 0.5, 0.5))
+        self.assertFalse(state.set("dance", 0.9, 0.9))
+        self.assertEqual(state.mode, "click")
 
 
 if __name__ == "__main__":

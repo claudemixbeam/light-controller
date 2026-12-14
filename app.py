@@ -2928,6 +2928,20 @@ async def lifespan(app: FastAPI):
     direct_output.configure(state.config.get("output"))
     if direct_output.active:
         print(f"[DMX] Output backend: {direct_output.backend} (QLC+ bridge off)")
+        if direct_output.is_usb:
+            usb_universe = direct_output.usb_universe()
+            skipped = sorted(
+                {
+                    str(fx.get("label") or fx.get("id"))
+                    for fx in state.config.get("fixtures", [])
+                    if clamp_universe(fx.get("universe", 1)) != usb_universe
+                }
+            )
+            if skipped:
+                print(
+                    f"[DMX] USB output sends universe {usb_universe} only; "
+                    f"not output: {', '.join(skipped)}"
+                )
         qlc_task = asyncio.create_task(direct_output.run_forever())
         poll_task = asyncio.create_task(asyncio.Event().wait())
     else:

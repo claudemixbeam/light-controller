@@ -170,5 +170,238 @@ class DirectOutputTests(unittest.TestCase):
         asyncio.run(run())
 
 
+class FakePort:
+    def __init__(self, device, vid=None, description="", manufacturer="", product=""):
+        self.device = device
+        self.vid = vid
+        self.description = description
+        self.manufacturer = manufacturer
+        self.product = product
+
+
+class FakeSerialPort:
+    """Records what the USB writer does to the port."""
+
+    def __init__(self, port, **kwargs):
+        self.port = port
+        self.kwargs = kwargs
+        self.events = []
+        self.closed = False
+        self.fail_writes = False
+        FakeSerialModule.opened.append(self)
+
+    @property
+    def break_condition(self):
+        return False
+
+    @break_condition.setter
+    def break_condition(self, value):
+        self.events.append(("break", bool(value)))
+
+    @property
+    def rts(self):
+        return True
+
+    @rts.setter
+    def rts(self, value):
+        self.events.append(("rts", bool(value)))
+
+    def write(self, data):
+        if self.fail_writes:
+            raise FakeSerialModule.SerialException("device unplugged")
+        self.events.append(("write", bytes(data)))
+        return len(data)
+
+    def flush(self):
+        self.events.append(("flush", None))
+
+    def close(self):
+        self.closed = True
+
+
+class FakeSerialModule:
+    EIGHTBITS = 8
+    PARITY_NONE = "N"
+    STOPBITS_TWO = 2
+    opened = []
+    ports = []
+
+    class SerialException(OSError):
+        pass
+
+    Serial = FakeSerialPort
+
+    class tools:
+        class list_ports:
+            @staticmethod
+            def comports():
+                return list(FakeSerialModule.ports)
+
+
+class UsbPacketTests(unittest.TestCase):
+    def test_backend_names(self):
+        self.assertEqual(normalize_backend("enttec_pro"), "enttec_pro")
+        self.assertEqual(normalize_backend("DMX USB Pro"), "enttec_pro")
+        self.assertEqual(normalize_backend("ENTTEC"), "enttec_pro")
+        self.assertEqual(normalize_backend("open_dmx"), "open_dmx")
+        self.assertEqual(normalize_backend("Open-DMX"), "open_dmx")
+        self.assertEqual(normalize_backend("E1.31"), "sacn")
+
+    def test_enttec_pro_packet(self):
+        data = bytearray(512)
+        data[0] = 11
+        data[511] = 22
+        pkt = dmx_output.build_enttec_pro_packet(data)
+        self.assertEqual(len(pkt), 4 + 513 + 1)
+        self.assertEqual(pkt[0], 0x7E)
+        self.assertEqual(pkt[1], 6)  # Output Only Send DMX Packet
+        self.assertEqual(pkt[2] | (pkt[3] << 8), 513)
+        self.assertEqual(pkt[4], 0)  # DMX start code
+        self.assertEqual(pkt[5], 11)  # channel 1
+        self.assertEqual(pkt[516], 22)  # channel 512
+        self.assertEqual(pkt[-1], 0xE7)
+
+    def test_short_data_is_padded(self):
+        pkt = dmx_output.build_enttec_pro_packet(b"\x05")
+        self.assertEqual(len(pkt), 518)
+        self.assertEqual(pkt[5], 5)
+        frame = dmx_output.build_open_dmx_frame(b"\x07")
+        self.assertEqual(len(frame), 513)
+        self.assertEqual(frame[:2], b"\x00\x07")
+
+    def test_find_port_prefers_named_ftdi(self):
+        ports = [
+            FakePort("COM1", vid=0x1234, description="Bluetooth"),
+            FakePort("COM4", vid=0x0403, description="USB Serial Port"),
+            FakePort("COM7", vid=0x0403, description="DMX USB PRO"),
+        ]
+        self.assertEqual(dmx_output.find_usb_dmx_port(ports), "COM7")
+        self.assertEqual(dmx_output.find_usb_dmx_port(ports[:2]), "COM4")
+        self.assertIsNone(dmx_output.find_usb_dmx_port(ports[:1]))
+
+    def test_usb_universe_selection(self):
+        out = DirectDmxOutput()
+        out.configure({"backend": "enttec_pro", "usb": {"universe": 2}})
+        self.assertTrue(out.active)
+        self.assertTrue(out.is_usb)
+        self.assertEqual(out.build_packets(), [])  # no UDP for USB
+        self.assertEqual(out.send_once(), 0)
+        self.assertEqual(out.usb_frame_data(), bytes(512))
+        out.set_channel(1, 9)  # universe 1: not output
+        out.set_channel(513, 200)  # universe 2, channel 1
+        frame = out.usb_frame_data()
+        self.assertEqual(len(frame), 512)
+        self.assertEqual(frame[0], 200)
+        for bad, expected in (("x", 1), (0, 1), (9, 4), (None, 1)):
+            out.configure({"backend": "open_dmx", "usb": {"universe": bad}})
+            self.assertEqual(out.usb_universe(), expected)
+
+
+class UsbWriterTests(unittest.TestCase):
+    def setUp(self):
+        FakeSerialModule.opened = []
+        FakeSerialModule.ports = []
+        self._orig_import = dmx_output._import_serial
+        self._orig_retry = dmx_output.USB_RETRY_SEC
+        dmx_output._import_serial = lambda: FakeSerialModule
+        dmx_output.USB_RETRY_SEC = 0.01
+
+    def tearDown(self):
+        dmx_output._import_serial = self._orig_import
+        dmx_output.USB_RETRY_SEC = self._orig_retry
+
+    def run_loop(self, out, seconds=0.15, before_stop=None):
+        import threading
+        import time
+
+        stop = threading.Event()
+        thread = threading.Thread(target=out._usb_loop, args=(stop, 0.025))
+        thread.start()
+        time.sleep(seconds)
+        if before_stop:
+            before_stop()
+            time.sleep(seconds)
+        stop.set()
+        thread.join(timeout=2.0)
+        self.assertFalse(thread.is_alive())
+
+    def test_enttec_pro_writes_packets(self):
+        out = DirectDmxOutput()
+        out.configure({"backend": "enttec_pro", "usb": {"port": "COM3"}})
+        out.set_channel(1, 255)
+        self.run_loop(out)
+        port = FakeSerialModule.opened[0]
+        self.assertEqual(port.port, "COM3")
+        writes = [e[1] for e in port.events if e[0] == "write"]
+        self.assertGreaterEqual(len(writes), 3)
+        self.assertEqual(writes[0][:6], bytes((0x7E, 6, 0x01, 0x02, 0x00, 255)))
+        self.assertNotIn(("break", True), port.events)
+        self.assertTrue(port.closed)
+        self.assertFalse(out.usb_connected)
+
+    def test_open_dmx_break_then_frame(self):
+        out = DirectDmxOutput()
+        out.configure({"backend": "open_dmx", "usb": {"port": "/dev/ttyUSB0"}})
+        out.set_channel(3, 42)
+        self.run_loop(out)
+        port = FakeSerialModule.opened[0]
+        self.assertEqual(port.kwargs["baudrate"], 250000)
+        self.assertEqual(port.kwargs["stopbits"], 2)
+        self.assertEqual(port.events[0], ("rts", False))
+        seq = [e for e in port.events if e[0] != "flush"][1:4]
+        self.assertEqual(seq[0], ("break", True))
+        self.assertEqual(seq[1], ("break", False))
+        self.assertEqual(seq[2][0], "write")
+        frame = seq[2][1]
+        self.assertEqual(len(frame), 513)
+        self.assertEqual(frame[0], 0)
+        self.assertEqual(frame[3], 42)
+
+    def test_auto_port_and_missing_dongle(self):
+        out = DirectDmxOutput()
+        out.configure({"backend": "enttec_pro"})
+        self.run_loop(out, seconds=0.05)
+        self.assertEqual(FakeSerialModule.opened, [])
+        self.assertIn("no USB DMX dongle", out.last_error)
+        FakeSerialModule.ports = [FakePort("COM9", vid=0x0403, description="DMX")]
+        self.run_loop(out, seconds=0.05)
+        self.assertEqual(FakeSerialModule.opened[0].port, "COM9")
+
+    def test_reconnects_after_write_failure(self):
+        out = DirectDmxOutput()
+        out.configure({"backend": "enttec_pro", "usb": {"port": "COM3"}})
+
+        def unplug():
+            FakeSerialModule.opened[0].fail_writes = True
+
+        self.run_loop(out, seconds=0.08, before_stop=unplug)
+        self.assertTrue(FakeSerialModule.opened[0].closed)
+        self.assertGreaterEqual(len(FakeSerialModule.opened), 2)
+        self.assertTrue(
+            any(e[0] == "write" for e in FakeSerialModule.opened[1].events)
+        )
+
+    def test_missing_pyserial_is_reported(self):
+        dmx_output._import_serial = lambda: None
+        out = DirectDmxOutput()
+        out.configure({"backend": "open_dmx"})
+        self.run_loop(out, seconds=0.02)
+        self.assertIn("pyserial", out.last_error)
+
+    def test_run_forever_usb_can_be_cancelled(self):
+        async def run():
+            out = DirectDmxOutput()
+            out.configure({"backend": "enttec_pro", "usb": {"port": "COM3"}})
+            task = asyncio.create_task(out.run_forever())
+            await asyncio.sleep(0.1)
+            self.assertTrue(out.usb_connected)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertFalse(out.usb_connected)
+            self.assertTrue(FakeSerialModule.opened[0].closed)
+
+        asyncio.run(run())
+
 if __name__ == "__main__":
     unittest.main()

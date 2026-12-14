@@ -1,17 +1,24 @@
-"""Direct DMX output over Art-Net or sACN (E1.31), as an alternative to QLC+.
+"""Direct DMX output over Art-Net, sACN (E1.31) or a USB DMX dongle.
+
+This is an alternative to QLC+. Network backends send UDP packets; the USB
+backends write one universe to an ENTTEC DMX USB Pro (or compatible) or an
+ENTTEC Open DMX / plain FTDI RS-485 cable through pyserial.
 
 The app addresses channels globally: channel 1..512 is universe 1, 513..1024
 is universe 2, and so on. This module keeps one 512-byte buffer per universe
 and sends every universe that has been written at a steady refresh rate, so
 receivers that time out (most nodes hold for ~2-4 s) keep their output.
 
-Packet layouts follow the Art-Net 4 ArtDmx spec and ANSI E1.31-2018.
+Packet layouts follow the Art-Net 4 ArtDmx spec, ANSI E1.31-2018 and the
+ENTTEC DMX USB Pro API (label 6, "Output Only Send DMX Packet").
 """
 
 from __future__ import annotations
 
 import asyncio
 import socket
+import threading
+import time
 import uuid
 from typing import Any
 
@@ -20,11 +27,40 @@ SACN_PORT = 5568
 DMX_CHANNELS = 512
 MAX_UNIVERSES = 4
 
-BACKENDS = ("qlc", "artnet", "sacn")
+NETWORK_BACKENDS = ("artnet", "sacn")
+USB_BACKENDS = ("enttec_pro", "open_dmx")
+BACKENDS = ("qlc",) + NETWORK_BACKENDS + USB_BACKENDS
+
+# ENTTEC DMX USB Pro framing.
+ENTTEC_PRO_START = 0x7E
+ENTTEC_PRO_END = 0xE7
+ENTTEC_PRO_LABEL_SEND_DMX = 6
+
+# Open DMX / FTDI timing. DMX512 runs at 250 kbaud, 8N2: 11 bits per slot.
+OPEN_DMX_BAUD = 250000
+OPEN_DMX_SLOT_SEC = 11 / OPEN_DMX_BAUD  # 44 us
+OPEN_DMX_BREAK_SEC = 0.0002  # spec minimum is 88 us
+OPEN_DMX_MAB_SEC = 0.00002  # spec minimum is 8 us
+FTDI_VENDOR_ID = 0x0403  # ENTTEC Open DMX and DMX USB Pro use FTDI chips
+USB_RETRY_SEC = 2.0
+
+_BACKEND_ALIASES = {
+    "e131": "sacn",
+    "streamingacn": "sacn",
+    "enttecpro": "enttec_pro",
+    "dmxusbpro": "enttec_pro",
+    "usbpro": "enttec_pro",
+    "enttec": "enttec_pro",
+    "opendmx": "open_dmx",
+    "enttecopendmx": "open_dmx",
+    "ftdi": "open_dmx",
+}
 
 DEFAULT_OUTPUT_CONFIG: dict[str, Any] = {
     # "qlc" keeps the existing QLC+ WebSocket bridge. "artnet" or "sacn" send
-    # DMX straight to the network and do not connect to QLC+ at all.
+    # DMX straight to the network; "enttec_pro" (DMX USB Pro and compatibles)
+    # or "open_dmx" (ENTTEC Open DMX / FTDI cable) drive a USB dongle. None of
+    # these connect to QLC+ at all.
     "backend": "qlc",
     # GUESS: 40 Hz is a common console refresh rate and sits under the
     # ~44 Hz DMX512 maximum. The engine itself runs at ~45 Hz.
@@ -47,14 +83,84 @@ DEFAULT_OUTPUT_CONFIG: dict[str, Any] = {
         # Interface IP for multicast; empty lets the OS choose.
         "bind_ip": "",
     },
+    "usb": {
+        # Serial port of the dongle, e.g. "COM3" on Windows or "/dev/ttyUSB0"
+        # on Linux. Empty picks the first FTDI (ENTTEC) device found.
+        "port": "",
+        # A USB dongle drives one DMX line: which app universe (1..4) it gets.
+        "universe": 1,
+    },
 }
 
 
 def normalize_backend(value: Any) -> str:
     text = str(value or "qlc").strip().lower().replace("-", "").replace("_", "")
-    if text in ("e131", "streamingacn"):
-        text = "sacn"
+    text = text.replace(" ", "").replace(".", "")
+    text = _BACKEND_ALIASES.get(text, text)
     return text if text in BACKENDS else "qlc"
+
+
+def build_enttec_pro_packet(data: bytes | bytearray) -> bytes:
+    """Wrap one universe in a DMX USB Pro "Output Only Send DMX" message.
+
+    The payload is the DMX start code (0) followed by 512 slots.
+    """
+    slots = bytes(data[:DMX_CHANNELS]).ljust(DMX_CHANNELS, b"\x00")
+    payload = b"\x00" + slots
+    return (
+        bytes(
+            (
+                ENTTEC_PRO_START,
+                ENTTEC_PRO_LABEL_SEND_DMX,
+                len(payload) & 0xFF,
+                (len(payload) >> 8) & 0xFF,
+            )
+        )
+        + payload
+        + bytes((ENTTEC_PRO_END,))
+    )
+
+
+def build_open_dmx_frame(data: bytes | bytearray) -> bytes:
+    """The bytes sent after the break: start code 0 plus 512 slots."""
+    return b"\x00" + bytes(data[:DMX_CHANNELS]).ljust(DMX_CHANNELS, b"\x00")
+
+
+def clamp_usb_universe(value: Any) -> int:
+    try:
+        universe = int(value)
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(MAX_UNIVERSES, universe))
+
+
+def _import_serial() -> Any:
+    """pyserial is only needed for the USB backends, so import it lazily."""
+    try:
+        import serial  # type: ignore[import-not-found]
+        import serial.tools.list_ports  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    return serial
+
+
+def find_usb_dmx_port(ports: list[Any]) -> str | None:
+    """Pick a likely DMX dongle from serial.tools.list_ports.comports().
+
+    FTDI devices whose description mentions DMX or ENTTEC come first, then
+    any other FTDI device. Returns None when nothing matches.
+    """
+    ftdi = [p for p in ports if getattr(p, "vid", None) == FTDI_VENDOR_ID]
+
+    def named(p: Any) -> bool:
+        text = " ".join(
+            str(getattr(p, attr, "") or "")
+            for attr in ("description", "manufacturer", "product")
+        ).lower()
+        return "dmx" in text or "enttec" in text
+
+    ftdi.sort(key=lambda p: (not named(p), str(p.device)))
+    return str(ftdi[0].device) if ftdi else None
 
 
 def build_artnet_dmx(port_address: int, sequence: int, data: bytes | bytearray) -> bytes:
@@ -138,10 +244,24 @@ class DirectDmxOutput:
         self.sock: socket.socket | None = None
         self.packets_sent: int = 0
         self.last_error: str | None = None
+        self.usb_port: str | None = None
+        self.usb_connected: bool = False
 
     @property
     def active(self) -> bool:
-        return self.backend in ("artnet", "sacn")
+        return self.backend in NETWORK_BACKENDS or self.backend in USB_BACKENDS
+
+    @property
+    def is_usb(self) -> bool:
+        return self.backend in USB_BACKENDS
+
+    def usb_universe(self) -> int:
+        return clamp_usb_universe((self.settings.get("usb") or {}).get("universe", 1))
+
+    def usb_frame_data(self) -> bytes:
+        """A snapshot of the universe the USB dongle outputs (512 bytes)."""
+        buf = self.buffers.get(self.usb_universe())
+        return bytes(buf) if buf is not None else bytes(DMX_CHANNELS)
 
     def configure(self, output_config: dict[str, Any] | None) -> None:
         cfg = output_config or {}
@@ -173,7 +293,7 @@ class DirectDmxOutput:
     def build_packets(self) -> list[tuple[bytes, tuple[str, int]]]:
         """Packets and destinations for every universe written so far."""
         packets: list[tuple[bytes, tuple[str, int]]] = []
-        if not self.active:
+        if self.backend not in NETWORK_BACKENDS:
             return packets
         for universe in sorted(self.buffers):
             data = self.buffers[universe]
@@ -220,7 +340,7 @@ class DirectDmxOutput:
         return sock
 
     def send_once(self) -> int:
-        if not self.active:
+        if self.backend not in NETWORK_BACKENDS:
             return 0
         if self.sock is None:
             self.sock = self._open_socket()
@@ -245,10 +365,125 @@ class DirectDmxOutput:
                 pass
             self.sock = None
 
+    def _log_usb_error(self, message: str) -> None:
+        if message != self.last_error:
+            print(f"[DMX] {self.backend}: {message}")
+        self.last_error = message
+
+    def _open_serial(self, serial_mod: Any) -> Any:
+        port = str((self.settings.get("usb") or {}).get("port") or "").strip()
+        if not port:
+            found = find_usb_dmx_port(list(serial_mod.tools.list_ports.comports()))
+            if found is None:
+                raise OSError(
+                    "no USB DMX dongle found; plug it in or set output.usb.port"
+                )
+            port = found
+        if self.backend == "open_dmx":
+            ser = serial_mod.Serial(
+                port,
+                baudrate=OPEN_DMX_BAUD,
+                bytesize=serial_mod.EIGHTBITS,
+                parity=serial_mod.PARITY_NONE,
+                stopbits=serial_mod.STOPBITS_TWO,
+                timeout=1,
+                write_timeout=1,
+            )
+            try:
+                ser.rts = False  # As OLA does for FTDI widgets.
+            except Exception:
+                pass
+        else:
+            # The Pro is a USB device; the baud rate is ignored by it.
+            ser = serial_mod.Serial(port, baudrate=57600, timeout=1, write_timeout=1)
+        self.usb_port = port
+        return ser
+
+    def _write_usb_frame(self, ser: Any) -> float:
+        """Send one frame; returns the time the line stays busy with it."""
+        data = self.usb_frame_data()
+        if self.backend == "open_dmx":
+            ser.break_condition = True
+            time.sleep(OPEN_DMX_BREAK_SEC)
+            ser.break_condition = False
+            time.sleep(OPEN_DMX_MAB_SEC)
+            frame = build_open_dmx_frame(data)
+            ser.write(frame)
+            ser.flush()
+            # flush() can return while bytes still sit in the FTDI chip's
+            # FIFO; the next break must not cut the frame short.
+            return len(frame) * OPEN_DMX_SLOT_SEC + 0.001
+        ser.write(build_enttec_pro_packet(data))
+        ser.flush()
+        return 0.0
+
+    def _usb_loop(self, stop: threading.Event, interval: float) -> None:
+        """Blocking writer for the USB backends; runs on its own thread."""
+        serial_mod = _import_serial()
+        if serial_mod is None:
+            self._log_usb_error(
+                "pyserial is not installed; run: python -m pip install pyserial"
+            )
+            return
+        ser = None
+        try:
+            while not stop.is_set():
+                if ser is None:
+                    try:
+                        ser = self._open_serial(serial_mod)
+                    except (serial_mod.SerialException, OSError, ValueError) as exc:
+                        self._log_usb_error(f"cannot open port: {exc}")
+                        stop.wait(USB_RETRY_SEC)
+                        continue
+                    self.usb_connected = True
+                    self.last_error = None
+                    print(
+                        f"[DMX] {self.backend} on {self.usb_port}, "
+                        f"universe {self.usb_universe()}"
+                    )
+                started = time.perf_counter()
+                try:
+                    busy = self._write_usb_frame(ser)
+                except (serial_mod.SerialException, OSError) as exc:
+                    self._log_usb_error(f"write failed ({exc}); reconnecting")
+                    self.usb_connected = False
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                    ser = None
+                    stop.wait(USB_RETRY_SEC)
+                    continue
+                self.packets_sent += 1
+                elapsed = time.perf_counter() - started
+                stop.wait(max(0.001, max(interval, busy) - elapsed))
+        finally:
+            self.usb_connected = False
+            if ser is not None:
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+
+    async def _run_usb(self, interval: float) -> None:
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._usb_loop, args=(stop, interval), name="usb-dmx", daemon=True
+        )
+        thread.start()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stop.set()
+            thread.join(timeout=2.0)
+
     async def run_forever(self) -> None:
         hz = float(self.settings.get("refresh_hz", 40.0) or 40.0)
         interval = 1.0 / max(1.0, min(44.0, hz))
         print(f"[DMX] Direct {self.backend} output at {1.0 / interval:.0f} Hz")
+        if self.is_usb:
+            await self._run_usb(interval)
+            return
         try:
             while True:
                 self.send_once()

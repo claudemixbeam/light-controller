@@ -22,6 +22,10 @@
       "priority": 100,
       "source_name": "Light Controller",
       "bind_ip": ""
+    },
+    "usb": {
+      "port": "",
+      "universe": 1
     }
   },
   "audio": {

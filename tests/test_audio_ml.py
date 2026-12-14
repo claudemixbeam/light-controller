@@ -60,6 +60,29 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(rules[1]["bpm_min"], 120.0)
         self.assertIsNone(rules[1]["bpm_max"])
 
+    def test_cpu_threads_default_and_clamp(self):
+        self.assertEqual(audio_ml.normalize_config(None)["cpu_threads"], 1)
+        self.assertEqual(audio_ml.normalize_config({"cpu_threads": 99})["cpu_threads"], 16)
+        self.assertEqual(audio_ml.normalize_config({"cpu_threads": 0})["cpu_threads"], 1)
+        self.assertEqual(audio_ml.normalize_config({"cpu_threads": "x"})["cpu_threads"], 1)
+
+    def test_limit_torch_caps_threads(self):
+        calls = []
+
+        class FakeTorch:
+            def set_num_threads(self, n):
+                calls.append(("intra", n))
+
+            def set_num_interop_threads(self, n):
+                raise RuntimeError("already started")  # must not escape
+
+        audio_ml._limit_torch(FakeTorch(), 2)
+        self.assertEqual(calls, [("intra", 2)])
+
+    def test_openmp_pools_do_not_spin(self):
+        import os
+        self.assertIn("OMP_WAIT_POLICY", os.environ)
+
     def test_public_config(self):
         pub = audio_ml.public_config(audio_ml.normalize_config({"scenes": {"enabled": True}}))
         self.assertTrue(pub["scenes_enabled"])
@@ -319,7 +342,7 @@ class AnalyzerTests(unittest.TestCase):
 
     def test_beatnet_stream_drives_beats(self):
         fake = FakeBeatBackend()
-        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device: fake):
+        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: fake):
             music = self.make(beat_tracker="beatnet", classifier="off")
             music.start()
             try:
@@ -399,7 +422,7 @@ class AnalyzerTests(unittest.TestCase):
 
     def test_beat_source_onset_never_drives(self):
         fake = FakeBeatBackend()
-        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device: fake):
+        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: fake):
             music = self.make(beat_tracker="beatnet", classifier="off", beat_source="onset")
             music.start()
             try:
@@ -433,7 +456,7 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(rule["name"], "Club")
 
     def test_reconfigure_restarts_only_what_changed(self):
-        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device: FakeBeatBackend()), \
+        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: FakeBeatBackend()), \
                 mock.patch.object(audio_ml, "PannsBackend", lambda *_args: FakeTagger()):
             music = self.make(beat_tracker="beatnet", classifier="panns")
             music.start()

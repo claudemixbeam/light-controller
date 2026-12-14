@@ -33,6 +33,15 @@ from typing import Any, Callable
 
 import numpy as np
 
+# torch (BeatNet, PANNs) and TensorFlow default to one compute thread per
+# core, and their OpenMP pools spin while idle. BeatNet runs a tiny model 50
+# times a second, so that spinning alone pegs every core at 100%. Make idle
+# pool threads sleep; torch's own thread count is capped in _limit_torch.
+# These only take effect if set before torch is imported, which happens
+# lazily in the worker threads below.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+os.environ.setdefault("KMP_BLOCKTIME", "0")
+
 BEAT_TRACKERS = ("auto", "beatnet", "madmom", "off")
 BEAT_SOURCES = ("auto", "ml", "onset")
 CLASSIFIERS = ("auto", "panns", "yamnet", "off")
@@ -147,6 +156,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "beat_source": "auto",
     "classifier": "auto",
     "device": "cpu",
+    "cpu_threads": 1,
     "classify_interval_sec": 2.0,
     "classify_window_sec": 3.0,
     "madmom_interval_sec": 1.5,
@@ -254,6 +264,7 @@ def normalize_config(raw: Any) -> dict[str, Any]:
         "beat_source": _choice(source, "beat_source", BEAT_SOURCES, "auto"),
         "classifier": _choice(source, "classifier", CLASSIFIERS, "auto"),
         "device": _choice(source, "device", DEVICES, "cpu"),
+        "cpu_threads": int(_clamp(_finite(source.get("cpu_threads"), 1), 1, 16)),
         "classify_interval_sec": _clamp(_finite(source.get("classify_interval_sec"), 2.0), 0.5, 30.0),
         "classify_window_sec": _clamp(_finite(source.get("classify_window_sec"), 3.0), 1.0, 10.0),
         "madmom_interval_sec": _clamp(_finite(source.get("madmom_interval_sec"), 1.5), 0.5, 10.0),
@@ -813,6 +824,19 @@ def _provide_panns_config() -> None:
     sys.modules[name] = module
 
 
+def _limit_torch(torch: Any, threads: int) -> None:
+    """Cap torch's CPU threads (process-wide). The models here are small or
+    run seldom; extra threads mostly add spin and context switches."""
+    try:
+        torch.set_num_threads(max(1, int(threads)))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        torch.set_num_interop_threads(1)
+    except Exception:  # noqa: BLE001 - only allowed before the first parallel op
+        pass
+
+
 def _provide_pyaudio_stub() -> None:
     """BeatNet imports pyaudio at module level but only uses it in its own
     microphone "stream" mode, which this app never uses. pyaudio has no wheel
@@ -846,10 +870,11 @@ class BeatNetBackend:
     name = "beatnet"
     rate = BEATNET_RATE
 
-    def __init__(self, device: str) -> None:
+    def __init__(self, device: str, threads: int = 1) -> None:
         try:
             import torch
 
+            _limit_torch(torch, threads)
             _provide_pyaudio_stub()
             _provide_numpy_compat()
             from BeatNet.BeatNet import BeatNet
@@ -937,11 +962,13 @@ class PannsBackend:
         device: str,
         on_status: Callable[[str], None],
         stop: threading.Event | None = None,
+        threads: int = 1,
     ) -> None:
         try:
-            import torch  # noqa: F401 - fail early with a clear reason
+            import torch
         except Exception as exc:  # noqa: BLE001
             raise _import_error("PANNs (torch)", exc) from exc
+        _limit_torch(torch, threads)
         try:
             import importlib.util
             if importlib.util.find_spec("panns_inference") is None:
@@ -969,12 +996,17 @@ class YamnetBackend:
     name = "yamnet"
     rate = YAMNET_RATE
 
-    def __init__(self, on_status: Callable[[str], None]) -> None:
+    def __init__(self, on_status: Callable[[str], None], threads: int = 1) -> None:
         try:
             import tensorflow as tf
             import tensorflow_hub as hub
         except Exception as exc:  # noqa: BLE001
             raise _import_error("YAMNet (tensorflow, tensorflow_hub)", exc) from exc
+        try:
+            tf.config.threading.set_intra_op_parallelism_threads(max(1, int(threads)))
+            tf.config.threading.set_inter_op_parallelism_threads(1)
+        except Exception:  # noqa: BLE001 - only allowed before TF starts
+            pass
         on_status("downloading")
         self._tf = tf
         self.model = hub.load(YAMNET_URL)
@@ -1048,11 +1080,11 @@ class MusicAnalyzer:
 
     def _beat_settings(self) -> tuple[Any, ...]:
         c = self.config
-        return (c["beat_tracker"], c["device"], c["madmom_interval_sec"], c["madmom_window_sec"])
+        return (c["beat_tracker"], c["device"], c["cpu_threads"], c["madmom_interval_sec"], c["madmom_window_sec"])
 
     def _tag_settings(self) -> tuple[Any, ...]:
         c = self.config
-        return (c["classifier"], c["device"], c["classify_interval_sec"], c["classify_window_sec"])
+        return (c["classifier"], c["device"], c["cpu_threads"], c["classify_interval_sec"], c["classify_window_sec"])
 
     def start(self) -> None:
         self._started = True
@@ -1249,7 +1281,7 @@ class MusicAnalyzer:
             status.state = "loading"
             status.error = None
             try:
-                backend: Any = BeatNetBackend(cfg["device"]) if name == "beatnet" else MadmomBackend()
+                backend: Any = BeatNetBackend(cfg["device"], cfg["cpu_threads"]) if name == "beatnet" else MadmomBackend()
             except BackendUnavailable as exc:
                 reasons.append(str(exc))
                 continue
@@ -1350,7 +1382,10 @@ class MusicAnalyzer:
             status.state = "loading"
             status.error = None
             try:
-                backend: Any = PannsBackend(cfg["device"], note, stop) if name == "panns" else YamnetBackend(note)
+                threads = cfg["cpu_threads"]
+                backend: Any = (
+                    PannsBackend(cfg["device"], note, stop, threads) if name == "panns" else YamnetBackend(note, threads)
+                )
             except BackendUnavailable as exc:
                 reasons.append(str(exc))
                 continue

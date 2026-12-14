@@ -93,6 +93,7 @@ Settings live under `audio.ml` in `config/config.json` (defaults shown):
   "beat_source": "auto",
   "classifier": "auto",
   "device": "cpu",
+  "cpu_threads": 1,
   "scenes": { "enabled": false, "min_hold_sec": 20, "confirm_sec": 4, "rules": [ ... ] }
 }
 ```
@@ -103,6 +104,8 @@ Settings live under `audio.ml` in `config/config.json` (defaults shown):
   beats, and `onset` always uses the onset detector.
 - `classifier`: `auto` (PANNs, then YAMNet), `panns`, `yamnet` or `off`.
 - `device`: `cpu` or `cuda`.
+- `cpu_threads`: CPU threads for torch/TensorFlow (1 to 16). Keep it at 1;
+  more threads mostly spin, and can push CPU use to 100%.
 
 Each scene rule names a look. A rule can use `look`, with the same keys as a
 preset (`audio_mode`, `kick_boost`, `decay`, `beat_decay`, `min_brightness`,

@@ -8,7 +8,7 @@ this repository. Read `README.md` first for what the app does and how to run it.
 | Path | What it is | Notes |
 | --- | --- | --- |
 | `app.py` | FastAPI server, QLC+ bridge, DMX loop, audio capture | Entry point (`python app.py`). Large file: make targeted edits. |
-| `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py` | Core modules | Imported flat (`import aim`). Keep them at the root. |
+| `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py` | Core modules (`dmx_output.py` holds the Art-Net, sACN and USB DMX backends) | Imported flat (`import aim`). Keep them at the root. |
 | `config/` | `config.json`, `presets.json`, `nodes.json` | Runtime data the app reads **and writes**. Paths are set in `app.py` (`CONFIG_DIR`). |
 | `static/index.html` | The whole web UI in one file | Node tab code stays between the `NODE-UI-START` / `NODE-UI-END` markers. |
 | `static/vendor/` | Third-party code | **Never edit.** |

@@ -5,3 +5,5 @@ websockets
 numpy
 soundcard
 pydantic
+# USB DMX dongles only (output.backend enttec_pro or open_dmx)
+pyserial

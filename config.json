@@ -9,6 +9,21 @@
     "reconnect_interval_sec": 2.0,
     "blackout_channels": 64
   },
+  "output": {
+    "backend": "qlc",
+    "refresh_hz": 40.0,
+    "artnet": {
+      "target_ip": "255.255.255.255",
+      "universe_offset": 0
+    },
+    "sacn": {
+      "unicast_ip": "",
+      "universe_offset": 0,
+      "priority": 100,
+      "source_name": "Light Controller",
+      "bind_ip": ""
+    }
+  },
   "audio": {
     "sample_rate": 48000,
     "block_size": 1024,

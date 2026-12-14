@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import aim
+import dmx_output
 import nodegraph
 import spectrum
 
@@ -135,6 +136,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "reconnect_interval_sec": 2.0,
         "blackout_channels": 64,
     },
+    # DMX output backend: "qlc" (default, QLC+ WebSocket), "artnet" or "sacn".
+    "output": copy.deepcopy(dmx_output.DEFAULT_OUTPUT_CONFIG),
     "audio": {
         "sample_rate": 48000,
         "block_size": 1024,
@@ -1469,6 +1472,9 @@ class QlcBridge:
                 # cannot overwrite the pending edit.
                 continue
             state.channels[clamped_ch] = clamped_val
+            # Direct Art-Net/sACN output takes every value exactly; the
+            # dead-band below only thins QLC+ WebSocket traffic.
+            direct_output.set_channel(clamped_ch, clamped_val)
             observed = self._observed_at.get(clamped_ch)
             if observed is None or observed[0] != clamped_val:
                 observed = (clamped_val, now)
@@ -1943,6 +1949,7 @@ class QlcBridge:
 
 
 qlc = QlcBridge()
+direct_output = dmx_output.DirectDmxOutput()
 
 
 def get_merged_channels(now: float | None = None) -> dict[int, int]:
@@ -2738,6 +2745,7 @@ def get_full_snapshot() -> dict[str, Any]:
     return {
         "type": "snapshot",
         "qlc_connected": state.qlc_connected,
+        "output_backend": direct_output.backend if direct_output.active else "qlc",
         "config_version": state.config_version,
         "config_source": state.config_source,
         "config_error": state.config_error,
@@ -2852,8 +2860,15 @@ async def lifespan(app: FastAPI):
     audio_thread = threading.Thread(target=audio_capture_thread, args=(stop_event,), daemon=True)
     audio_thread.start()
 
-    qlc_task = asyncio.create_task(qlc.run_forever())
-    poll_task = asyncio.create_task(qlc.poll_loop())
+    # The backend is read once at startup; changing it needs a restart.
+    direct_output.configure(state.config.get("output"))
+    if direct_output.active:
+        print(f"[DMX] Output backend: {direct_output.backend} (QLC+ bridge off)")
+        qlc_task = asyncio.create_task(direct_output.run_forever())
+        poll_task = asyncio.create_task(asyncio.Event().wait())
+    else:
+        qlc_task = asyncio.create_task(qlc.run_forever())
+        poll_task = asyncio.create_task(qlc.poll_loop())
     dmx_task = asyncio.create_task(dmx_loop())
     telemetry_task = asyncio.create_task(telemetry_loop())
     stats_task = asyncio.create_task(phase0_stats_loop())

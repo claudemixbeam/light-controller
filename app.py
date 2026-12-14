@@ -164,6 +164,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "bins": 96,
             "tilt_db_per_oct": 3.0,
             "floor_db": -90.0,
+            "average_ms": 80.0,
         },
         # Optional ML analysis (BeatNet / madmom beats, PANNs / YAMNet tags,
         # automatic scenes). Missing packages leave the onset detector in charge.
@@ -2213,6 +2214,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
             # capture rate changes so old samples never cross rates.
             spectrum_ring = np.zeros(spectrum.WINDOW_SAMPLES, dtype=np.float64)
             spectrum_pos = 0
+            spectrum_analyzer = spectrum.SpectrumAnalyzer()
 
             try:
                 with loopback.recorder(samplerate=active_rate, channels=2, blocksize=block_size * 2) as mic:
@@ -2254,23 +2256,28 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         if state.spectrum_wanted:
                             if rms < state.noise_gate:
                                 bins = (0,) * int(state.spectrum_config["bins"])
+                                spectrum_analyzer.reset()
                             else:
                                 ordered = np.concatenate(
                                     (spectrum_ring[spectrum_pos:], spectrum_ring[:spectrum_pos])
                                 )
                                 bins = tuple(
-                                    spectrum.compute_spectrum_bins(
+                                    spectrum_analyzer.process(
                                         ordered,
                                         active_rate,
+                                        block_size / active_rate,
                                         n_bins=int(state.spectrum_config["bins"]),
                                         floor_db=float(state.spectrum_config["floor_db"]),
                                         tilt_db_per_oct=float(
                                             state.spectrum_config["tilt_db_per_oct"]
                                         ),
+                                        average_ms=float(state.spectrum_config["average_ms"]),
                                     )
                                 )
                             # One atomic replacement with an immutable tuple.
                             state.spectrum_bins = bins
+                        else:
+                            spectrum_analyzer.reset()
 
                         decay = max(0.50, min(0.995, state.decay))
                         beat_decay = max(0.50, min(0.995, state.beat_decay))

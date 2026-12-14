@@ -18,6 +18,8 @@ from types import SimpleNamespace
 
 import nodegraph
 
+ROOT = Path(__file__).resolve().parent.parent  # repo root (this file lives in tests/)
+
 
 def make_graph(nodes, links):
     return {"version": 1, "nodes": nodes, "links": links}
@@ -2469,7 +2471,7 @@ class ExpressionParserTests(unittest.TestCase):
     def test_no_eval_scan(self) -> None:
         banned = {"eval", "exec", "compile", "__import__"}
         for name in ("nodegraph.py", "app.py"):
-            tree = ast.parse((Path(__file__).resolve().parent / name).read_text(encoding="utf-8"))
+            tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                     self.assertNotIn(node.func.id, banned, name)
@@ -2739,7 +2741,7 @@ class DmxCatalogAndCompileTests(unittest.TestCase):
 
     def test_starter_graph_and_nodes_file_still_load(self) -> None:
         nodegraph.compile_graph(starter_graph())
-        path = Path(__file__).resolve().parent / "nodes.json"
+        path = ROOT / "config" / "nodes.json"
         if path.exists():
             nodegraph.compile_graph(nodegraph.load_graph_file(path))
 
@@ -2895,7 +2897,7 @@ class NodeExampleFileTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        html = (Path(__file__).resolve().parent / "static" / "index.html").read_text(encoding="utf-8")
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         match = re.search(r'<script[^>]*id="nodeExamplesData"[^>]*>(.*?)</script>', html, re.S)
         if match is None:
             raise AssertionError("the nodeExamplesData JSON block is missing")

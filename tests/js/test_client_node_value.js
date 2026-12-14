@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const html = fs.readFileSync(path.join(__dirname, "static", "index.html"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "..", "..", "static", "index.html"), "utf8");
 
 function extractFunction(name) {
   const start = html.indexOf(`function ${name}(`);

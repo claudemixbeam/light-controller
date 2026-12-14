@@ -7,9 +7,9 @@ Two modes:
 
 Needs: pip install playwright (already used by this project's smoke tests). No other dependency.
 Examples:
-  python desk_fader_repro.py --mock --static-dir static --channel 2
-  python desk_fader_repro.py --mock --static-dir static --channel 2 --engine-wins
-  python desk_fader_repro.py --base http://127.0.0.1:8000 --channel 2
+  python tools/desk_fader_repro.py --mock --static-dir static --channel 2
+  python tools/desk_fader_repro.py --mock --static-dir static --channel 2 --engine-wins
+  python tools/desk_fader_repro.py --base http://127.0.0.1:8000 --channel 2
 """
 import argparse, functools, http.server, json, math, threading, time
 from playwright.sync_api import sync_playwright

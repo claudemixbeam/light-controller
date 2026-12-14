@@ -1,0 +1,9 @@
+# Runtime dependencies for app.py (python -m pip install -r requirements.txt)
+fastapi
+uvicorn
+websockets
+numpy
+soundcard
+pydantic
+# USB DMX dongles only (output.backend enttec_pro or open_dmx)
+pyserial

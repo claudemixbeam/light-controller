@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aim follow repro harness (server side, in-process, deterministic clock).
 
-Run from the repo root:   python aim_follow_repro.py
+Run from the repo root:   python tools/aim_follow_repro.py
 It replays the body of dmx_loop() (engine -> AimLayer -> manual -> held ->
 qlc.set_channels) with a fake QLC+ socket and a fake clock, then compares
 where the TARGET is with where the bytes that were really SENT would point
@@ -21,7 +21,7 @@ import time
 import types
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # repo root (this file lives in tools/)
 sys.path.insert(0, str(ROOT))
 
 try:
@@ -51,7 +51,7 @@ async def fake_send_raw(message: str) -> bool:
 
 app.qlc.send_raw = fake_send_raw  # type: ignore[assignment]
 
-cfg_json = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+cfg_json = json.loads((ROOT / "config" / "config.json").read_text(encoding="utf-8"))
 FIXTURES = [f for f in app.state.fixtures if str(f.get("mode")).upper() == "MOVING"]
 TRUSSES = app.state.trusses
 ACFG = aim.normalize_config(app.state.aim_config)

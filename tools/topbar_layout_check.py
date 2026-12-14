@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Top bar layout checker (Playwright). Run from the repo root:
 
-    python topbar_layout_check.py            # checks static/index.html
-    python topbar_layout_check.py --css "/* extra css to try */"   # experiment without editing
+    python tools/topbar_layout_check.py            # checks static/index.html
+    python tools/topbar_layout_check.py --css "/* extra css to try */"   # experiment without editing
 
 It serves ./static on a local port, opens the page at many widths, and for each
 width checks four states: normal, "Paused by blackout" hint visible, White lit,

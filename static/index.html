@@ -206,7 +206,7 @@
     .fader-col input[type="range"] {
       writing-mode: vertical-lr; direction: rtl; height: 115px; width: 22px; margin: 8px 0;
     }
-    .mono { font-family: monospace; font-size: 0.75rem; }
+    .mono { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 
     /* Standalone Popout Window Mode (?popout=stage) */
     body.popout-stage {
@@ -641,9 +641,9 @@
       border: 1px solid #0284c7;
     }
     .envelope-presets-btns button.is-active {
-      background: var(--sky);
+      background: rgba(14,165,233,0.12);
       border-color: var(--sky);
-      color: #fff;
+      color: var(--text);
     }
     select option { background: #121216; color: var(--text); }
     select:focus-visible,
@@ -698,10 +698,8 @@
     .micro-label {
       font-size: 11px;
       line-height: 1.2;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
       color: var(--muted);
-      font-weight: 600;
+      font-weight: 550;
     }
     .muted { color: var(--muted); }
     .mono, .perf-grid dd, .status-list dd, .config-version {
@@ -715,7 +713,7 @@
     p { font-size: 12px; line-height: 1.45; }
     .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
     .hint:empty { display: none; }
-    .empty-state { color: var(--muted); font-size: 12px; padding: 14px; border: 1px dashed var(--border); border-radius: var(--radius); }
+    .empty-state { grid-column: 1 / -1; color: var(--muted); font-size: 12px; padding: 14px 0; }
 
     /* Top bar */
     .topbar {
@@ -757,9 +755,10 @@
       background: #71717a;
       flex: 0 0 auto;
     }
-    .badge.ok { color: #a7f3d0; border-color: rgba(16,185,129,0.32); background: rgba(16,185,129,0.07); }
+    .status-cluster .badge { border-color: transparent; padding: 3px 5px; }
+    .badge.ok { color: var(--text); background: transparent; }
     .badge.ok::before { background: var(--emerald); }
-    .badge.err { color: #fecdd3; border-color: rgba(244,63,94,0.32); background: rgba(244,63,94,0.07); }
+    .badge.err { color: var(--text); background: transparent; }
     .badge.err::before { background: var(--rose); }
 
     .segmented {
@@ -813,10 +812,10 @@
     .top-white button:hover { background: #ffffff; border-color: #a1a1aa; }
     .top-white button[aria-pressed="true"] {
       background: #ffffff; border-color: var(--sky);
-      box-shadow: 0 0 0 1px var(--sky), 0 0 12px rgba(14, 165, 239, 0.5);
+      box-shadow: 0 0 0 2px var(--sky);
     }
-    .danger-outline { background: transparent; color: var(--rose); border-color: rgba(244,63,94,0.55); }
-    .danger-outline:hover { background: rgba(244,63,94,0.12); border-color: var(--rose); }
+    button.danger-outline { background: transparent; color: var(--rose); border-color: rgba(244,63,94,0.55); }
+    button.danger-outline:hover { background: rgba(244,63,94,0.12); border-color: var(--rose); }
 
     /* The bar must stay one row at every width: items never wrap or shrink,
        and only below 360px does the bar scroll horizontally. */
@@ -860,8 +859,9 @@
       font-weight: 650;
       transition: color 150ms;
     }
-    .tab:hover { color: var(--text); background: #1a1a20; }
-    .tab.is-active { color: var(--sky); border-bottom-color: var(--sky); background: transparent; }
+    .tab:hover { color: var(--text); background: transparent; }
+    .tab.is-active { color: var(--text); border-bottom-color: var(--sky); background: transparent; }
+    .tab.is-active .icon { color: var(--sky); }
     .tab .icon { width: 15px; height: 15px; }
     .tabbar.has-indicator .tab.is-active { border-bottom-color: transparent; }
     .tab-indicator {
@@ -883,7 +883,7 @@
       position: absolute;
       inset: 5px 2px;
       border-radius: 6px;
-      background: var(--tab-pill);
+      background: transparent;
     }
     .tab-indicator::after {
       content: "";
@@ -1258,7 +1258,7 @@
     .audio-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
     .control-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-width: 0; }
     .control-group .section-head { margin-bottom: 7px; }
-    .control-group .ctrl-box { background: #141419; }
+    .control-group .ctrl-box { background: transparent; border-color: transparent; padding: 6px 2px; }
     .audio-groups .control-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .audio-groups .ctrl-box select { width: 100%; }
     .envelope-presets { display: block; background: transparent; border: 0; padding: 0; margin-bottom: 8px; }
@@ -1312,6 +1312,7 @@
       border-color: var(--sky); color: var(--text); background: rgba(14, 165, 233, 0.12);
     }
     .aim-controls { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding-right: 2px; }
+    .aim-controls .ctrl-box { height: auto; }
     .aim-mode {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
       background: #0d0d11; border: 1px solid var(--border); border-radius: 6px; padding: 3px;
@@ -1340,7 +1341,6 @@
     }
     .aim-stage h3 {
       margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted);
-      text-transform: uppercase; letter-spacing: 0.04em;
     }
     .aim-stage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     .aim-stage-grid .ctrl-box { padding: 6px; }
@@ -1525,21 +1525,41 @@
     #studioDeskHeader .muted { font-size: 12px; font-weight: 500; }
 
     /* Settings */
-    #tab-settings { display: flex; padding: var(--gap); overflow: hidden; }
-    .settings-scroll {
-      flex: 1 1 auto;
-      overflow-y: auto;
-      min-height: 0;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-rows: max-content;
-      gap: var(--gap);
-      align-content: start;
-      padding-right: 2px;
+    #tab-settings { display: flex; flex-direction: column; overflow: hidden; }
+    /* Second-level tab row, same language as the main tab bar but quieter. */
+    .subtabbar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      min-height: 36px;
+      padding: 0 8px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
     }
-    .settings-section { padding: 14px; }
-    #settingsDisplayTitle, #settingsConfigTitle, #settingsConnectionTitle, #settingsShortcutsTitle { margin-bottom: 2px; }
-    .settings-section .section-head { margin-bottom: 10px; }
+    .subtabbar::-webkit-scrollbar { display: none; }
+    .subtab {
+      flex: 0 0 auto;
+      padding: 0 12px;
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 550;
+      white-space: nowrap;
+    }
+    .subtab:hover { color: var(--text); background: transparent; border-color: transparent; }
+    .subtab:focus-visible { outline-offset: -2px; }
+    .subtab.is-active, .subtab.is-active:hover { color: var(--text); border-bottom-color: var(--sky); }
+    .settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 32px; }
+    .settings-pane { max-width: 860px; }
+    .settings-pane[hidden] { display: none; }
+    .pane-lede { color: var(--muted); font-size: 12.5px; margin-bottom: 14px; }
+    .settings-pane > .hint { margin-top: 10px; }
     /* Protected channels (Settings) */
     .protected-rows { display: flex; flex-direction: column; gap: 8px; }
     .protected-row {
@@ -1561,19 +1581,20 @@
     .fader-lock { font-size: 11px; line-height: 1; color: var(--amber); }
     .setting-block {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(240px, 1.1fr);
-      gap: 12px;
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 1.2fr);
+      gap: 24px;
       align-items: start;
-      padding: 10px 0;
+      padding: 14px 0;
       border-top: 1px solid var(--border);
     }
     .setting-copy h3 { margin-bottom: 3px; }
     .setting-copy p { color: var(--muted); }
-    .readout-panel { margin-top: 10px; padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 5px; }
-    .readout-panel .section-head { margin-bottom: 4px; }
+    .setting-block .fps-custom-hint { display: none; }
+    .readout-panel { margin-top: 6px; padding: 14px 0 0; border-top: 1px solid var(--border); }
+    .readout-panel h3 { margin-bottom: 6px; }
     .config-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
     .config-version { color: var(--muted); font-size: 11px; }
-    .device-text { padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 5px; margin-bottom: 8px; }
+    .device-text { margin-top: 12px; color: var(--muted); font-size: 12px; }
     .status-list, .shortcut-list { display: grid; gap: 4px; }
     .status-list > div, .shortcut-list > div {
       display: flex; justify-content: space-between; gap: 14px;
@@ -1651,8 +1672,6 @@
       .inspector-drawer-bar { display: flex; }
       .fps-popover { right: 12px; }
       .audio-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .settings-scroll { grid-template-columns: 1fr; }
-      #settingsDisplay { grid-column: auto; }
     }
     @media (max-width: 719px) {
       .topbar { gap: 5px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
@@ -1689,7 +1708,7 @@
       .desk-header { flex-direction: column; align-items: stretch; }
       .desk-controls { justify-content: flex-start; }
       .desk-panel .faders-grid { grid-template-columns: repeat(8, minmax(48px, 1fr)); grid-template-rows: repeat(2, minmax(200px, 1fr)); }
-      .settings-scroll { padding-right: 0; }
+      .settings-body { padding: 14px 12px 24px; }
       .setting-block { grid-template-columns: 1fr; gap: 6px; }
       .fps-popover { position: fixed; top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; max-height: 70dvh; }
       #tab-scenes, #tab-settings, #tab-audio, #deskCard { padding: 6px; }
@@ -1998,9 +2017,10 @@
     body.layout-compact .desk-panel .fader-track { min-height: 28px; --cap-h: 20px; }
     body.layout-compact .desk-panel .fader-cap { width: 24px; }
     body.layout-compact .desk-panel .fader-footer { padding-top: 1px; }
-    body.layout-compact .settings-scroll { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; gap: 4px; padding: 0; }
-    body.layout-compact .settings-section { flex: 0 0 330px; width: 330px; padding: 6px; overflow-y: auto; }
-    body.layout-compact .settings-section .section-head p { display: none; }
+    body.layout-compact .subtabbar { min-height: 30px; }
+    body.layout-compact .subtab { padding: 0 8px; font-size: 10.5px; }
+    body.layout-compact .settings-body { padding: 6px 8px; }
+    body.layout-compact .pane-lede { display: none; }
     body.layout-compact .setting-block { display: block; padding: 3px 0; }
     body.layout-compact .setting-copy p { display: none; }
     body.layout-compact .readout-panel { margin-top: 3px; padding: 5px; }
@@ -2424,7 +2444,7 @@
           <div class="section-head">
             <div>
               <h2>Audio reactive engine</h2>
-              <p class="muted">System loopback, WASAPI FFT. The toggle is in the top bar.</p>
+              <p class="muted">System audio loopback.</p>
             </div>
           </div>
 
@@ -2542,7 +2562,7 @@
           <div class="section-head">
             <div>
               <h2>QLC+ scenes and chasers</h2>
-              <p class="muted">Toggle a function in QLC+ 5. Active functions are highlighted.</p>
+              <p class="muted">Click a function to start or stop it in QLC+.</p>
             </div>
             <button class="icon-text" onclick="sendMsg({type:'sync_functions'})" title="Reload the function list from QLC+">
               <svg class="icon" aria-hidden="true"><use href="#i-sync"></use></svg><span>Sync list</span>
@@ -2836,19 +2856,22 @@
       </section>
 
       <section id="tab-settings" class="tab-panel settings-panel" role="tabpanel" aria-labelledby="tabBtn-settings" data-tab-panel="settings" hidden>
-        <div class="settings-scroll">
-          <section class="panel settings-section" aria-labelledby="settingsDisplayTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="settingsDisplayTitle">Display</h2>
-                <p class="muted">Controls the stage preview only. Higher values cost more CPU and GPU.</p>
-              </div>
-            </div>
+        <nav id="settingsTabBar" class="subtabbar" role="tablist" aria-label="Settings sections">
+          <button id="settingsTabBtn-display" class="subtab is-active" role="tab" aria-selected="true" aria-controls="settingsPane-display" tabindex="0" data-settings-tab="display">Display</button>
+          <button id="settingsTabBtn-config" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-config" tabindex="-1" data-settings-tab="config">Config</button>
+          <button id="settingsTabBtn-protected" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-protected" tabindex="-1" data-settings-tab="protected">Protected channels</button>
+          <button id="settingsTabBtn-connection" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-connection" tabindex="-1" data-settings-tab="connection">Connection</button>
+          <button id="settingsTabBtn-shortcuts" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-shortcuts" tabindex="-1" data-settings-tab="shortcuts">Shortcuts</button>
+        </nav>
+
+        <div class="settings-body">
+          <section id="settingsPane-display" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-display" data-settings-pane="display">
+            <p class="pane-lede">Stage preview only. Higher values cost more CPU and GPU.</p>
 
             <div class="setting-block">
               <div class="setting-copy">
                 <h3>Preview frame rate</h3>
-                <p>Maximum stage draws per second while the stage is visible. Press Enter to apply a custom value.</p>
+                <p>Most stage draws per second. Enter applies a custom value (5 to 240).</p>
               </div>
               <div id="settingsFpsControl" class="fps-control"></div>
             </div>
@@ -2856,35 +2879,29 @@
             <div class="setting-block">
               <div class="setting-copy">
                 <h3>Graphics quality</h3>
-                <p>Low disables pool ellipses and lowers the backing-store resolution. Auto changes quality only, never your frame-rate target.</p>
+                <p>Low drops floor pools and renders at lower resolution. Auto never touches the frame-rate target.</p>
               </div>
               <div id="settingsQualityControl" class="fps-control"></div>
             </div>
 
             <div class="setting-block">
               <div class="setting-copy">
-                <h3>Stage beam geometry</h3>
-                <p>Physical follows the Aim calibration and each head's mount height. Auto uses the physical preview only while Aim is active.</p>
+                <h3>Beam geometry</h3>
+                <p>Physical uses the Aim calibration and each head's mount height. Auto uses it only while Aim is on.</p>
               </div>
               <div id="settingsGeometryControl" class="fps-control"></div>
             </div>
 
             <div class="readout-panel">
-              <div class="section-head"><h3>Live readout</h3><span class="micro-label">Stage only</span></div>
+              <h3>Live readout</h3>
               <dl id="settingsPerf" class="perf-grid"></dl>
               <p id="settingsFpsHint" class="hint"></p>
-              <p id="settingsQualityHint" class="hint"></p>
-              <p id="settingsTelemetryHint" class="hint">Telemetry arrives at about 30 Hz and DMX output changes at about 45 Hz. A higher preview rate smooths dragging and UI motion; it does not show more light data.</p>
+              <p id="settingsTelemetryHint" class="hint">Telemetry runs at about 30 Hz and DMX at about 45 Hz, so a faster preview only smooths motion.</p>
             </div>
           </section>
 
-          <section class="panel settings-section" aria-labelledby="settingsConfigTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="settingsConfigTitle">Config</h2>
-                <p class="muted">Upload or export the live configuration. Drop a config.json anywhere on the top bar.</p>
-              </div>
-            </div>
+          <section id="settingsPane-config" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-config" data-settings-pane="config" hidden>
+            <p class="pane-lede">Upload or export the live config. You can also drop a config.json on the top bar.</p>
             <div class="config-actions">
               <input id="configFileInput" type="file" accept=".json,application/json" hidden onchange="handleConfigFileSelected(event)" />
               <button class="primary icon-text" onclick="document.getElementById('configFileInput').click()" title="Upload or drop a config.json file">
@@ -2895,16 +2912,11 @@
               </button>
               <span class="config-version">Loaded <span id="configVersionText">v1</span></span>
             </div>
-            <p class="hint">Accepted format is the existing config.json schema. Uploads apply live to the stage and audio engine.</p>
+            <p class="hint">Uploads apply live to the stage and audio engine.</p>
           </section>
 
-          <section class="panel settings-section" aria-labelledby="settingsProtectedTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="settingsProtectedTitle">Protected channels</h2>
-                <p class="muted">DMX channels the app must never drive, in any mode.</p>
-              </div>
-            </div>
+          <section id="settingsPane-protected" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-protected" data-settings-pane="protected" hidden>
+            <p class="pane-lede">DMX channels the app never drives, in any mode.</p>
             <div id="protectedRows" class="protected-rows"></div>
             <div class="protected-actions">
               <button class="icon-text" onclick="addProtectedRow()" title="Add a protected channel row">
@@ -2912,32 +2924,20 @@
               </button>
               <span id="protectedError" class="protected-error" role="status"></span>
             </div>
-            <p class="hint">Hold at 0 forces the channel to 0. Don't send leaves it at its current value. Scenes and functions running inside QLC+ are not affected.</p>
+            <p class="hint">Hold at 0 forces the channel to 0. Don't send leaves it where it is. Scenes and functions running inside QLC+ are not affected.</p>
           </section>
 
-          <section class="panel settings-section" aria-labelledby="settingsConnectionTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="settingsConnectionTitle">Connection</h2>
-                <p class="muted">Status details for the server, QLC+, audio capture and telemetry.</p>
-              </div>
-            </div>
-            <p id="audioDeviceText" class="device-text">Audio loopback: initializing...</p>
+          <section id="settingsPane-connection" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-connection" data-settings-pane="connection" hidden>
             <dl class="status-list">
               <div><dt>Python server</dt><dd id="pyStatusDetail">Disconnected</dd></div>
               <div><dt>QLC+ 5</dt><dd id="qlcStatusDetail">Disconnected</dd></div>
               <div><dt>Config</dt><dd id="configStatusDetail">v1</dd></div>
               <div><dt>Telemetry</dt><dd id="telemetryStatusDetail">Waiting</dd></div>
             </dl>
+            <p id="audioDeviceText" class="device-text">Audio loopback: initializing...</p>
           </section>
 
-          <section class="panel settings-section" aria-labelledby="settingsShortcutsTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="settingsShortcutsTitle">Shortcuts</h2>
-                <p class="muted">Keyboard and pointer actions.</p>
-              </div>
-            </div>
+          <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
               <div><dt><kbd>1</kbd> - <kbd>6</kbd></dt><dd>Switch tabs</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or fullscreen faders</dd></div>
@@ -5298,7 +5298,7 @@
     function renderScenes() {
       const grid = document.getElementById("scenesGrid");
       if (!state.functions || state.functions.length === 0) {
-        grid.innerHTML = `<div style="color:var(--muted); font-size:0.82rem;">No scenes found in QLC+ 5 yet.</div>`;
+        grid.innerHTML = `<div class="empty-state">No scenes in QLC+ yet. Make one in QLC+, then press Sync list.</div>`;
         return;
       }
       grid.innerHTML = state.functions.map(fn => `
@@ -6213,7 +6213,6 @@
             </label>
           `).join("")}
         </div>
-        <p class="hint">Low removes floor pools and lowers the backing-store resolution. Auto changes quality only, never the frame-rate target.</p>
       `;
     }
 
@@ -6281,7 +6280,6 @@
             </label>
           `).join("")}
         </div>
-        <p class="hint">Physical follows the Aim calibration and each head's mount height. Auto uses it only while Aim is active.</p>
       `;
     }
 
@@ -6811,6 +6809,51 @@
           activateTab(TAB_ORDER[nextIdx], { focusTab: true });
         });
       }
+    }
+
+    // ---- Settings sub-tabs ----
+    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "connection", "shortcuts"];
+    const LS_SETTINGS_TAB = "lc.settingsTab.v1";
+    let activeSettingsTab = "display";
+
+    function activateSettingsTab(name, options = {}) {
+      const next = SETTINGS_TAB_ORDER.includes(name) ? name : "display";
+      activeSettingsTab = next;
+      storageSet(LS_SETTINGS_TAB, next);
+      document.querySelectorAll("#settingsTabBar .subtab").forEach((btn) => {
+        const on = btn.dataset.settingsTab === next;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+        btn.tabIndex = on ? 0 : -1;
+        if (on && options.focus) btn.focus({ preventScroll: true });
+      });
+      document.querySelectorAll("[data-settings-pane]").forEach((pane) => {
+        pane.hidden = pane.dataset.settingsPane !== next;
+      });
+    }
+
+    function initSettingsTabs() {
+      const bar = document.getElementById("settingsTabBar");
+      if (!bar) return;
+      bar.addEventListener("click", (event) => {
+        const btn = event.target.closest && event.target.closest(".subtab");
+        if (btn) activateSettingsTab(btn.dataset.settingsTab);
+      });
+      bar.addEventListener("keydown", (event) => {
+        const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const n = SETTINGS_TAB_ORDER.length;
+        const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+        let nextIdx = idx;
+        if (event.key === "ArrowLeft") nextIdx = (idx - 1 + n) % n;
+        if (event.key === "ArrowRight") nextIdx = (idx + 1) % n;
+        if (event.key === "Home") nextIdx = 0;
+        if (event.key === "End") nextIdx = n - 1;
+        activateSettingsTab(SETTINGS_TAB_ORDER[nextIdx], { focus: true });
+      });
+      activateSettingsTab(storageGet(LS_SETTINGS_TAB) || "display");
     }
 
     // Tab shortcuts are ignored while typing in a control.
@@ -11022,6 +11065,7 @@
     inspectorInit();
     updateCompactLayout();
     eqInit();
+    initSettingsTabs();
     initTabs();
     perfSetup();
     onTesterModeChange();

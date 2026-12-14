@@ -1,9 +1,10 @@
 # Light Controller
 
 A Python stage-lighting controller with a browser UI. A FastAPI server (`app.py`)
-serves a single-page web UI (`static/index.html`) and drives DMX fixtures
-through **QLC+ 5's WebSocket API**. It does not talk to DMX hardware directly:
-QLC+ owns the output, this app tells it what to send.
+serves a single-page web UI (`static/index.html`) and drives DMX fixtures.
+By default it sends through **QLC+ 5's WebSocket API**; it can also send
+Art-Net or sACN straight to a node (set `output.backend` in `config/config.json`
+to `qlc`, `artnet` or `sacn`).
 
 Features include audio-reactive looks (system audio loopback), manual faders,
 presets, moving-head aiming, and a node graph editor.
@@ -38,53 +39,68 @@ python -m pip install -r requirements.txt
    ```
 
 3. The UI opens at <http://127.0.0.1:8000>. Host, port and auto-open live under
-   `server` in `config.json`.
+   `server` in `config/config.json`.
 
 Extra logging: `python app.py --verbose [LEVEL]` (or `-v`, or set `APP_VERBOSE`).
 
 ## Configuration
 
+All runtime data lives in `config/`:
+
 | File | What it holds |
 | --- | --- |
-| `config.json` | Server, QLC+ WebSocket URL, audio settings, trusses and fixtures (universe, start address, mode) |
-| `presets.json` | Saved looks |
-| `nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
+| `config/config.json` | Server, QLC+ WebSocket URL, DMX output backend, audio settings, trusses and fixtures (universe, start address, mode) |
+| `config/presets.json` | Saved looks |
+| `config/nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch). Universes 1 to 4.
 
 ## Tests
 
-Python unit tests (standard `unittest`, run from the repo root):
+Python unit tests live in `tests/` (standard `unittest`). Run them from the repo root:
 
 ```bash
 python -m unittest
 ```
 
-Note: `test_aim.py` regenerates `test_vectors_aim.json` each run, so that file
-may show a small diff afterwards. Revert it if you did not mean to change it.
+Note: `tests/test_aim.py` regenerates `tests/test_vectors_aim.json` each run, so
+that file may show a small diff afterwards. Revert it if you did not mean to change it.
 
-Client-side tests run the real UI functions under Node:
+Client-side tests in `tests/js/` run the real UI functions under Node:
 
 ```bash
-node test_client_aim.js
-node test_client_all_white.js
-node test_client_node_value.js
-node test_client_protected_channels.js
+node tests/js/test_client_aim.js
+node tests/js/test_client_all_white.js
+node tests/js/test_client_node_value.js
+node tests/js/test_client_protected_channels.js
 ```
 
-`test_playwright_node_value.cjs` is an optional browser check that needs a
+`tests/js/test_playwright_node_value.cjs` is an optional browser check that needs a
 running server and Playwright.
 
 ## Project layout
 
-| Path | Contents |
-| --- | --- |
-| `app.py` | FastAPI server, QLC+ bridge, DMX loop, audio capture |
-| `aim.py`, `nodegraph.py`, `spectrum.py` | Aiming maths, node graph engine, audio spectrum analysis |
-| `static/` | Web UI (`static/vendor/` is third-party code, do not edit) |
-| `test_*.py`, `test_client_*.js` | Tests |
-| `tools/` | One-off repro and diagnostic scripts (see below) |
-| `*_SPEC.md` | Feature specs written for phased implementation |
+```
+light-controller/
+├── app.py              FastAPI server, QLC+ bridge, DMX loop, audio capture (entry point)
+├── aim.py              Moving-head aiming maths
+├── nodegraph.py        Node graph engine
+├── spectrum.py         Audio spectrum analysis
+├── dmx_output.py       Direct Art-Net / sACN output backends
+├── requirements.txt    Runtime dependencies
+├── README.md           This file
+├── AGENTS.md           Rules for AI coding agents working in this repo
+├── config/             Runtime data: config.json, presets.json, nodes.json
+├── static/             Web UI (index.html, sw.js); static/vendor/ is third-party, do not edit
+├── tests/              Python unit tests and test vectors
+│   └── js/             Node client tests and the optional Playwright check
+├── tools/              One-off repro and diagnostic scripts
+└── docs/
+    └── specs/          Feature specs written for phased implementation
+```
+
+The Python modules stay at the root so `python app.py` and the flat imports
+(`import aim`, `import nodegraph`) keep working without packaging.
 
 ### tools/
 

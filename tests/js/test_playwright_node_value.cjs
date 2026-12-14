@@ -4,11 +4,11 @@
  *
  * Requires a running server (default http://127.0.0.1:8123) and Playwright with
  * a Chromium install. This is an optional, dev-only check: it is NOT part of the
- * python/Node unit suite. Run: node test_playwright_node_value.cjs
+ * python/Node unit suite. Run: node tests/js/test_playwright_node_value.cjs
  *
  * It mutates the server's saved graph while it runs; callers should restore
- * nodes.json afterwards. Start the server fresh (its in-memory graph mirrors
- * nodes.json only at startup) and restore nodes.json before each re-run.
+ * config/nodes.json afterwards. Start the server fresh (its in-memory graph mirrors
+ * config/nodes.json only at startup) and restore config/nodes.json before each re-run.
  */
 
 const { chromium } = require("playwright");
@@ -502,6 +502,6 @@ async function contextMenuClick(page, x, y, text) {
 
   const failed = results.filter((r) => !r.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
-  console.log("remember to restore nodes.json (the run mutates the saved graph)");
+  console.log("remember to restore config/nodes.json (the run mutates the saved graph)");
   if (failed.length) process.exitCode = 1;
 })();

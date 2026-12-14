@@ -45,9 +45,10 @@ np.fromstring = _safe_fromstring
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-CONFIG_FILE = BASE_DIR / "config.json"
-PRESETS_FILE = BASE_DIR / "presets.json"
-NODES_FILE = BASE_DIR / "nodes.json"
+CONFIG_DIR = BASE_DIR / "config"
+CONFIG_FILE = CONFIG_DIR / "config.json"
+PRESETS_FILE = CONFIG_DIR / "presets.json"
+NODES_FILE = CONFIG_DIR / "nodes.json"
 
 # Off by default; set LIGHTCONTROLLER_DEBUG=1 to print once-per-second kick stats.
 DEBUG_KICK = os.environ.get("LIGHTCONTROLLER_DEBUG") == "1"

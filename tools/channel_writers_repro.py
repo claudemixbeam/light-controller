@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which writer drives a chosen DMX channel in each mode? (read-only, in-process)
 
-Run from the repo root:   python channel_writers_repro.py [universe] [channel] ...
+Run from the repo root:   python tools/channel_writers_repro.py [universe] [channel] ...
 Default channels: U2:3 and U2:11 (the user's report).
 
 It replays the body of dmx_loop() (engine -> Aim -> manual -> held -> All
@@ -17,7 +17,7 @@ import time
 import types
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # repo root (this file lives in tools/)
 sys.path.insert(0, str(ROOT))
 
 try:

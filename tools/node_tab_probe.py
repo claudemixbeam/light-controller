@@ -1,5 +1,6 @@
 """Restore the user's graph: remove the two Value nodes my probe added (ids 18, 19),
 then push the corrected graph through the app's own WS protocol."""
+# Run from the repo root (reads and writes ./nodes.json): python tools/node_tab_probe.py
 import json
 from playwright.sync_api import sync_playwright
 

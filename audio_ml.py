@@ -18,11 +18,14 @@ from __future__ import annotations
 
 import copy
 import csv
+import hashlib
 import http.client
 import math
 import os
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from pathlib import Path
@@ -67,6 +70,13 @@ PANNS_DATA_DIR = Path.home() / "panns_data"
 PANNS_CHECKPOINT = PANNS_DATA_DIR / "Cnn14_mAP=0.431.pth"
 PANNS_LABELS_CSV = PANNS_DATA_DIR / "class_labels_indices.csv"
 PANNS_CHECKPOINT_URL = "https://zenodo.org/records/3987831/files/Cnn14_mAP=0.431.pth?download=1"
+# Zenodo throttles long transfers, often to well under 1 MB/s. The same file
+# is mirrored on Hugging Face's CDN, which is much faster. Both are checked
+# against the MD5 that the official Zenodo record publishes, so the mirror
+# can only ever deliver the identical file; Zenodo is the fallback.
+PANNS_CHECKPOINT_MIRROR_URL = "https://huggingface.co/thelou1s/panns-inference/resolve/main/Cnn14_mAP%3D0.431.pth"
+PANNS_CHECKPOINT_SOURCES = (PANNS_CHECKPOINT_MIRROR_URL, PANNS_CHECKPOINT_URL)
+PANNS_CHECKPOINT_MD5 = "541141fa2ee191a88f24a3219fff024e"
 PANNS_LABELS_URL = "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
 PANNS_CHECKPOINT_MIN_BYTES = 300_000_000
 YAMNET_URL = "https://tfhub.dev/google/yamnet/1"
@@ -603,6 +613,23 @@ def _total_size(response: Any, offset: int) -> int | None:
     return None
 
 
+def _file_md5(path: Path) -> str:
+    digest = hashlib.md5()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _progress_text(have: int, total: int, rate: float) -> str:
+    """Short status for the Audio tab, e.g. "downloading 45% · 148/327 MB · 6.2 MB/s"."""
+    mb = 1_000_000
+    text = f"downloading {int(100 * have / total)}% · {have // mb}/{total // mb} MB"
+    if rate > 0:
+        text += f" · {rate / mb:.1f} MB/s"
+    return text
+
+
 def _download(
     url: str,
     target: Path,
@@ -610,13 +637,17 @@ def _download(
     on_progress: Callable[[str], None] | None = None,
     stop: threading.Event | None = None,
     max_stalls: int = 5,
+    md5: str | None = None,
+    on_bytes: Callable[[int, int | None, float], None] | None = None,
 ) -> None:
     """Download ``url`` to ``target``, resuming a kept ``.part`` file.
 
     Large model servers (Zenodo) throttle and drop long transfers, so every
     attempt continues where the last one stopped (HTTP Range), also across
     app restarts. Gives up after ``max_stalls`` attempts in a row that got
-    no new bytes.
+    no new bytes. With ``md5``, a finished file that does not match is
+    deleted and the download fails. ``on_bytes(have, total, bytes_per_sec)``
+    is called as data arrives (for a terminal progress bar).
     """
     if target.exists() and target.stat().st_size >= min_bytes:
         return
@@ -625,7 +656,8 @@ def _download(
     print(f"[ML] Downloading {target.name} to {target.parent} ...")
     total: int | None = None
     stalls = 0
-    last_shown = -1
+    last_shown = ""
+    rate = 0.0
     while True:
         if stop is not None and stop.is_set():
             raise RuntimeError("stopped")
@@ -639,6 +671,7 @@ def _download(
                 if have and response.status != 206:
                     have = 0  # The server ignored Range: start over.
                 total = _total_size(response, have) or total
+                window_start, window_have = time.monotonic(), have
                 with open(partial, "ab" if have else "wb") as handle:
                     while True:
                         if stop is not None and stop.is_set():
@@ -648,11 +681,25 @@ def _download(
                             break
                         handle.write(block)
                         have += len(block)
+                        elapsed = time.monotonic() - window_start
+                        if elapsed >= 1.0:
+                            # Speed over the last second or so, smoothed.
+                            current = (have - window_have) / elapsed
+                            rate = current if rate <= 0 else 0.6 * rate + 0.4 * current
+                            window_start, window_have = time.monotonic(), have
+                        if on_bytes is not None:
+                            on_bytes(have, total, rate)
                         if on_progress is not None and total:
-                            percent = int(100 * have / total)
-                            if percent != last_shown:
-                                last_shown = percent
-                                on_progress(f"downloading {percent}%")
+                            text = _progress_text(have, total, rate)
+                            if text != last_shown:
+                                last_shown = text
+                                on_progress(text)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 416 and have:
+                break  # Range past the end: the kept part is already whole.
+            if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                raise RuntimeError(f"{target.name}: HTTP {exc.code} {exc.reason}") from exc
+            print(f"[ML] {target.name}: HTTP {exc.code}; retrying")
         except (OSError, ValueError, http.client.HTTPException) as exc:
             # URLError, timeouts and resets are OSError; a cut transfer can
             # also surface as http.client.IncompleteRead.
@@ -672,7 +719,64 @@ def _download(
     size = partial.stat().st_size
     if size < min_bytes:
         raise RuntimeError(f"download of {target.name} is incomplete ({size} bytes)")
+    if md5 is not None:
+        if on_progress is not None:
+            on_progress("verifying")
+        got = _file_md5(partial)
+        if got != md5.lower():
+            partial.unlink()
+            raise RuntimeError(f"download of {target.name} failed its checksum (md5 {got}); it was deleted")
     os.replace(partial, target)
+
+
+def panns_ready() -> bool:
+    """True when the PANNs weights and labels are already on disk."""
+    return (
+        PANNS_CHECKPOINT.exists()
+        and PANNS_CHECKPOINT.stat().st_size >= PANNS_CHECKPOINT_MIN_BYTES
+        and PANNS_LABELS_CSV.exists()
+    )
+
+
+def fetch_panns(
+    on_progress: Callable[[str], None] | None = None,
+    stop: threading.Event | None = None,
+    on_bytes: Callable[[int, int | None, float], None] | None = None,
+    on_source: Callable[[str], None] | None = None,
+) -> None:
+    """Put the PANNs labels and Cnn14 weights in ``~/panns_data``.
+
+    Tries the fast mirror first and Zenodo next; every source is checked
+    against the official MD5. A partial file is resumed from whichever
+    source answers, since they serve the same bytes (the MD5 check catches
+    it if not, and the file is then fetched again from the next source).
+    Used by the app on first start and by ``setup_ml.py`` ahead of time.
+    """
+    _download(PANNS_LABELS_URL, PANNS_LABELS_CSV, stop=stop)
+    errors: list[str] = []
+    for url in PANNS_CHECKPOINT_SOURCES:
+        if stop is not None and stop.is_set():
+            raise RuntimeError("stopped")
+        if on_source is not None:
+            on_source(url)
+        try:
+            _download(
+                url,
+                PANNS_CHECKPOINT,
+                PANNS_CHECKPOINT_MIN_BYTES,
+                on_progress=on_progress,
+                stop=stop,
+                md5=PANNS_CHECKPOINT_MD5,
+                on_bytes=on_bytes,
+            )
+            return
+        except RuntimeError as exc:
+            if str(exc) == "stopped":
+                raise
+            host = urllib.parse.urlsplit(url).hostname or url
+            print(f"[ML] {host}: {exc}")
+            errors.append(f"{host}: {exc}")
+    raise RuntimeError("; ".join(errors))
 
 
 def _import_error(name: str, exc: BaseException) -> BackendUnavailable:
@@ -816,15 +920,9 @@ class PannsBackend:
             raise _import_error("PANNs", exc) from exc
         # panns_inference fetches these with `wget`, which Windows lacks;
         # fetch them first so its import and constructor find them.
-        on_status("downloading")
-        _download(PANNS_LABELS_URL, PANNS_LABELS_CSV, stop=stop)
-        _download(
-            PANNS_CHECKPOINT_URL,
-            PANNS_CHECKPOINT,
-            PANNS_CHECKPOINT_MIN_BYTES,
-            on_progress=on_status,
-            stop=stop,
-        )
+        if not panns_ready():
+            on_status("downloading")
+            fetch_panns(on_progress=on_status, stop=stop)
         on_status("loading")
         from panns_inference import AudioTagging, labels
 

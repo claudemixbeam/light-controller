@@ -789,6 +789,7 @@
     .top-audio-toggle { white-space: nowrap; min-height: 28px; padding: 4px 9px; font-size: 11.5px; }
     .audio-label-short { display: none; }
     .audio-pause-hint { font-size: 10px; line-height: 1.1; color: var(--amber); white-space: nowrap; }
+    #btnAudioToggle:disabled { opacity: 0.6; cursor: not-allowed; }
     .top-meters { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
     .top-meter { display: inline-flex; align-items: center; gap: 3px; }
     .top-meter-label { font-size: 9px; font-weight: 700; color: var(--muted); width: 8px; }
@@ -2107,6 +2108,7 @@
         <div class="top-audio">
           <button id="btnAudioToggle" class="primary top-audio-toggle" onclick="toggleAudio()" title="Toggle audio-reactive output" aria-label="Audio Reactive: ON"><span class="audio-label-full">Audio Reactive: </span><span class="audio-label-short">Audio: </span><span id="audioToggleState">ON</span></button>
           <span id="audioPauseHint" class="audio-pause-hint" hidden>Paused by blackout</span>
+          <span id="audioUnavailableHint" class="audio-pause-hint" hidden>No audio input</span>
           <div id="topMeters" class="top-meters" aria-hidden="true">
             <span class="top-meter" title="Bass"><span class="top-meter-label">B</span><span class="mini-track"><span id="miniBass" class="mini-fill" style="background:var(--rose);"></span></span></span>
             <span class="top-meter" title="Mid"><span class="top-meter-label">M</span><span class="mini-track"><span id="miniMid" class="mini-fill" style="background:var(--emerald);"></span></span></span>
@@ -3422,7 +3424,28 @@
       if (el) el.hidden = !paused;
       document.body.classList.toggle("audio-paused", !!paused);
       const btn = document.getElementById("btnAudioToggle");
-      if (btn) btn.title = paused ? "Paused by blackout" : "Toggle audio-reactive output";
+      if (btn && state.audio_available !== false) {
+        btn.title = paused ? "Paused by blackout" : "Toggle audio-reactive output";
+      }
+    }
+
+    // Server reports audio_available=false when soundcard or the capture
+    // device is missing; audio-reactive output is then held off server-side.
+    function syncAudioAvailability() {
+      const unavailable = state.audio_available === false;
+      const hint = document.getElementById("audioUnavailableHint");
+      if (hint) hint.hidden = !unavailable;
+      document.body.classList.toggle("audio-unavailable", unavailable);
+      syncControlsFromState();
+    }
+
+    function audioStatusText(msg) {
+      if (msg.audio_available === false) {
+        return `Audio-reactive features off: ${msg.audio_error || "no audio input"}`;
+      }
+      return msg.audio_error
+        ? `Audio Error: ${msg.audio_error}`
+        : `Audio Loopback: ${msg.audio_device}`;
     }
 
     function setConnectionUi(connected) {
@@ -3561,6 +3584,10 @@
           if (typeof msg.audio_paused_by_blackout === "boolean") {
             setAudioPauseHint(msg.audio_paused_by_blackout);
           }
+          if (typeof msg.audio_available === "boolean") {
+            uiStatus.audioText = audioStatusText(msg);
+            syncAudioAvailability();
+          }
           if (!!state.audio_enabled !== wasAudioEnabled) {
             setAudioEnabled(state.audio_enabled, wasAudioEnabled, false);
           }
@@ -3637,9 +3664,11 @@
             setAudioPauseHint(msg.audio_paused_by_blackout);
           }
           if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
-          uiStatus.audioText = msg.audio_error
-            ? `Audio Error: ${msg.audio_error}`
-            : `Audio Loopback: ${msg.audio_device}`;
+          uiStatus.audioText = audioStatusText(msg);
+          if (typeof msg.audio_available === "boolean" && msg.audio_available !== state.audio_available) {
+            state.audio_available = msg.audio_available;
+            syncAudioAvailability();
+          }
           if (activeTab === "settings") {
             const deviceEl = document.getElementById("audioDeviceText");
             if (deviceEl) deviceEl.textContent = uiStatus.audioText;
@@ -3811,13 +3840,21 @@
     function syncControlsFromState() {
       const btn = document.getElementById("btnAudioToggle");
       if (btn) {
-        const label = `Audio Reactive: ${state.audio_enabled ? "ON" : "OFF"}`;
+        const unavailable = state.audio_available === false;
+        const stateWord = unavailable ? "N/A" : (state.audio_enabled ? "ON" : "OFF");
+        const label = unavailable ? "Audio Reactive: unavailable" : `Audio Reactive: ${stateWord}`;
         const stateTxt = document.getElementById("audioToggleState");
-        if (stateTxt) stateTxt.textContent = state.audio_enabled ? "ON" : "OFF";
+        if (stateTxt) stateTxt.textContent = stateWord;
         else btn.textContent = label;
         btn.setAttribute("aria-label", label);
         btn.className = state.audio_enabled ? "primary top-audio-toggle" : "top-audio-toggle";
         btn.setAttribute("aria-pressed", state.audio_enabled ? "true" : "false");
+        btn.disabled = unavailable;
+        if (unavailable) {
+          btn.title = `Audio-reactive features are off: ${state.audio_error || "no audio input"}`;
+        } else if (!state.audio_paused_by_blackout) {
+          btn.title = "Toggle audio-reactive output";
+        }
       }
       document.getElementById("selAudioMode").value = state.audio_mode;
       document.getElementById("selDecayCurve").value = state.decay_curve || "exp";
@@ -3874,7 +3911,7 @@
     }
 
     function toggleAudio() {
-      if (!liveConnected) return;
+      if (!liveConnected || state.audio_available === false) return;
       const wasEnabled = !!state.audio_enabled;
       setAudioEnabled(!wasEnabled, wasEnabled, true);
       sendMsg({ type: "update_audio_config", audio_enabled: state.audio_enabled });
@@ -8198,9 +8235,11 @@
         ctx.fillStyle = "rgba(161, 161, 170, 0.78)";
         ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "center";
-        const message = state.audio_enabled
-          ? "Waiting for audio…"
-          : "Audio is off. Turn it on in the top bar.";
+        const message = state.audio_available === false
+          ? "No audio input. Audio-reactive features are off."
+          : state.audio_enabled
+            ? "Waiting for audio…"
+            : "Audio is off. Turn it on in the top bar.";
         ctx.fillText(message, plotW / 2, plotH / 2 + 3);
         return;
       }

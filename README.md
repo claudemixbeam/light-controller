@@ -67,6 +67,18 @@ of it is optional: install what you want from `requirements-ml.txt`, and
 anything missing shows as "Not installed" in the Audio tab's **Music analysis**
 card while the app keeps working as before.
 
+First-time setup, once, from the repo root:
+
+```bash
+python setup_ml.py --install   # pip install requirements-ml.txt, then fetch model weights
+python setup_ml.py             # only check packages and fetch/resume the weights
+```
+
+It shows a progress bar with speed and time left, so the 327 MB PANNs download
+happens up front instead of in the background on the first start. If you skip it,
+the app still downloads the weights itself the first time the sound tagger starts,
+and the Audio tab shows the progress.
+
 | Part | Backends | What it does |
 | --- | --- | --- |
 | Beat tracker | BeatNet (causal particle filter, streamed every 20 ms) or madmom (RNN + DBN downbeat tracker on a sliding window) | Beats, downbeats, tempo. Both feed a predictive beat clock, so pulses land on the beat rather than when the tracker reports it. While locked it drives the Kick envelope and the node graph's beat hits |
@@ -121,10 +133,13 @@ Install notes:
 - If pip refuses BeatNet's old pins (`numba==0.54.1`), use
   `python -m pip install --no-deps BeatNet`. pyaudio, which BeatNet imports, is
   not needed: the app supplies a stand-in when it is missing.
-- PANNs downloads its 327 MB of weights to `~/panns_data` the first time it
-  starts. The host (Zenodo) can be slow. The download resumes after drops and
-  restarts, and the Audio tab shows its progress. You can also download
-  `Cnn14_mAP=0.431.pth` yourself and put it in that folder.
+- PANNs needs 327 MB of weights in `~/panns_data`. `setup_ml.py` (or the app on
+  first start) fetches them from a Hugging Face mirror first, because the official
+  host (Zenodo) is often throttled to well under 1 MB/s, and falls back to Zenodo.
+  Either way the file is checked against the MD5 published on the Zenodo record,
+  so a bad or altered file is deleted, not loaded. Downloads resume after drops and
+  restarts. You can also download `Cnn14_mAP=0.431.pth` yourself and put it in
+  that folder.
 
 Measured on a synthetic 120 BPM loop, pulses land within about 10 ms of the
 beat with madmom and about 30 ms with BeatNet, which locks after about 2 s
@@ -202,6 +217,7 @@ light-controller/
 ├── nodegraph.py        Node graph engine
 ├── spectrum.py         Audio spectrum analysis
 ├── audio_ml.py         Optional ML beat tracking, sound tagging and auto scenes
+├── setup_ml.py         One-time setup for the optional ML (packages, model weights)
 ├── dmx_output.py       Direct Art-Net, sACN and USB DMX output backends
 ├── requirements.txt    Runtime dependencies
 ├── requirements-ml.txt Optional ML packages (BeatNet, madmom, PANNs, YAMNet)

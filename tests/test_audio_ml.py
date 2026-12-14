@@ -471,7 +471,17 @@ class DownloadTests(unittest.TestCase):
                 pass
 
             def do_GET(self):
+                if self.path.endswith("/missing"):
+                    self.send_error(404)
+                    return
                 rng = self.headers.get("Range")
+                if rng and int(rng.split("=")[1].split("-")[0]) >= len(payload):
+                    requests.append(rng)
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{len(payload)}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 requests.append(rng)
                 start = int(rng.split("=")[1].split("-")[0]) if rng else 0
                 body = payload[start:]
@@ -507,7 +517,57 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(self.target.with_name("model.bin.part").exists())
         self.assertEqual(self.requests[0], None)
         self.assertEqual(self.requests[1], f"bytes={len(self.PAYLOAD) // 2}-")
-        self.assertEqual(progress[-1], "downloading 100%")
+        self.assertTrue(progress[-1].startswith("downloading 100% · 0/0 MB"), progress[-1])
+
+    def test_md5_match_keeps_the_file(self):
+        import hashlib
+
+        good = hashlib.md5(self.PAYLOAD).hexdigest()
+        with mock.patch.object(audio_ml.time, "sleep"):
+            audio_ml._download(self.url, self.target, md5=good)
+        self.assertEqual(self.target.read_bytes(), self.PAYLOAD)
+
+    def test_md5_mismatch_deletes_the_download(self):
+        with mock.patch.object(audio_ml.time, "sleep"):
+            with self.assertRaises(RuntimeError):
+                audio_ml._download(self.url, self.target, md5="0" * 32)
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.target.with_name("model.bin.part").exists())
+
+    def test_client_error_fails_fast(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            audio_ml._download(self.url.replace("model.bin", "missing"), self.target)
+        self.assertIn("404", str(ctx.exception))
+
+    def test_whole_part_file_is_finished_on_416(self):
+        partial = self.target.with_name("model.bin.part")
+        partial.write_bytes(self.PAYLOAD)
+        audio_ml._download(self.url, self.target, min_bytes=len(self.PAYLOAD))
+        self.assertEqual(self.target.read_bytes(), self.PAYLOAD)
+
+    def test_fetch_panns_falls_back_to_the_next_source(self):
+        import hashlib
+        from pathlib import Path
+
+        folder = Path(self.tmp.name)
+        dead = self.url.replace("model.bin", "missing")
+        patches = [
+            mock.patch.object(audio_ml, "PANNS_LABELS_CSV", folder / "labels.csv"),
+            mock.patch.object(audio_ml, "PANNS_LABELS_URL", self.url),
+            mock.patch.object(audio_ml, "PANNS_CHECKPOINT", folder / "cnn14.pth"),
+            mock.patch.object(audio_ml, "PANNS_CHECKPOINT_SOURCES", (dead, self.url)),
+            mock.patch.object(audio_ml, "PANNS_CHECKPOINT_MD5", hashlib.md5(self.PAYLOAD).hexdigest()),
+            mock.patch.object(audio_ml, "PANNS_CHECKPOINT_MIN_BYTES", len(self.PAYLOAD)),
+            mock.patch.object(audio_ml.time, "sleep"),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        tried: list[str] = []
+        audio_ml.fetch_panns(on_source=tried.append)
+        self.assertEqual(tried, [dead, self.url])
+        self.assertEqual((folder / "cnn14.pth").read_bytes(), self.PAYLOAD)
+        self.assertTrue(audio_ml.panns_ready())
 
     def test_existing_file_is_not_downloaded_again(self):
         self.target.write_bytes(self.PAYLOAD)

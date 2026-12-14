@@ -900,6 +900,10 @@ class QlcEditDetector:
                     fresh.add(global_ch)
         return fresh
 
+    def has_holds(self) -> bool:
+        """True while any universe has a tentative edit awaiting confirmation."""
+        return any(self._holds.values())
+
     def is_held(self, global_ch: int, now: float, max_age: float) -> bool:
         """Per-channel check for a send that is already in flight."""
         for candidates in self._holds.values():
@@ -1628,11 +1632,19 @@ class QlcBridge:
 
     def held_channels(self, now: float | None = None) -> set[int]:
         """Channels a pending QLC+ edit has temporarily removed from our output."""
+        # Fast path: with no pending edit there is nothing to hold, and the
+        # max-age lookup (env + fixture scan) would run every DMX frame.
+        if not self._detector.has_holds():
+            return set()
         if now is None:
             now = time.monotonic()
         return self._detector.held(now, self._hold_max_age())
 
     def is_held(self, global_ch: int, now: float | None = None) -> bool:
+        # Called once per channel per frame from set_channels; skip the
+        # max-age lookup entirely in the common no-hold case.
+        if not self._detector.has_holds():
+            return False
         if now is None:
             now = time.monotonic()
         return self._detector.is_held(global_ch, now, self._hold_max_age())
@@ -2579,14 +2591,18 @@ def apply_manual_channels(
     """Overlay manual per-channel values on an audio frame, in place."""
     if not manual:
         return updates
+    # Index the frame once so each override is O(1) instead of a scan of the
+    # whole frame (a full desk of faders made this O(manual * frame)).
+    positions: dict[int, list[int]] = {}
+    for i, (ch, _old) in enumerate(updates):
+        positions.setdefault(ch, []).append(i)
     for (universe, channel), value in manual.items():
         global_ch = (universe - 1) * 512 + channel
-        replaced = False
-        for i, (ch, _old) in enumerate(updates):
-            if ch == global_ch:
-                updates[i] = (ch, value)
-                replaced = True
-        if not replaced:
+        found = positions.get(global_ch)
+        if found:
+            for i in found:
+                updates[i] = (updates[i][0], value)
+        else:
             updates.append((global_ch, value))
     return updates
 

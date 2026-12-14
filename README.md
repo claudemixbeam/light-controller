@@ -70,7 +70,7 @@ card while the app keeps working as before.
 First-time setup, once, from the repo root:
 
 ```bash
-python setup_ml.py --install   # pip install requirements-ml.txt, then fetch model weights
+python setup_ml.py --install   # install requirements-ml.txt (uv if on PATH, else pip), then fetch model weights
 python setup_ml.py             # only check packages and fetch/resume the weights
 ```
 

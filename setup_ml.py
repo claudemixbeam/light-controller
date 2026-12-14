@@ -3,7 +3,8 @@
 Run it once before the first start, from the repo root:
 
     python setup_ml.py            # check packages, download the model weights
-    python setup_ml.py --install  # also pip install requirements-ml.txt first
+    python setup_ml.py --install  # also install requirements-ml.txt first
+                                  # (with uv when it is on PATH, else pip)
 
 It downloads the PANNs weights (327 MB) with a progress bar, from a fast
 mirror first and Zenodo as fallback, and checks the file against the
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import shutil
 import subprocess
 import sys
 import time
@@ -57,27 +59,47 @@ def report_packages() -> dict[str, bool]:
     return ready
 
 
-def pip(*args: str) -> bool:
-    cmd = [sys.executable, "-m", "pip", "install", *args]
-    print("\n$ " + " ".join(cmd))
+def installer(use_uv: bool = True) -> list[str]:
+    """The install command: ``uv pip install`` when uv is on PATH (much
+    faster), else ``python -m pip install``. Either way the packages go into
+    the Python running this script, which is the one that runs the app."""
+    uv = shutil.which("uv") if use_uv else None
+    if uv:
+        return [uv, "pip", "install", "--python", sys.executable]
+    return [sys.executable, "-m", "pip", "install"]
+
+
+def shown(cmd: list[str]) -> str:
+    """A command as the user would type it (``uv``, not uv's full path)."""
+    head = "uv" if Path(cmd[0]).stem.lower() == "uv" else cmd[0]
+    return " ".join([head, *cmd[1:]])
+
+
+def pip(base: list[str], *args: str) -> bool:
+    cmd = [*base, *args]
+    print("\n$ " + shown(cmd))
     return subprocess.call(cmd) == 0
 
 
-def install() -> None:
+def install(use_uv: bool = True) -> None:
     if sys.version_info >= (3, 13):
         print(
             f"Note: Python {sys.version_info.major}.{sys.version_info.minor} is newer than some ML "
             "packages support yet. If torch has no wheel for it, use Python 3.12 in a venv."
         )
-    pip("cython", "numpy")
-    if pip("-r", str(ROOT / "requirements-ml.txt")):
+    base = installer(use_uv)
+    print("Installing with " + ("uv" if base[1] == "pip" else "pip") + ".")
+    pip(base, "cython", "numpy")
+    if pip(base, "-r", str(ROOT / "requirements-ml.txt")):
         return
+    cmd = shown(base)
     print(
-        "\npip stopped on one of the packages. Common fixes (see README, Music analysis):\n"
-        "  madmom build fails:  python -m pip install --no-build-isolation "
+        "\nThe install stopped on one of the packages. Common fixes (see README, Music analysis):\n"
+        f"  madmom build fails:  {cmd} --no-build-isolation "
         "git+https://github.com/CPJKU/madmom.git\n"
-        "  BeatNet pins refused: python -m pip install --no-deps BeatNet\n"
-        "Then run python setup_ml.py again."
+        f"  BeatNet pins refused: {cmd} --no-deps BeatNet\n"
+        + ("  or try pip instead: python setup_ml.py --install --pip\n" if base[1] == "pip" else "")
+        + "Then run python setup_ml.py again."
     )
 
 
@@ -150,12 +172,17 @@ def fetch_yamnet() -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--install", action="store_true", help="pip install requirements-ml.txt first")
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="install requirements-ml.txt first (with uv when it is on PATH, else pip)",
+    )
+    parser.add_argument("--pip", action="store_true", help="with --install, use pip even when uv is available")
     parser.add_argument("--no-models", action="store_true", help="skip the model downloads")
     args = parser.parse_args()
 
     if args.install:
-        install()
+        install(use_uv=not args.pip)
         print()
     ready = report_packages()
     ok = True

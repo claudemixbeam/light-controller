@@ -1271,6 +1271,16 @@
       border-radius: var(--radius); padding: 8px 9px; margin-bottom: 10px;
     }
     .eq-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .ml-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 11.5px; }
+    .ml-item { display: flex; gap: 8px; min-width: 0; }
+    .ml-item > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .ml-k { flex: 0 0 46px; color: var(--muted); }
+    .ml-bar { color: var(--amber); }
+    .ml-controls { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+    .ml-controls label { display: flex; align-items: center; gap: 6px; }
+    .ml-controls select { font-size: 11px; min-height: 24px; padding: 2px 4px; }
+    .ml-error { margin: 6px 0 0; font-size: 10.5px; overflow-wrap: anywhere; }
+    @media (max-width: 719px) { .ml-grid { grid-template-columns: 1fr; } }
     .eq-head h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
     .eq-peaks {
       display: flex; align-items: center; gap: 4px; font-size: 10.5px;
@@ -2478,6 +2488,45 @@
               </div>
             </div>
 
+            <div class="eq-card ml-card">
+              <div class="eq-head">
+                <h3>Music analysis</h3>
+                <label class="eq-peaks" title="Change the look automatically from the detected style, tempo and energy"><input id="mlScenes" type="checkbox" onchange="mlPush()" /> Auto scenes</label>
+              </div>
+              <div class="ml-grid">
+                <div class="ml-item"><span class="ml-k">Beat</span><span id="mlBeat">Off</span></div>
+                <div class="ml-item"><span class="ml-k">Tempo</span><span><span id="mlTempo" class="mono">--</span> <span id="mlBar" class="mono ml-bar"></span></span></div>
+                <div class="ml-item"><span class="ml-k">Sound</span><span id="mlTags">--</span></div>
+                <div class="ml-item"><span class="ml-k">Scene</span><span id="mlScene">--</span></div>
+              </div>
+              <div class="ml-controls">
+                <label><span>Beat tracker</span>
+                  <select id="mlBeatTracker" onchange="mlPush()">
+                    <option value="auto">Auto</option>
+                    <option value="beatnet">BeatNet</option>
+                    <option value="madmom">madmom</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <label><span>Kick from</span>
+                  <select id="mlBeatSource" onchange="mlPush()">
+                    <option value="auto">Auto (ML when locked)</option>
+                    <option value="ml">ML beats only</option>
+                    <option value="onset">Onset detector</option>
+                  </select>
+                </label>
+                <label><span>Sound tagger</span>
+                  <select id="mlClassifier" onchange="mlPush()">
+                    <option value="auto">Auto</option>
+                    <option value="panns">PANNs</option>
+                    <option value="yamnet">YAMNet</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+              </div>
+              <p id="mlError" class="hint ml-error" hidden></p>
+            </div>
+
             <div class="audio-groups">
               <section class="control-group">
                 <div class="section-head"><h3>Envelope feel</h3></div>
@@ -3580,6 +3629,8 @@
           nodeUiOnSnapshot(msg.nodes, msg);
           if (msg.aim) aimApplySnapshot(msg.aim);
           if (msg.aim_cfg) aimApplyConfig(msg.aim_cfg);
+          if (msg.ml_cfg) mlSyncControls(msg.ml_cfg);
+          if (msg.ml) mlRender(msg.ml);
           eqOnSnapshot();
           if (typeof msg.audio_paused_by_blackout === "boolean") {
             setAudioPauseHint(msg.audio_paused_by_blackout);
@@ -3640,6 +3691,7 @@
           }
           updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
           nodeUiOnTelemetry(msg);
+          if (msg.ml) mlRender(msg.ml);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
           if (msg.aim && typeof msg.aim === "object") {
@@ -3736,6 +3788,78 @@
         scheduleReconnect();
       }
     }, 500);
+
+    // ---- Music analysis (BeatNet / madmom beats, PANNs / YAMNet tags, auto scenes)
+    const ML_BACKEND_NAMES = { beatnet: "BeatNet", madmom: "madmom", panns: "PANNs", yamnet: "YAMNet" };
+
+    function mlStateText(part, extra) {
+      if (!part || !part.state || part.state === "off") return "Off";
+      const name = ML_BACKEND_NAMES[part.backend] || "";
+      if (part.state === "unavailable") return "Not installed";
+      if (part.state === "running") return extra ? `${name} · ${extra}` : name;
+      return name ? `${name} · ${part.state}` : part.state;
+    }
+
+    function mlSetText(id, text) {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    }
+
+    function mlRender(ml) {
+      if (!ml || typeof ml !== "object") return;
+      const beat = ml.beat || {};
+      const tags = ml.tags || {};
+      const scene = ml.scene || {};
+      mlSetText("mlBeat", mlStateText(beat, beat.driving ? "driving Kick" : "standby"));
+      mlSetText("mlTempo", Number.isFinite(beat.bpm) ? `${beat.bpm.toFixed(1)} BPM` : "--");
+      mlSetText("mlBar", Number.isFinite(beat.bar_pos) ? `beat ${beat.bar_pos}` : "");
+      const labels = Array.isArray(tags.labels) ? tags.labels : [];
+      const tagText = labels.length
+        ? labels.slice(0, 3).map(item => `${item[0]} ${Math.round(Number(item[1]) * 100)}%`).join(", ")
+        : (tags.state === "running" ? "listening..." : mlStateText(tags));
+      mlSetText("mlTags", tagText);
+      let sceneText = "Off";
+      if (scene.enabled) {
+        sceneText = scene.applied || scene.active || "waiting for a match";
+        if (scene.candidate) sceneText += ` (next: ${scene.candidate})`;
+      }
+      mlSetText("mlScene", sceneText);
+      const errors = [beat, tags]
+        .filter(part => part.error && (part.state === "unavailable" || part.state === "error"))
+        .map(part => part.error);
+      const errEl = document.getElementById("mlError");
+      if (errEl) {
+        const text = errors.join(" | ");
+        if (errEl.textContent !== text) errEl.textContent = text;
+        errEl.hidden = !text;
+      }
+    }
+
+    function mlSyncControls(cfg) {
+      if (!cfg || typeof cfg !== "object") return;
+      const pairs = [
+        ["mlBeatTracker", cfg.beat_tracker],
+        ["mlBeatSource", cfg.beat_source],
+        ["mlClassifier", cfg.classifier],
+      ];
+      for (const [id, value] of pairs) {
+        const el = document.getElementById(id);
+        if (el && typeof value === "string" && document.activeElement !== el) el.value = value;
+      }
+      const scenes = document.getElementById("mlScenes");
+      if (scenes) scenes.checked = !!cfg.scenes_enabled;
+    }
+
+    function mlPush() {
+      const value = id => (document.getElementById(id) || {}).value;
+      sendMsg({
+        type: "set_ml",
+        beat_tracker: value("mlBeatTracker"),
+        beat_source: value("mlBeatSource"),
+        classifier: value("mlClassifier"),
+        scenes_enabled: !!(document.getElementById("mlScenes") || {}).checked,
+      });
+    }
 
     function sendMsg(obj) {
       if (!liveConnected) return false;

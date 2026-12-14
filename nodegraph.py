@@ -940,6 +940,41 @@ def _selector_numbers(
     )
 
 
+def channel_list_to_expression(text: Any) -> str:
+    """Turn '3, 11, 20-24' into 'x==3 or x==11 or (x>=20 and x<=24)'.
+
+    Text that already names the expression variable is returned unchanged so
+    any selector expression still works.  Only plain lists of numbers and
+    a-b ranges are rewritten; anything else raises ExprError.
+    """
+    if not isinstance(text, str):
+        raise ExprError("expression must be text", 1)
+    stripped = text.strip()
+    if not stripped:
+        raise ExprError("channel list is empty", 1)
+    if "x" in stripped or "u" in stripped:
+        return stripped
+    parts = [part.strip() for part in stripped.split(",")]
+    clauses: list[str] = []
+    for part in parts:
+        if not part:
+            raise ExprError("empty item in channel list", 1)
+        bounds = part.split("-")
+        if len(bounds) == 2:
+            low_text, high_text = (bound.strip() for bound in bounds)
+            if not (low_text.isdigit() and high_text.isdigit()):
+                raise ExprError(f"bad channel range {part!r}", 1)
+            low, high = int(low_text), int(high_text)
+            if low > high:
+                raise ExprError(f"range {part!r} must be low-high", 1)
+            clauses.append(f"(x>={low} and x<={high})")
+        elif len(bounds) == 1 and part.isdigit():
+            clauses.append(f"x=={int(part)}")
+        else:
+            raise ExprError(f"bad channel item {part!r}", 1)
+    return " or ".join(clauses)
+
+
 def select_channels(
     universe_text: Any,
     channel_text: Any,

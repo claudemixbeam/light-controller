@@ -730,6 +730,114 @@ def adoption_allowed(
     return True
 
 
+PROTECTED_MAX_ENTRIES = 64
+PROTECTED_ACTIONS = ("hold", "skip")
+_PROTECTED_MISSING = object()
+
+
+def coerce_protected_entry(raw: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Coerce one raw entry into canonical form; (None, reason) when invalid."""
+    if not isinstance(raw, dict):
+        return None, "entry must be an object"
+    try:
+        universe = clamp_universe(int(raw.get("universe", 1)))
+    except (TypeError, ValueError):
+        return None, "universe must be a number 1-4"
+    channels = raw.get("channels")
+    if not isinstance(channels, str) or not channels.strip():
+        return None, "channels must be text"
+    action = str(raw.get("action", "hold"))
+    if action not in PROTECTED_ACTIONS:
+        return None, f"action must be one of {', '.join(PROTECTED_ACTIONS)}"
+    try:
+        value = int(finite_float(raw.get("value", 0), 0))
+    except (TypeError, ValueError):
+        return None, "value must be a number 0-255"
+    value = max(0, min(255, 0 if action == "skip" else value))
+    try:
+        expression = nodegraph.channel_list_to_expression(channels)
+        nodegraph.select_channels(str(universe), expression, 1, 512)
+    except nodegraph.ExprError as exc:
+        return None, f"channels: {exc}"
+    return {
+        "universe": universe,
+        "channels": channels.strip(),
+        "action": action,
+        "value": value,
+    }, None
+
+
+def normalize_protected_channels(raw: Any) -> list[dict[str, Any]]:
+    """Normalize a stored list; invalid entries are dropped with a log line."""
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for raw_entry in raw[:PROTECTED_MAX_ENTRIES]:
+        entry, reason = coerce_protected_entry(raw_entry)
+        if entry is None:
+            print(f"[Output] Dropping invalid protected channel entry: {reason}")
+            continue
+        result.append(entry)
+    if isinstance(raw, list) and len(raw) > PROTECTED_MAX_ENTRIES:
+        print(f"[Output] Protected channels: keeping only the first {PROTECTED_MAX_ENTRIES} entries")
+    return result
+
+
+def validate_protected_entries(raw: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Strict validation for a client apply; keeps the old setting on error."""
+    if not isinstance(raw, list):
+        return None, "entries must be a list"
+    if len(raw) > PROTECTED_MAX_ENTRIES:
+        return None, f"at most {PROTECTED_MAX_ENTRIES} entries are allowed"
+    result: list[dict[str, Any]] = []
+    for raw_entry in raw:
+        entry, reason = coerce_protected_entry(raw_entry)
+        if entry is None:
+            return None, reason
+        result.append(entry)
+    return result, None
+
+
+def protected_channel_map(entries: list[dict[str, Any]]) -> dict[int, int | None]:
+    """Precomputed {global_channel: hold_value | None(skip)}; O(1) lookups.
+
+    Built only when the list changes; later entries win on overlap.
+    """
+    result: dict[int, int | None] = {}
+    for entry in entries:
+        try:
+            expression = nodegraph.channel_list_to_expression(entry["channels"])
+            channels = nodegraph.select_channels(str(int(entry["universe"])), expression, 1, 512)
+        except (nodegraph.ExprError, KeyError, TypeError, ValueError):
+            continue
+        value: int | None = None if entry["action"] == "skip" else int(entry["value"])
+        for channel in channels:
+            result[channel] = value
+    return result
+
+
+def apply_protected_holds(
+    updates: list[tuple[int, int]],
+    protected: dict[int, int | None],
+) -> list[tuple[int, int]]:
+    """Append hold channels so they are enforced even with no writer.
+
+    set_channels de-duplicates unchanged values, so re-offering the hold every
+    frame adds no traffic — and after a reconnect (last_sent cleared) it makes
+    the hold values the first thing that is sent again.  Skip channels are the
+    choke point's job and are not appended here.
+    """
+    if not protected:
+        return updates
+    present = {channel for channel, _value in updates}
+    extra = [
+        (channel, value)
+        for channel, value in protected.items()
+        if value is not None and channel not in present
+    ]
+    return updates + extra if extra else updates
+
+
 class QlcEditDetector:
     """Two-poll detector for Simple Desk edits that we did not send.
 
@@ -803,6 +911,7 @@ class QlcEditDetector:
         allowed: bool,
         last_sent: dict[int, int] | None = None,
         poll_started_at: float = 0.0,
+        protected: set[int] | frozenset[int] | None = None,
     ) -> list[tuple[int, int]]:
         universe = int(universe)
         if not allowed:
@@ -815,6 +924,10 @@ class QlcEditDetector:
         for index in range(min(512, len(values))):
             value = int(values[index])
             global_ch = offset + index + 1
+            if protected and global_ch in protected:
+                # A protected channel is never adopted as a manual override and
+                # never suspends engine writes, whatever QLC+ reports on it.
+                continue
             if value <= 0 and global_ch not in tracked and global_ch not in recent_sent:
                 # Do not turn hundreds of untouched zero channels into edits.
                 continue
@@ -889,6 +1002,11 @@ class RigState:
         # never saved to config or presets, a server restart means off.
         self.white_universes: set[int] = set()
 
+        # Channels the app must never drive (Settings > Protected channels).
+        # Bumped on every change so QlcBridge can rebuild its lookup map.
+        self.protected_channels: list[dict[str, Any]] = []
+        self.protected_channels_version: int = 0
+
         # Spectrum subscription and the latest immutable bins. The audio
         # thread replaces the tuple in one assignment; nothing mutates it.
         self.spectrum_wanted: bool = False
@@ -929,6 +1047,14 @@ class RigState:
     def clear_white_universe(self, universe: int) -> None:
         """Blackout for one universe also releases that universe's white."""
         self.white_universes.discard(int(universe))
+
+    def set_protected_channels(self, entries: list[dict[str, Any]]) -> None:
+        """Replace the protected-channel list (callers pass validated entries)."""
+        self.protected_channels = list(entries)
+        self.config.setdefault("output", {})["protected_channels"] = copy.deepcopy(
+            self.protected_channels
+        )
+        self.protected_channels_version += 1
 
     def replace_fixtures(self, fixtures: list[dict[str, Any]]) -> None:
         """Swap the fixture list and drop state for channels it no longer uses.
@@ -990,6 +1116,16 @@ class RigState:
 
         self.aim_config: dict[str, Any] = aim.normalize_config(cfg.get("aim"))
         self.config["aim"] = copy.deepcopy(self.aim_config)
+
+        output_cfg = cfg.get("output")
+        if not isinstance(output_cfg, dict):
+            output_cfg = {}
+        self.protected_channels = normalize_protected_channels(
+            output_cfg.get("protected_channels")
+        )
+        cfg["output"] = output_cfg
+        output_cfg["protected_channels"] = copy.deepcopy(self.protected_channels)
+        self.protected_channels_version += 1
 
         self.sample_rate: int = int(finite_float(audio.get("sample_rate", 48000), 48000))
         self.block_size: int = int(finite_float(audio.get("block_size", 1024), 1024))
@@ -1100,6 +1236,9 @@ class RigState:
         self.config["trusses"] = copy.deepcopy(self.trusses)
         self.config["fixtures"] = copy.deepcopy(self.fixtures)
         self.config["aim"] = copy.deepcopy(self.aim_config)
+        self.config.setdefault("output", {})["protected_channels"] = copy.deepcopy(
+            self.protected_channels
+        )
         if not write_to_disk:
             return
         CONFIG_FILE.write_text(json.dumps(self.config, indent=2), encoding="utf-8")
@@ -1126,6 +1265,11 @@ class QlcBridge:
         self._last_send_at: dict[int, float] = {}
         # Recent writes, used to tell a QLC+ read-back from our own output.
         self.sent_recent: dict[int, list[tuple[float, int]]] = {}
+        # Protected channels: {global_channel: hold_value | None(skip)}. Rebuilt
+        # from state.protected_channels when its version changes; the hot path
+        # is one dict lookup per channel.
+        self._protected: dict[int, int | None] = {}
+        self._protected_version: int = -1
         # Latest Simple Desk snapshot per universe.
         self.readback: dict[int, bytearray] = {}
         self.readback_overrides: dict[int, bytearray] = {}
@@ -1157,6 +1301,13 @@ class QlcBridge:
         self._audio_was_enabled: bool = bool(state.audio_enabled)
         # Console-only status dedup; error text may differ between retries.
         self._last_logged_status: str | None = None
+
+    def protected_map(self) -> dict[int, int | None]:
+        """The protected-channel lookup, rebuilt when the setting changes."""
+        if state.protected_channels_version != self._protected_version:
+            self._protected_version = state.protected_channels_version
+            self._protected = protected_channel_map(state.protected_channels)
+        return self._protected
 
     def note_audio_state(self) -> None:
         """Reset edit detection when audio-driven output resumes."""
@@ -1299,9 +1450,19 @@ class QlcBridge:
             )
             self._detector.reset()
             self._reported_holds.clear()
+        protected = self.protected_map()
         for ch, val in updates:
             clamped_ch = max(1, min(2048, int(ch)))
             clamped_val = max(0, min(255, int(val)))
+            # Protected channels win over every writer, including forced
+            # frames: skip never reaches QLC+ (or state), hold replaces the
+            # value that would have been sent.
+            if protected:
+                hold = protected.get(clamped_ch, _PROTECTED_MISSING)
+                if hold is not _PROTECTED_MISSING:
+                    if hold is None:
+                        continue
+                    clamped_val = int(hold)
             if not force and self.is_held(clamped_ch):
                 # A poll reply can create the hold while this frame is already
                 # being sent; re-check each channel so the rest of the frame
@@ -1595,6 +1756,7 @@ class QlcBridge:
             allowed=True,
             last_sent=self.last_sent,
             poll_started_at=poll_started_at,
+            protected=set(self.protected_map()),
         )
         held = self.held_channels(now)
         for global_ch in sorted(held - self._reported_holds):
@@ -2342,6 +2504,10 @@ def apply_manual_channels(
     return updates
 
 
+# ---------------------------------------------------------------------------
+# Protected channels: channels the app must never drive
+# ---------------------------------------------------------------------------
+
 def build_engine_updates(now: float, phase: float) -> list[tuple[int, int]]:
     """One DMX frame from the node graph, or the existing look as fallback."""
     if not state.audio_enabled:
@@ -2465,6 +2631,10 @@ async def dmx_loop() -> None:
             updates = apply_all_white(
                 updates, state.fixtures, state.white_universes
             )
+            # Protected holds ride every frame so they survive reconnects and
+            # are enforced even when no writer touches the channel. The final
+            # authority is still the choke point inside set_channels.
+            updates = apply_protected_holds(updates, qlc.protected_map())
             if VERBOSE >= 1:
                 log_aim_head_status(
                     state.fixtures,
@@ -2574,6 +2744,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
         "all_white": sorted(state.white_universes),
+        "protected_channels": state.protected_channels,
+        "protected_keys": sorted(qlc.protected_map()),
         "audio_mode": state.audio_mode,
         "beat_sensitivity": state.beat_sensitivity,
         "attack_rate": state.attack_rate,
@@ -2853,6 +3025,29 @@ async def handle_all_white(on: bool) -> None:
             state.white_universes.clear()
         await qlc.set_channels(frame, force=True)
     await ui_hub.broadcast(get_full_snapshot())
+
+
+async def apply_protected_channel_entries(raw: Any) -> bool:
+    """Validate and apply a protected-channel apply; True when accepted.
+
+    On success the hold values are pushed immediately with one forced frame
+    (same shape as the All White transition frame) and skip channels lose any
+    stale telemetry value. On failure the old setting stays untouched.
+    """
+    entries, error = validate_protected_entries(raw)
+    if error is not None:
+        return False
+    state.set_protected_channels(entries)
+    protected = qlc.protected_map()
+    for channel, value in protected.items():
+        if value is None:
+            # The app no longer drives it; telemetry must not show a stale one.
+            state.channels.pop(channel, None)
+    frame = [(channel, value) for channel, value in protected.items() if value is not None]
+    if frame:
+        async with qlc.frame_lock:
+            await qlc.set_channels(frame, force=True)
+    return True
 
 
 @app.post("/api/blackout/{universe}")
@@ -3147,6 +3342,22 @@ async def dashboard_ws(ws: WebSocket):
                 # Explicit boolean: idempotent, safe with several clients.
                 if isinstance(msg.get("on"), bool):
                     await handle_all_white(msg["on"])
+
+            elif mtype == "set_protected_channels":
+                accepted = await apply_protected_channel_entries(msg.get("entries"))
+                if not accepted:
+                    await ws.send_text(json.dumps({
+                        "type": "protected_channels_result",
+                        "ok": False,
+                        "error": "Invalid protected channel entry — the saved setting was kept.",
+                    }))
+                else:
+                    await ws.send_text(json.dumps({
+                        "type": "protected_channels_result",
+                        "ok": True,
+                        "error": None,
+                    }))
+                await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "toggle_function":
                 fid = int(msg["id"])

@@ -402,6 +402,43 @@ class OutputMappingTests(unittest.TestCase):
         self.assertEqual(compiled.frame(make_ctx()), drgbw_bytes(255, 128, 128, 128, 0))
 
 
+class ValueNodeTests(unittest.TestCase):
+    """The input.value catalog contract the Blender-style field relies on."""
+
+    def test_catalog_default_and_range(self) -> None:
+        param = nodegraph.CATALOG_BY_TYPE["input.value"]["params"][0]
+        self.assertEqual(param["key"], "value")
+        self.assertEqual(param["kind"], "float")
+        self.assertEqual(param["default"], 0.0)
+        self.assertEqual(param["min"], -1e6)
+        self.assertEqual(param["max"], 1e6)
+
+    def test_compile_and_eval_missing_param_uses_zero(self) -> None:
+        graph = make_graph(
+            [
+                make_node(1, "input.value"),
+                make_node(2, "output.light", {"target": "all"}),
+            ],
+            [make_link(1, 0, 2, 0)],
+        )
+        compiled = nodegraph.compile_graph(graph)
+        self.assertEqual(compiled.frame(make_ctx()), drgbw_bytes(0, 255, 255, 255, 0))
+
+    def test_compile_and_eval_explicit_value(self) -> None:
+        compiled = nodegraph.compile_graph(value_dimmer_graph(0.5))
+        self.assertEqual(compiled.frame(make_ctx()), drgbw_bytes(128, 255, 255, 255, 0))
+
+    def test_normalized_param_clamps_to_range(self) -> None:
+        high = nodegraph.compile_graph(value_dimmer_graph(2e6))
+        low = nodegraph.compile_graph(value_dimmer_graph(-2e6))
+        self.assertEqual(high.graph["nodes"][0]["params"]["value"], 1e6)
+        self.assertEqual(low.graph["nodes"][0]["params"]["value"], -1e6)
+
+    def test_invalid_value_string_is_rejected(self) -> None:
+        with self.assertRaises(nodegraph.GraphError):
+            nodegraph.compile_graph(value_dimmer_graph("hot"))
+
+
 class MathNodeTests(unittest.TestCase):
     def _dim(self, graph):
         return nodegraph.compile_graph(graph).frame(make_ctx())[0][1]
@@ -1286,6 +1323,22 @@ class NodeRuntimeTests(unittest.TestCase):
             runtime.set_param(1, "nope", 1.0, now=10.0)
         with self.assertRaises(nodegraph.GraphError):
             runtime.set_param(99, "value", 1.0, now=10.0)
+
+    def test_value_param_clamps_through_set_param(self) -> None:
+        runtime = self._runtime()
+        runtime.set_graph(value_dimmer_graph(0.5))
+        self.assertEqual(runtime.set_param(1, "value", 5e6, now=10.0), 1e6)
+        self.assertEqual(runtime.set_param(1, "value", -5e6, now=10.0), -1e6)
+
+    def test_value_param_round_trips_through_save_and_load(self) -> None:
+        runtime = self._runtime()
+        runtime.set_graph(value_dimmer_graph(0.5))
+        runtime.set_param(1, "value", 0.125, now=10.0)
+        runtime.flush()
+        reloaded = self._runtime()
+        self.assertEqual(reloaded.graph["nodes"][0]["params"]["value"], 0.125)
+        channels = reloaded.frame(10.0, 0.0, self.state, self._look)
+        self.assertEqual(channels, drgbw_bytes(32, 255, 255, 255, 0))
 
     def test_param_save_is_debounced_and_flush_writes_it(self) -> None:
         runtime = self._runtime()

@@ -1,53 +1,58 @@
-"""Diagnose the broken Node tab: load the page, switch to the Node tab, dump console errors."""
-import sys
+"""Restore the user's graph: remove the two Value nodes my probe added (ids 18, 19),
+then push the corrected graph through the app's own WS protocol."""
+import json
 from playwright.sync_api import sync_playwright
 
 URL = "http://127.0.0.1:8000/"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
-errors, pageerrors = [], []
+# 1. Build the restored graph (drop the probe-added Value nodes and their links)
+with open("nodes.json", encoding="utf-8") as f:
+    g = json.load(f)
+drop = {n["id"] for n in g["nodes"] if n["type"] == "input.value"}
+g["nodes"] = [n for n in g["nodes"] if n["id"] not in drop]
+g["links"] = [l for l in g["links"] if not (set(l["from"][:1]) & drop or set(l["to"][:1]) & drop)]
+print("restored graph:", len(g["nodes"]), "nodes,", len(g["links"]), "links")
+
+graph_json = json.dumps(g)
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=CHROME, headless=True)
-    page = browser.new_page(viewport={"width": 1280, "height": 800})
-    page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type in ("error", "warning") else None)
-    page.on("pageerror", lambda e: pageerrors.append(str(e)))
+    page = browser.new_page()
     page.goto(URL, wait_until="networkidle", timeout=15000)
     page.wait_for_timeout(1500)
-
-    info = page.evaluate("""() => {
-        const tabs = [...document.querySelectorAll('[data-tab], .tab, button')].map(b => (b.dataset.tab || b.textContent.trim())).filter(t => t && t.length < 30);
-        return {
-            hasLiteGraph: !!window.LiteGraph,
-            catalogShown: document.getElementById('nodeGraphInfo')?.textContent,
-            tabs: [...new Set(tabs)].slice(0, 25),
+    result = page.evaluate("""(graphJson) => new Promise((resolve) => {
+        const msg = { type: 'set_node_graph', graph: JSON.parse(graphJson) };
+        const send = (ws) => {
+            ws.send(JSON.stringify(msg));
+            ws.addEventListener('message', (ev) => {
+                const data = JSON.parse(ev.data);
+                if (data.type === 'node_graph_result') resolve(data);
+            });
+            setTimeout(() => resolve({ timeout: true }), 5000);
         };
-    }""")
-    print("before tab switch:", info)
-
-    # find and click the Node tab
-    clicked = page.evaluate("""() => {
-        const btn = [...document.querySelectorAll('button, [role=tab], [data-tab]')].find(b =>
-            (b.dataset.tab === 'node') || b.textContent.trim().toLowerCase() === 'node');
-        if (btn) { btn.click(); return btn.textContent.trim() || btn.dataset.tab; }
-        return null;
-    }""")
-    print("clicked tab:", clicked)
-    page.wait_for_timeout(2500)
-
-    state = page.evaluate("""() => ({
-        info: document.getElementById('nodeGraphInfo')?.textContent,
-        hasEditor: !!document.querySelector('.node-canvas-wrap'),
-        canvasVisible: (() => { const c = document.getElementById('nodeCanvas'); if (!c) return 'missing'; const r = c.getBoundingClientRect(); return `${r.width}x${r.height}`; })(),
-        banner: (() => { const b = document.querySelector('.node-banner'); return b && !b.hidden ? b.textContent.trim().slice(0, 200) : null; })(),
-        errorBox: (() => { const e = document.getElementById('nodeError') || document.querySelector('.node-toast'); return e && !e.hidden ? e.textContent.trim().slice(0, 300) : null; })(),
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        const fresh = new WebSocket(`${proto}://${location.host}/ws`);
+        fresh.addEventListener('open', () => send(fresh));
+    })""", graph_json)
+    print("server reply:", result)
+    page.wait_for_timeout(1000)
+    info = page.evaluate("""() => new Promise((resolve) => {
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        const s = new WebSocket(`${proto}://${location.host}/ws`);
+        s.addEventListener('message', (ev) => {
+            const d = JSON.parse(ev.data);
+            if (d.type === 'snapshot') {
+                resolve({ nodes: d.nodes.graph.nodes.length, links: d.nodes.graph.links.length });
+                s.close();
+            }
+        });
     })""")
-    print("after tab switch:", state)
+    print("server snapshot now:", info)
     browser.close()
 
-print("\n--- console errors/warnings ---")
-for e in errors[:40]:
-    print(e)
-print("--- page exceptions ---")
-for e in pageerrors[:20]:
-    print(e)
+# 2. Fix nodes.json on disk to match (the server saves on set_graph, but be sure)
+with open("nodes.json", "w", encoding="utf-8", newline="\n") as f:
+    json.dump(g, f, indent=2)
+    f.write("\n")
+print("nodes.json restored")

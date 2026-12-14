@@ -1539,6 +1539,25 @@
     .settings-section { padding: 14px; }
     #settingsDisplayTitle, #settingsConfigTitle, #settingsConnectionTitle, #settingsShortcutsTitle { margin-bottom: 2px; }
     .settings-section .section-head { margin-bottom: 10px; }
+    /* Protected channels (Settings) */
+    .protected-rows { display: flex; flex-direction: column; gap: 8px; }
+    .protected-row {
+      display: grid; grid-template-columns: 58px minmax(0, 1fr) 112px 56px 30px;
+      gap: 6px; align-items: start;
+    }
+    .protected-channel-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .protected-channel-cell input[type="text"] { width: 100%; min-width: 0; }
+    .protected-row select, .protected-row input[type="number"] { width: 100%; }
+    .protected-preview { font-size: 10.5px; font-family: monospace; color: var(--muted); }
+    .protected-preview.is-error { color: var(--rose); }
+    .protected-row.has-error input[type="text"] { border-color: var(--rose); }
+    .protected-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .protected-error { color: var(--rose); font-size: 11px; }
+    .protected-empty { color: var(--muted); font-size: 0.8rem; }
+    /* Desk faders on protected channels: visible but not drivable. */
+    .fader-col.is-locked { opacity: 0.6; }
+    .fader-col.is-locked .fader-input { pointer-events: none; }
+    .fader-lock { font-size: 11px; line-height: 1; color: var(--amber); }
     .setting-block {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(240px, 1.1fr);
@@ -2877,6 +2896,23 @@
             <p class="hint">Accepted format is the existing config.json schema. Uploads apply live to the stage and audio engine.</p>
           </section>
 
+          <section class="panel settings-section" aria-labelledby="settingsProtectedTitle">
+            <div class="section-head">
+              <div>
+                <h2 id="settingsProtectedTitle">Protected channels</h2>
+                <p class="muted">DMX channels the app must never drive, in any mode.</p>
+              </div>
+            </div>
+            <div id="protectedRows" class="protected-rows"></div>
+            <div class="protected-actions">
+              <button class="icon-text" onclick="addProtectedRow()" title="Add a protected channel row">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Add channel</span>
+              </button>
+              <span id="protectedError" class="protected-error" role="status"></span>
+            </div>
+            <p class="hint">Hold at 0 forces the channel to 0. Don't send leaves it at its current value. Scenes and functions running inside QLC+ are not affected.</p>
+          </section>
+
           <section class="panel settings-section" aria-labelledby="settingsConnectionTitle">
             <div class="section-head">
               <div>
@@ -3498,6 +3534,8 @@
           }
         } else if (msg.type === "node_graph_result") {
           nodeUiOnGraphResult(msg);
+        } else if (msg.type === "protected_channels_result") {
+          noteProtectedResult(msg);
         } else if (msg.type === "node_graph_changed") {
           nodeUiOnGraphChanged(msg);
         } else if (msg.type === "node_graph") {
@@ -3510,6 +3548,12 @@
           const wasAudioEnabled = !!state.audio_enabled;
           state = { ...state, ...msg };
           if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
+          if (Array.isArray(msg.protected_channels)
+              && JSON.stringify(msg.protected_channels) !== protectedRenderedJson) {
+            // Only re-render on a real change so an inline error never wipes
+            // the text the user is still fixing.
+            renderProtectedChannels();
+          }
           nodeUiOnSnapshot(msg.nodes, msg);
           if (msg.aim) aimApplySnapshot(msg.aim);
           if (msg.aim_cfg) aimApplyConfig(msg.aim_cfg);
@@ -5510,8 +5554,9 @@
     function buildDeskStrip(globalCh, localCh, val) {
       const level = Math.max(0, Math.min(1, val / 255)).toFixed(4);
       const pct = Math.round((val / 255) * 100);
+      const locked = protectedKeySet().has(globalCh);
       return `
-        <div id="faderCol_${globalCh}" class="fader-col desk-strip ${val > 0 ? "is-active" : "is-off"}" data-global-ch="${globalCh}" data-level="${val}" style="${val > 0 ? "border-color: rgb(14 165 233 / " + (0.35 + (val / 255) * 0.5).toFixed(3) + ")" : ""}">
+        <div id="faderCol_${globalCh}" class="fader-col desk-strip ${locked ? "is-locked " : ""}${val > 0 ? "is-active" : "is-off"}" data-global-ch="${globalCh}" data-level="${val}" style="${val > 0 ? "border-color: rgb(14 165 233 / " + (0.35 + (val / 255) * 0.5).toFixed(3) + ")" : ""}">
           <div class="fader-readout">
             <span id="faderVal_${globalCh}" class="fader-value">${val}</span>
             <span id="faderPct_${globalCh}" class="fader-pct">${pct}%</span>
@@ -5528,7 +5573,9 @@
               min="0"
               max="255"
               value="${val}"
-              aria-label="Channel ${localCh}"
+              aria-label="Channel ${localCh}${locked ? " (protected)" : ""}"
+              ${locked ? "disabled" : ""}
+              title="${locked ? "Protected in Settings" : ""}"
               onpointerdown="beginFaderDrag(Number(this.dataset.globalCh), this)"
               onpointerup="endFaderDrag(Number(this.dataset.globalCh), this)"
               onpointercancel="endFaderDrag(Number(this.dataset.globalCh), this)"
@@ -5538,7 +5585,7 @@
               oninput="onFader(Number(this.dataset.globalCh), this.value)"
             />
           </div>
-          <div class="fader-footer"><span class="fader-ch" title="Double-click to set this channel to 0" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span></div>
+          <div class="fader-footer"><span class="fader-ch" title="Double-click to set this channel to 0" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
           <div class="fader-glow" style="opacity:${level}"></div>
         </div>
       `;
@@ -5588,6 +5635,7 @@
     // switching bank/universe never rebuilds the DOM.
     function remapFaderStrips() {
       const offset = (currentUniverse - 1) * 512;
+      const lockedSet = protectedKeySet();
       for (let i = 0; i < 16; i++) {
         const localCh = bankOffset + i + 1;
         const globalCh = offset + localCh;
@@ -5601,11 +5649,36 @@
         s.valueEl.id = `faderVal_${globalCh}`;
         s.pctEl.id = `faderPct_${globalCh}`;
         s.chEl.textContent = `CH ${String(localCh).padStart(2, "0")}`;
+        // The fast path skips the rebuild, so refresh the lock inline.
+        applyFaderLock(s, globalCh, lockedSet.has(globalCh));
         const ref = faderRefs[i];
         if (ref) {
           ref.globalCh = globalCh;
           ref.last = undefined;
         }
+      }
+    }
+
+    function applyFaderLock(strip, globalCh, locked) {
+      const col = strip.col;
+      if (!col) return;
+      col.classList.toggle("is-locked", locked);
+      if (strip.input) {
+        strip.input.disabled = locked;
+        strip.input.title = locked ? "Protected in Settings" : "";
+        strip.input.setAttribute("aria-label", strip.input.getAttribute("aria-label").replace(" (protected)", "") + (locked ? " (protected)" : ""));
+      }
+      let lock = col.querySelector(".fader-lock");
+      if (locked && !lock) {
+        lock = document.createElement("span");
+        lock.className = "fader-lock";
+        lock.title = "Protected in Settings";
+        lock.setAttribute("aria-label", "Protected in Settings");
+        lock.textContent = "🔒";
+        const footer = col.querySelector(".fader-footer");
+        if (footer) footer.appendChild(lock);
+      } else if (!locked && lock) {
+        lock.remove();
       }
     }
 
@@ -5699,6 +5772,8 @@
 
     function onFader(globalCh, val, immediate = false) {
       if (!liveConnected) return;
+      // A protected channel is never queued, whatever input produced the move.
+      if (protectedKeySet().has(globalCh)) return;
       const v = Number(val);
       state.channels[String(globalCh)] = v;
       faderHoldUntil[globalCh] = Date.now() + FADER_TELEMETRY_HOLD_MS;
@@ -5762,6 +5837,165 @@
       // No optimistic toggle: the snapshot/telemetry handlers set the state.
       const on = !(Array.isArray(state.all_white) && state.all_white.length > 0);
       sendMsg({ type: "all_white", on });
+    }
+
+    // ---- Protected channels (Settings card + Desk locks) ----
+    // The server owns the channel parse; the snapshot carries both the saved
+    // entries (for this card) and the resolved global channel keys (for the
+    // Desk locks). No optimistic apply: the snapshot is the source of truth.
+    let protectedRenderedJson = null;
+    let protectedPreviewSeq = 0;
+    let protectedApplyTimer = null;
+
+    function protectedKeySet() {
+      return new Set(Array.isArray(state.protected_keys) ? state.protected_keys : []);
+    }
+
+    function protectedRowHtml(entry, index) {
+      const universe = Number(entry.universe) || 1;
+      const action = entry.action === "skip" ? "skip" : "hold";
+      const value = Number(entry.value) || 0;
+      const text = String(entry.channels || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      return `
+        <div class="protected-row" data-index="${index}">
+          <select aria-label="Universe" onchange="onProtectedEdit()">
+            ${[1, 2, 3, 4].map((u) => `<option value="${u}" ${universe === u ? "selected" : ""}>U${u}</option>`).join("")}
+          </select>
+          <div class="protected-channel-cell">
+            <input type="text" value="${text}" aria-label="Channels" spellcheck="false"
+              placeholder="3, 11, 20-24 or x==3 or x==11"
+              onchange="onProtectedEdit()" oninput="onProtectedTyping()" />
+            <span class="protected-preview" id="protectedPreview_${index}"></span>
+          </div>
+          <select aria-label="Action" onchange="onProtectedEdit()">
+            <option value="hold" ${action === "hold" ? "selected" : ""}>Hold at</option>
+            <option value="skip" ${action === "skip" ? "selected" : ""}>Don't send</option>
+          </select>
+          <input type="number" min="0" max="255" value="${value}" aria-label="Hold value"
+            ${action === "skip" ? "disabled" : ""} onchange="onProtectedEdit()" />
+          <button class="icon-btn" title="Remove" aria-label="Remove" onclick="removeProtectedRow(this)">✕</button>
+        </div>`;
+    }
+
+    function renderProtectedChannels() {
+      const wrap = document.getElementById("protectedRows");
+      if (!wrap) return;
+      const entries = Array.isArray(state.protected_channels) ? state.protected_channels : [];
+      protectedRenderedJson = JSON.stringify(entries);
+      wrap.innerHTML = entries.length
+        ? entries.map((entry, index) => protectedRowHtml(entry, index)).join("")
+        : `<div class="protected-empty">No protected channels.</div>`;
+      scheduleProtectedPreview();
+    }
+
+    function collectProtectedRows() {
+      return [...document.querySelectorAll("#protectedRows .protected-row")].map((row) => {
+        const selects = row.querySelectorAll("select");
+        return {
+          universe: Number(selects[0].value) || 1,
+          channels: row.querySelector("input[type=text]").value,
+          action: selects[1].value === "skip" ? "skip" : "hold",
+          value: Number(row.querySelector("input[type=number]").value) || 0,
+        };
+      });
+    }
+
+    function sendProtectedChannels() {
+      if (!liveConnected) return;
+      sendMsg({ type: "set_protected_channels", entries: collectProtectedRows() });
+    }
+
+    function onProtectedEdit() {
+      if (protectedApplyTimer) clearTimeout(protectedApplyTimer);
+      protectedApplyTimer = setTimeout(() => {
+        protectedApplyTimer = null;
+        sendProtectedChannels();
+      }, 400);
+      scheduleProtectedPreview();
+    }
+
+    function onProtectedTyping() {
+      // Text applies on Enter or blur (the change event); typing only previews.
+      scheduleProtectedPreview();
+    }
+
+    // Mirror of the server's list pre-parser (nodegraph.channel_list_to_expression):
+    // the preview round-trip speaks expression syntax, plain lists/ranges are
+    // rewritten here. Anything that is not a plain list passes through so the
+    // server's parser produces the error message. Server still validates.
+    function protectedListToExpression(text) {
+      const trimmed = String(text || "").trim();
+      if (!trimmed) return trimmed;
+      if (trimmed.includes("x") || trimmed.includes("u")) return trimmed;
+      const parts = trimmed.split(",").map((part) => part.trim());
+      const isPlain = parts.every((item) => {
+        if (/^\d+$/.test(item)) return true;
+        const bounds = item.split("-");
+        return bounds.length === 2
+          && /^\d+$/.test(bounds[0].trim())
+          && /^\d+$/.test(bounds[1].trim());
+      });
+      if (!isPlain) return trimmed;
+      return parts.map((item) => {
+        if (/^\d+$/.test(item)) return `x==${item}`;
+        const bounds = item.split("-");
+        return `(x>=${bounds[0].trim()} and x<=${bounds[1].trim()})`;
+      }).join(" or ");
+    }
+
+    function scheduleProtectedPreview() {
+      const seq = ++protectedPreviewSeq;
+      setTimeout(async () => {
+        if (seq !== protectedPreviewSeq) return;
+        const rows = [...document.querySelectorAll("#protectedRows .protected-row")];
+        await Promise.all(rows.map(async (row) => {
+          const text = row.querySelector("input[type=text]").value;
+          const universe = String(Number(row.querySelector("select").value) || 1);
+          const result = await nodeRequestPreview({
+            universe, channel: protectedListToExpression(text), limit_from: 1, limit_to: 512,
+          });
+          if (seq !== protectedPreviewSeq) return;
+          const preview = row.querySelector(".protected-preview");
+          if (!preview) return;
+          if (result && result.ok) {
+            preview.textContent = result.summary || "No channels";
+            preview.classList.remove("is-error");
+            row.classList.remove("has-error");
+          } else {
+            preview.textContent = nodePreviewErrorMessage(result);
+            preview.classList.add("is-error");
+            row.classList.add("has-error");
+          }
+        }));
+      }, 250);
+    }
+
+    function addProtectedRow() {
+      const wrap = document.getElementById("protectedRows");
+      if (!wrap) return;
+      const empty = wrap.querySelector(".protected-empty");
+      if (empty) empty.remove();
+      const index = wrap.children.length;
+      wrap.insertAdjacentHTML("beforeend", protectedRowHtml({ universe: 1, channels: "", action: "hold", value: 0 }, index));
+      const input = wrap.querySelector(`.protected-row[data-index="${index}"] input[type=text]`);
+      if (input) input.focus();
+      onProtectedEdit();
+    }
+
+    function removeProtectedRow(button) {
+      const row = button.closest(".protected-row");
+      if (row) row.remove();
+      const wrap = document.getElementById("protectedRows");
+      if (wrap && !wrap.querySelector(".protected-row")) {
+        wrap.innerHTML = `<div class="protected-empty">No protected channels.</div>`;
+      }
+      onProtectedEdit();
+    }
+
+    function noteProtectedResult(msg) {
+      const el = document.getElementById("protectedError");
+      if (!el) return;
+      el.textContent = msg && msg.ok ? "" : (msg && msg.error ? msg.error : "Could not save protected channels.");
     }
 
     // ---- Studio tabs, preview settings, compact layout ----
@@ -6482,6 +6716,9 @@
       if (next === "scenes") {
         scenesDirty = false;
         renderScenes();
+      }
+      if (next === "settings" && protectedRenderedJson === null) {
+        renderProtectedChannels();
       }
       if (next === "node") {
         nodeTabActivated();
@@ -8180,6 +8417,7 @@
       smallTextSize: 10, checkboxSize: 14, checkboxWidth: 2, colorBarHeight: 18,
       colorWidgetHeight: 26, rampWidgetHeight: 78, buttonWidgetHeight: 30,
       infoWidgetHeight: 32, infoLineHeight: 12, errorText: "#ff5c5c",
+      valueNodeWidth: 150,
       comboArrowSpace: 14, comboArrowSize: 4,
       rampTextGap: 9, rampHintGap: 24, rampMarkerHalf: 5, rampMarkerDrop: 8,
       rampMarkerOutline: "rgba(255,255,255,0.55)", hitPadding: 4, rampHitRadius: 8,
@@ -8420,6 +8658,13 @@
         }
       }
       return null;
+    }
+
+    function nodeIsCatalogDefault(node, key) {
+      const entry = nodeUi.catalogByType[node.type];
+      const desc = entry ? nodeParamDescriptor(entry, key) : null;
+      if (!desc) return false;
+      return Number(node.properties.params[key]) === Number(desc.default);
     }
 
     function nodeSanitizeValue(entry, key, raw) {
@@ -8784,11 +9029,21 @@
           widget = node.addWidget("combo", label, node.properties.params[key],
             (value) => nodeSetParam(node, key, value), { values: (param.options || []).slice() });
         } else if (param.kind === "int" || param.kind === "float") {
-          const options = { step: param.kind === "int" ? 1 : 0.01, precision: param.kind === "int" ? 0 : 3 };
-          if (param.min !== null && param.min !== undefined) options.min = Number(param.min);
-          if (param.max !== null && param.max !== undefined) options.max = Number(param.max);
-          widget = node.addWidget("number", label, Number(node.properties.params[key]) || 0,
-            (value) => nodeSetParam(node, key, value), options);
+          if (entry.type === "input.value" && key === "value") {
+            widget = node.addCustomWidget({
+              name: label, type: "ui_value", value: Number(node.properties.params[key]) || 0,
+              computeSize: (width) => [width, NODE_STYLE.widgetHeight],
+              draw: (ctx, n, width, y, height) => nodeDrawValueWidget(ctx, n, width, y, height, widget),
+              mouse: (event, pos, n) => nodeValueWidgetMouse(event, pos, n, widget)
+            });
+            widget.__valueWidget = true;
+          } else {
+            const options = { step: param.kind === "int" ? 1 : 0.01, precision: param.kind === "int" ? 0 : 3 };
+            if (param.min !== null && param.min !== undefined) options.min = Number(param.min);
+            if (param.max !== null && param.max !== undefined) options.max = Number(param.max);
+            widget = node.addWidget("number", label, Number(node.properties.params[key]) || 0,
+              (value) => nodeSetParam(node, key, value), options);
+          }
         } else if (param.kind === "expr") {
           widget = node.addCustomWidget({
             name: label, type: "ui_expr", value: String(node.properties.params[key] ?? ""),
@@ -8970,6 +9225,85 @@
       if (event.type !== NODE_POINTER + "down" || event.button === 2) return false;
       nodeOpenExprEditor(node, key, widget, event);
       return true;
+    }
+
+    // ---- Value node field (input.value) ----
+    function nodeDrawValueWidget(ctx, node, width, y, height, widget) {
+      const margin = NODE_STYLE.fieldMargin;
+      const fieldHeight = Math.max(18, height || NODE_STYLE.widgetHeight);
+      ctx.save();
+      nodeFieldShape(ctx, margin, y, width - margin * 2, fieldHeight);
+      ctx.fillStyle = widget.__valueDrag ? NODE_STYLE.fieldActive : NODE_STYLE.field;
+      ctx.fill();
+      ctx.lineWidth = NODE_STYLE.outlineWidth;
+      ctx.strokeStyle = NODE_STYLE.bodyOutline;
+      ctx.stroke();
+      const scale = nodeUi.canvas ? nodeUi.canvas.ds.scale : 1;
+      if (scale > 0.5) {
+        ctx.font = `${NODE_STYLE.textSize}px Arial`;
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "center";
+        ctx.fillStyle = NODE_STYLE.fieldText;
+        ctx.fillText(nodeFormatValue(widget.value), width * 0.5, y + fieldHeight * 0.5);
+      }
+      ctx.restore();
+    }
+
+    function nodeOpenValueEditor(node, widget, event) {
+      if (!nodeUi.canvas) return;
+      const raw = node.properties.params ? node.properties.params.value : 0;
+      const current = String(Number(raw) || 0);
+      const dialog = nodeUi.canvas.prompt("Value", current, (text) => {
+        const parsed = nodeParseValue(text);
+        if (parsed === null) return; // empty or invalid: keep the old value
+        nodeSetParam(node, "value", parsed);
+      }, event);
+      if (!dialog) return;
+      const input = dialog.querySelector("input.value");
+      if (!input) return;
+      setTimeout(() => {
+        if (!dialog.parentNode || !input) return;
+        input.focus();
+        input.select();
+      }, 12);
+    }
+
+    function nodeValueWidgetMouse(event, pos, node, widget) {
+      if (node.flags && node.flags.collapsed) return false;
+      if (event.type === NODE_POINTER + "down") {
+        if (event.button !== undefined && event.button !== 0) return false;
+        widget.__valueDrag = {
+          startX: pos[0],
+          startY: pos[1],
+          startValue: Number(node.properties.params.value) || 0,
+          moved: false
+        };
+        nodeRedraw();
+        return true;
+      }
+      if (event.type === NODE_POINTER + "move") {
+        const drag = widget.__valueDrag;
+        if (!drag) return false;
+        const dx = pos[0] - drag.startX;
+        const dy = pos[1] - drag.startY;
+        if (!drag.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return true;
+        drag.moved = true;
+        nodeSetParam(node, "value", nodeValueScrubValue(drag.startValue, dx, event.shiftKey, event.ctrlKey));
+        return true;
+      }
+      if (event.type === NODE_POINTER + "up") {
+        const drag = widget.__valueDrag;
+        widget.__valueDrag = null;
+        if (!drag) return false;
+        const dx = pos[0] - drag.startX;
+        const dy = pos[1] - drag.startY;
+        if (!drag.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) {
+          nodeOpenValueEditor(node, widget, event);
+        }
+        nodeRedraw();
+        return true;
+      }
+      return false;
     }
 
     function nodeDrawInfoWidget(ctx, node, width, y, widget) {
@@ -9219,6 +9553,14 @@
       NodeType.title_color = NODE_STYLE.header[entry.category] || NODE_STYLE.body;
       NodeType.title_text_color = NODE_STYLE.titleText;
       NodeType.shape = LiteGraph.ROUND_SHAPE;
+      if (entry.type === "input.value") {
+        // Blender-sized value field: narrower than the default widget node.
+        NodeType.prototype.computeSize = function (out) {
+          const size = LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
+          size[0] = NODE_STYLE.valueNodeWidth;
+          return size;
+        };
+      }
       NodeType.prototype.getConnectionPos = function (isInput, slotNumber, out) {
         if (this.flags && this.flags.collapsed) {
           return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, isInput, slotNumber, out);
@@ -9304,6 +9646,43 @@
         if (list && list.constructor !== Array) value = list[widget.value];
       }
       return String(value);
+    }
+
+    // ---- Value field pure helpers (kept free of page state for plain-Node tests) ----
+    function nodeCompactValue(value) {
+      return Number(value).toExponential(2);
+    }
+
+    function nodeFormatValue(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return "0.000";
+      const magnitude = Math.abs(number);
+      // Stay inside the field for tiny and huge magnitudes; the normal range
+      // keeps exactly three decimals.
+      if (magnitude >= 100000 || (magnitude > 0 && magnitude < 0.001)) {
+        return nodeCompactValue(number);
+      }
+      const rounded = Math.round(number * 1000) / 1000;
+      if (rounded === 0) return "0.000";
+      return rounded.toFixed(3);
+    }
+
+    function nodeParseValue(text) {
+      const raw = String(text === null || text === undefined ? "" : text).trim();
+      if (!raw) return null;
+      const number = Number(raw);
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function nodeValueScrubStep(shiftKey, ctrlKey) {
+      if (ctrlKey) return 0.1;
+      if (shiftKey) return 0.001;
+      return 0.01;
+    }
+
+    function nodeValueScrubValue(start, deltaPixels, shiftKey, ctrlKey) {
+      const value = Number(start) + Number(deltaPixels) * nodeValueScrubStep(shiftKey, ctrlKey);
+      return ctrlKey ? Math.round(value * 10) / 10 : value;
     }
 
     function nodeDrawNodeWidgets(node, posY, ctx, activeWidget) {
@@ -9605,6 +9984,13 @@
         };
         graph.onNodeAdded = (node) => {
           nodeEnsureIdentity(node);
+          // Fresh Value nodes start at Blender's 0.5; loaded/cloned graphs keep
+          // their own value (nodeUi.loading guards loads, the default check
+          // leaves clones and pastes alone).
+          if (!nodeUi.loading && node.type === "input.value" && nodeIsCatalogDefault(node, "value")) {
+            node.properties.params.value = 0.5;
+            nodeSyncWidgets(node);
+          }
           if (node.type === "dmx.select") nodeScheduleInfoRefresh(node);
           if (!nodeUi.loading) scheduleNodeStructural();
         };
@@ -9665,6 +10051,11 @@
         } else {
           nodeUpdateGraphInfo();
         }
+        // Cold load: when the catalog/snapshot arrives after the tab was already
+        // activated, nodeTabActivated() ran before this editor existed and its
+        // startRendering() was skipped. Start the loop here so the graph paints.
+        nodeUi.canvas.startRendering();
+        nodeUi.canvas.setDirty(true, true);
       } catch (err) {
         nodeUi.editor = false;
         nodeUi.canvas = null;

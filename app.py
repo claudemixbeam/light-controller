@@ -2794,6 +2794,9 @@ async def telemetry_loop() -> None:
             "mid": round(state.mid, 3) if state.audio_enabled else 0.0,
             "high": round(state.high, 3) if state.audio_enabled else 0.0,
             "beat": round(state.beat, 3) if state.audio_enabled else 0.0,
+            # Lets the Audio tab plot the wash dimmer with the same fade-out
+            # the fixtures get when the music stops.
+            "presence": round(state.presence, 3) if state.audio_enabled else 0.0,
             "nodes_enabled": state.nodes.enabled,
             "nodes_fault": state.nodes.fault,
             "nodes_guard": state.nodes.guard_active,

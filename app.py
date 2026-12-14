@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import soundcard as sc
 import uvicorn
 import websockets
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -25,6 +24,16 @@ import aim
 import dmx_output
 import nodegraph
 import spectrum
+
+# `soundcard` is optional. It is missing on some installs and can raise more
+# than ImportError at import time (e.g. no audio server on Linux). Without it
+# the app still runs; audio-reactive output stays off and the UI says why.
+try:
+    import soundcard as sc
+    SOUNDCARD_IMPORT_ERROR: str | None = None
+except Exception as _soundcard_exc:  # noqa: BLE001 - any failure means "no audio"
+    sc = None
+    SOUNDCARD_IMPORT_ERROR = f"{type(_soundcard_exc).__name__}: {_soundcard_exc}"
 
 # Compatibility shim for `soundcard` on NumPy 2.x
 _orig_fromstring = np.fromstring
@@ -991,6 +1000,12 @@ class RigState:
         self.qlc_connected: bool = False
         self.audio_device_name: str = "Initializing..."
         self.audio_error: str | None = None
+        # False once audio capture is known not to work (soundcard missing or
+        # no usable device). While False, audio-reactive output is held off.
+        self.audio_available: bool = True
+        # Set when audio was ON (or asked to turn ON) while unavailable, so it
+        # comes back by itself once a device works again.
+        self.audio_resume_pending: bool = False
         # True only when the last audio OFF transition came from a blackout.
         self.audio_paused_by_blackout: bool = False
 
@@ -1104,6 +1119,12 @@ class RigState:
     def set_audio_enabled(self, enabled: bool, blackout: bool = False) -> None:
         """Single OFF->ON transition point: release only engine-driven channels."""
         enabled = bool(enabled)
+        if not self.audio_available:
+            # No capture: remember the wish and stay off.
+            self.audio_resume_pending = enabled
+            enabled = False
+        else:
+            self.audio_resume_pending = False
         if enabled or not blackout:
             self.audio_paused_by_blackout = False
         else:
@@ -1111,6 +1132,29 @@ class RigState:
         if enabled and not self.audio_enabled:
             self.release_engine_manual_channels()
         self.audio_enabled = enabled
+
+    def mark_audio_unavailable(self, reason: str) -> None:
+        """Hold audio-reactive output off until capture works again."""
+        self.audio_device_name = "Unavailable"
+        self.audio_error = reason
+        if not self.audio_available:
+            return
+        resume = self.audio_enabled
+        self.audio_available = False
+        if resume:
+            self.set_audio_enabled(False)
+            self.audio_resume_pending = True
+
+    def mark_audio_available(self, device_name: str) -> None:
+        """Capture works: restore audio-reactive output if it was wanted."""
+        self.audio_device_name = device_name
+        self.audio_error = None
+        if self.audio_available:
+            return
+        self.audio_available = True
+        if self.audio_resume_pending and not self.audio_paused_by_blackout:
+            self.set_audio_enabled(True)
+        self.audio_resume_pending = False
 
     def apply_config_dict(self, cfg: dict[str, Any], initial: bool = False) -> None:
         self.config = cfg
@@ -1224,7 +1268,8 @@ class RigState:
     def persist_runtime_to_config(self, write_to_disk: bool = True) -> None:
         self.config["audio"]["noise_gate"] = round(self.noise_gate, 4)
         self.config["audio"]["attack_rate"] = round(self.attack_rate, 3)
-        self.config["lighting"]["audio_enabled"] = self.audio_enabled
+        # Keep the user's choice on disk even while audio is held off.
+        self.config["lighting"]["audio_enabled"] = self.audio_enabled or self.audio_resume_pending
         self.config["lighting"]["audio_mode"] = self.audio_mode
         self.config["lighting"]["min_brightness"] = round(self.min_brightness, 3)
         self.config["lighting"]["max_brightness"] = round(self.max_brightness, 3)
@@ -2111,10 +2156,10 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
             speaker = sc.default_speaker()
             loopback = sc.get_microphone(id=str(speaker.name), include_loopback=True)
             state.audio_device_name = str(speaker.name)
-            state.audio_error = None
+            if state.audio_available:
+                state.audio_error = None
         except Exception as exc:
-            state.audio_device_name = "Unavailable"
-            state.audio_error = str(exc)
+            state.mark_audio_unavailable(f"No audio device ({exc})")
             last_logged_audio_status = None
             last_logged_audio_device = None
             time.sleep(1.5)
@@ -2125,6 +2170,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
         window = np.hanning(block_size)
 
         stream_ok = False
+        last_open_error: Exception | None = None
         for active_rate in rates_to_try:
             if stop_event.is_set():
                 break
@@ -2140,8 +2186,8 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
             try:
                 with loopback.recorder(samplerate=active_rate, channels=2, blocksize=block_size * 2) as mic:
                     stream_ok = True
-                    state.audio_error = None
                     device_name = str(speaker.name)
+                    state.mark_audio_available(device_name)
                     if (
                         last_logged_audio_status != "capturing"
                         or last_logged_audio_device != device_name
@@ -2301,6 +2347,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 dbg_max = 0.0
                                 dbg_last = now
             except Exception as exc:
+                last_open_error = exc
                 state.audio_error = f"Reconnecting audio ({exc})"
                 if last_logged_audio_status != "interrupted":
                     print(f"[Audio] Stream interrupted at {active_rate} Hz ({exc}), recovering...")
@@ -2308,6 +2355,10 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                 time.sleep(0.35)
 
         if not stream_ok:
+            if not stop_event.is_set():
+                state.mark_audio_unavailable(
+                    f"Could not open audio device {speaker.name!r} ({last_open_error})"
+                )
             time.sleep(1.0)
 
 
@@ -2703,6 +2754,7 @@ async def telemetry_loop() -> None:
             "all_white": sorted(state.white_universes),
             "audio_device": state.audio_device_name,
             "audio_error": state.audio_error,
+            "audio_available": state.audio_available,
             "config_version": state.config_version,
             "config_source": state.config_source,
             "config_error": state.config_error,
@@ -2774,6 +2826,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "noise_gate": state.noise_gate,
         "audio_device": state.audio_device_name,
         "audio_error": state.audio_error,
+        "audio_available": state.audio_available,
         "trusses": state.trusses,
         "fixtures": state.fixtures,
         "aim": state.aim.snapshot(),
@@ -2854,11 +2907,22 @@ def apply_preset(name: str) -> bool:
     return True
 
 
+def start_audio_capture(stop_event: threading.Event) -> threading.Thread | None:
+    """Start loopback capture, or hold audio off when `soundcard` is missing."""
+    if sc is None:
+        reason = f"soundcard not available ({SOUNDCARD_IMPORT_ERROR})"
+        print(f"[Audio] Audio disabled: {reason}. Starting without audio-reactive features.")
+        state.mark_audio_unavailable(reason)
+        return None
+    audio_thread = threading.Thread(target=audio_capture_thread, args=(stop_event,), daemon=True)
+    audio_thread.start()
+    return audio_thread
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = threading.Event()
-    audio_thread = threading.Thread(target=audio_capture_thread, args=(stop_event,), daemon=True)
-    audio_thread.start()
+    start_audio_capture(stop_event)
 
     # The backend is read once at startup; changing it needs a restart.
     direct_output.configure(state.config.get("output"))

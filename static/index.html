@@ -4923,7 +4923,8 @@
         const rowHtml = rows.map(({ fx, idx }) => {
           const width = getChannelFootprint(fx.mode);
           const clash = clashes.get(fx.id);
-          const addrTitle = clash ? `Shares channels with ${escapeHtml(clash)}` : `Channels ${fx.start_addr}–${fx.start_addr + width - 1}`;
+          const addrRange = width > 1 ? `${fx.start_addr}–${fx.start_addr + width - 1}` : `${fx.start_addr}`;
+          const addrTitle = clash ? `Shares channels with ${escapeHtml(clash)}` : `Channel${width > 1 ? "s" : ""} ${addrRange}`;
           return `
             <div class="rig-row ${fx.id === selectedFixtureId ? "selected" : ""} ${clash ? "clash" : ""}"
               data-fixture-id="${escapeHtml(fx.id)}"
@@ -4931,7 +4932,7 @@
               ondblclick="selectFixture(state.fixtures[${idx}], 'stage')">
               <span class="name">${escapeHtml(fx.label)}</span>
               <span class="type">${escapeHtml(fixtureTypeShort(fx.mode))}</span>
-              <span class="addr mono" title="${addrTitle}">U${fx.universe} · ${fx.start_addr}–${fx.start_addr + width - 1}</span>
+              <span class="addr mono" title="${addrTitle}">U${fx.universe} · ${addrRange}</span>
               <input type="checkbox" ${fx.audio_sync ? "checked" : ""} title="Follow the music"
                 aria-label="${escapeHtml(fx.label)} follows the music"
                 onclick="event.stopPropagation()"
@@ -5065,7 +5066,8 @@
     const BUILTIN_FIXTURE_PROFILES = [
       { key: "DRGBW", label: "5ch Wash", width: 5, moving: false, color: true, roles: { dimmer: 0, r: 1, g: 2, b: 3, w: 4 }, holds: [] },
       { key: "MOVING", label: "7ch Moving", width: 7, moving: true, color: true, roles: { pan: 0, tilt: 1, dimmer: 2, r: 3, g: 4, b: 5, w: 6 }, holds: [] },
-      { key: "RGB", label: "3ch RGB", width: 3, moving: false, color: true, roles: { r: 0, g: 1, b: 2 }, holds: [] }
+      { key: "RGB", label: "3ch RGB", width: 3, moving: false, color: true, roles: { r: 0, g: 1, b: 2 }, holds: [] },
+      { key: "DIMMER", label: "1ch Dimmer", width: 1, moving: false, color: false, roles: { dimmer: 0 }, holds: [], tint: [255, 176, 96] }
     ];
 
     function fixtureProfiles() {
@@ -5084,6 +5086,14 @@
 
     function isMoverMode(mode) {
       return !!fixtureProfile(mode).moving;
+    }
+
+    // One-colour lights on a dimmer (halogen cans, profiles): no colour
+    // channels and no pan/tilt. Drawn as a long can, like the real ones.
+    function isDimmerMode(mode) {
+      const p = fixtureProfile(mode);
+      const roles = p.roles || {};
+      return !p.moving && !("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles);
     }
 
     function fixtureModeOptions(selected) {
@@ -5134,7 +5144,7 @@
 
       const newFx = {
         id: `fx_${Date.now()}`,
-        label: isMoverMode(mode) ? `Beam ${nextNum}` : `Wash ${nextNum}`,
+        label: isMoverMode(mode) ? `Beam ${nextNum}` : isDimmerMode(mode) ? `Dimmer ${nextNum}` : `Wash ${nextNum}`,
         universe: currentUniverse,
         start_addr: nextAddr,
         mode,
@@ -5401,8 +5411,13 @@
       if ("g" in roles) g = at("g");
       if ("b" in roles) b = at("b");
       if ("w" in roles) w = at("w");
-      // Colour-wheel beams have no RGB channels: preview them as white.
-      if (!("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles)) w = 255;
+      // No colour channels: halogen dimmers preview in their warm tint,
+      // colour-wheel beams as white.
+      if (!("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles)) {
+        const tint = fixtureProfile(fx.mode).tint;
+        if (Array.isArray(tint) && tint.length >= 3) [r, g, b] = tint.map((v) => Number(v) || 0);
+        else w = 255;
+      }
 
       const scale = dim / 255;
       const outR = Math.min(255, Math.round((r + w * 0.85) * scale));
@@ -5442,71 +5457,86 @@
       return obstacles;
     }
 
-    function computeLabelLanesForTruss(ctx, fixturesOnTruss, W, trussY, obstacles = []) {
+    // prevTrussY: screen y of the bar above (null for the top bar). Labels
+    // only stack as high as the gap below that bar's lights allows.
+    function computeLabelLanesForTruss(ctx, fixturesOnTruss, W, trussY, obstacles = [], prevTrussY = null) {
       ctx.save();
       ctx.font = "600 12px system-ui, sans-serif";
       const sorted = [...fixturesOnTruss].sort((a, b) => a.x - b.x);
-      const laneRightEdges = [];
       const padX = 6;
       const minGap = 7;
       const boxH = 18;
       const fullText = (fx) => `${fx.label} (U${fx.universe}:${fx.start_addr})`;
-      // A crowded bar (a real hall row of 15+ pars) cannot fit full badges:
-      // show only each light's number in one row and skip what still clashes.
-      // The selected light always gets its full badge (drawn last, on top).
+      // Tier t's box top is trussY - 25 - 21t; keep it clear of the lights
+      // hanging ~38px under the bar above.
+      const aboveY = prevTrussY === null ? -40 : prevTrussY;
+      const roomTiers = Math.max(1, 1 + Math.floor((trussY - aboveY - 63) / 21));
+
+      const place = (dense, maxTier) => {
+        const laneRightEdges = [];
+        const result = [];
+        let dropped = 0;
+        for (const fx of sorted) {
+          const isSelected = fx.id === selectedFixtureId;
+          const text = dense && !isSelected ? stageShortLabel(fx) : fullText(fx);
+          const boxW = ctx.measureText(text).width + padX * 2;
+          const cx = Math.max(boxW / 2 + 5, Math.min(W - boxW / 2 - 5, getFixtureScreenX(fx, W)));
+          const left = cx - boxW / 2;
+          const right = cx + boxW / 2;
+
+          let tier = 0;
+          while (tier < 8) {
+            const baselineY = trussY - 11 - tier * 21;
+            const boxTop = baselineY - boxH + 4;
+            const boxBottom = boxTop + boxH;
+
+            let clash = tier < laneRightEdges.length && left < laneRightEdges[tier] + minGap;
+            if (!clash) {
+              for (const ob of obstacles) {
+                const vOverlap = boxTop < ob.y1 + minGap && boxBottom > ob.y0 - minGap;
+                const hOverlap = left < ob.x1 + minGap && right > ob.x0 - minGap;
+                if (vOverlap && hOverlap) {
+                  clash = true;
+                  break;
+                }
+              }
+            }
+            if (!clash) break;
+            tier++;
+          }
+          if (dense && isSelected) {
+            result.push({ fx, text, cx, tier: 0, onTop: true });
+            continue;
+          }
+          if (tier > maxTier) {
+            dropped++;
+            continue;
+          }
+          laneRightEdges[tier] = right;
+          result.push({ fx, text, cx, tier });
+        }
+        return { result, dropped };
+      };
+
+      // Full badges when they fit in the room above the bar; otherwise a
+      // crowded bar (a real hall row of 15+ pars) shows only each light's
+      // number, and the selected light gets its full badge on top.
       const fullWidth = sorted.reduce(
         (sum, fx) => sum + ctx.measureText(fullText(fx)).width + padX * 2 + minGap, 0
       );
-      const dense = fullWidth > W * 0.8;
-      const maxTier = dense ? 0 : 7;
-
-      const result = [];
-      for (const fx of sorted) {
-        const isSelected = fx.id === selectedFixtureId;
-        const text = dense && !isSelected ? stageShortLabel(fx) : fullText(fx);
-        const boxW = ctx.measureText(text).width + padX * 2;
-        const cx = Math.max(boxW / 2 + 5, Math.min(W - boxW / 2 - 5, getFixtureScreenX(fx, W)));
-        const left = cx - boxW / 2;
-        const right = cx + boxW / 2;
-
-        let tier = 0;
-        while (tier < 8) {
-          const baselineY = trussY - 11 - tier * 21;
-          const boxTop = baselineY - boxH + 4;
-          const boxBottom = boxTop + boxH;
-
-          let clash = tier < laneRightEdges.length && left < laneRightEdges[tier] + minGap;
-          if (!clash) {
-            for (const ob of obstacles) {
-              const vOverlap = boxTop < ob.y1 + minGap && boxBottom > ob.y0 - minGap;
-              const hOverlap = left < ob.x1 + minGap && right > ob.x0 - minGap;
-              if (vOverlap && hOverlap) {
-                clash = true;
-                break;
-              }
-            }
-          }
-          if (!clash) break;
-          tier++;
-        }
-        if (dense && isSelected) {
-          result.push({ fx, text, cx, tier: 0, onTop: true });
-          continue;
-        }
-        if (tier > maxTier) continue;
-        laneRightEdges[tier] = right;
-        result.push({ fx, text, cx, tier });
-      }
+      let placed = fullWidth > W * 0.8 * roomTiers ? null : place(false, roomTiers - 1);
+      if (!placed || placed.dropped) placed = place(true, Math.min(1, roomTiers - 1));
 
       ctx.restore();
       // Selected badge last so it sits over its neighbours.
-      return result.sort((a, b) => (a.onTop ? 1 : 0) - (b.onTop ? 1 : 0));
+      return placed.result.sort((a, b) => (a.onTop ? 1 : 0) - (b.onTop ? 1 : 0));
     }
 
     function stageShortLabel(fx) {
       const label = String(fx.label || fx.id || "");
       const match = label.match(/(\d+)\s*$/);
-      return match ? match[1] : label.slice(0, 3);
+      if (match) return match[1];
+      return label.length <= 6 ? label : label.slice(0, 3);
     }
 
     function drawFixtureLabelBadge(ctx, text, cx, baselineY, isSelected) {
@@ -6033,10 +6063,10 @@
             // Hall view: every wash is focused on the stage, as in the room;
             // FOH bars throw back towards it, stage pipes light it from above.
             const { tx, ty, half } = hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread);
-            drawTaperedBeam(ctx, cx, trussY + 16, 6, tx, ty, half, r, g, b, intensity * 0.5);
+            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 6, tx, ty, half, r, g, b, intensity * 0.5);
             if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.9);
           } else {
-            drawTaperedBeam(ctx, cx, trussY + 16, 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
+            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
             if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
           }
         }
@@ -6079,7 +6109,7 @@
         // Lit lights get a soft halo round the lens so each one reads on its
         // own, even when beams overlap.
         if (intensity > 0.03) {
-          const lensY = isMoverMode(fx.mode) ? 26 : 19;
+          const lensY = isMoverMode(fx.mode) ? 26 : isDimmerMode(fx.mode) ? 27 : 19;
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
           ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.16 * intensity).toFixed(3)})`;
@@ -6127,6 +6157,22 @@
           ctx.ellipse(0, 12, 8, 3.2, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        } else if (isDimmerMode(fx.mode)) {
+          // Long, narrow can (halogen par / profile) so it reads apart from
+          // the short LED pars on the same bar.
+          ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
+          ctx.fillRect(-8, 3, 16, 23);
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
+          ctx.strokeRect(-8, 3, 16, 23);
+          ctx.beginPath();
+          ctx.moveTo(-8, 10);
+          ctx.lineTo(8, 10);
+          ctx.stroke();
+
+          ctx.fillStyle = lens;
+          ctx.beginPath();
+          ctx.ellipse(0, 27, 8, 3.2, 0, 0, Math.PI * 2);
+          ctx.fill();
         } else {
           ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
           ctx.fillRect(-15, 4, 30, 14);
@@ -6147,7 +6193,9 @@
       for (const t of sortedTrusses) {
         const trussFixtures = sortedFixtures.filter(fx => fx.truss_id === t.id);
         const trussY = t.y * H;
-        const placements = computeLabelLanesForTruss(ctx, trussFixtures, W, trussY, trussLabelObstacles);
+        const above = sortedTrusses.filter((o) => o.y < t.y);
+        const prevTrussY = above.length ? Math.max(...above.map((o) => o.y)) * H : null;
+        const placements = computeLabelLanesForTruss(ctx, trussFixtures, W, trussY, trussLabelObstacles, prevTrussY);
         for (const { fx, text, cx, tier } of placements) {
           const isSelected = fx.id === selectedFixtureId;
           const baselineY = trussY - 11 - tier * 21;

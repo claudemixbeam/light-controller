@@ -73,7 +73,8 @@ All runtime data lives in `config/`:
 | `config/presets.json` | Saved looks |
 | `config/nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
 
-Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch). Universes 1 to 4.
+Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch), `DIMMER` (1 ch on a
+dimmer pack, e.g. a halogen can or profile; previews warm). Universes 1 to 4.
 
 Real fixtures come from Avolites-style `.R20` personality files in
 `config/fixtures/` (the format KingKong desks use). Each file adds a mode named

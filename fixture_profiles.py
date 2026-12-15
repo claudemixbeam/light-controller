@@ -1,7 +1,8 @@
 """Fixture channel profiles: which DMX channel does what for each fixture mode.
 
-Built-in modes (RGB, DRGBW, MOVING) keep their old fixed layouts. Real
-fixtures come from Avolites-style ``.R20`` personality files in
+Built-in modes (RGB, DRGBW, MOVING) keep their old fixed layouts. DIMMER is
+one channel on a dimmer pack (a halogen can or profile): it only gets the
+dimmer, and previews warm. Real fixtures come from Avolites-style ``.R20`` personality files in
 ``config/fixtures/`` (the format KingKong desks use too); each file becomes a
 mode named after its ``DEVICE`` line, upper-cased (``BEAMSD``, ``LEDPAR``).
 
@@ -35,6 +36,9 @@ class Profile:
     defaults: tuple[tuple[int, int], ...] = ()  # (offset, value) held channels
     channel_names: tuple[str, ...] = field(default=())
     source: str = "builtin"
+    # Preview colour (0-255 RGB) for a light with no colour channels, e.g. a
+    # warm halogen on a dimmer. None previews white (colour-wheel beams).
+    tint: tuple[int, int, int] | None = None
 
     @property
     def moving(self) -> bool:
@@ -55,6 +59,7 @@ class Profile:
             "channels": list(self.channel_names),
             "holds": [list(item) for item in self.defaults],
             "source": self.source,
+            "tint": list(self.tint) if self.tint else None,
         }
 
 
@@ -74,7 +79,15 @@ BUILTIN: dict[str, Profile] = {
     ),
 }
 
-_registry: dict[str, Profile] = dict(BUILTIN)
+# Generic layouts that go through the profile path (render) like R20 files.
+GENERIC: dict[str, Profile] = {
+    "DIMMER": Profile(
+        "DIMMER", "1ch Dimmer", 1, {"dimmer": 0},
+        channel_names=("Dimmer",), source="generic", tint=(255, 176, 96),
+    ),
+}
+
+_registry: dict[str, Profile] = {**BUILTIN, **GENERIC}
 
 
 # ---------------------------------------------------------------------------

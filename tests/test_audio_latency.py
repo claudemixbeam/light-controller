@@ -147,7 +147,8 @@ class DelayLineTests(unittest.TestCase):
         self.assertEqual(out[19], 14)
 
     def test_clamp_light_delay(self) -> None:
-        self.assertEqual(app.clamp_light_delay(-5), 0.0)
+        self.assertEqual(app.clamp_light_delay(-5), -5.0)
+        self.assertEqual(app.clamp_light_delay(-999), app.LIGHT_DELAY_MIN_MS)
         self.assertEqual(app.clamp_light_delay(9999), app.LIGHT_DELAY_MAX_MS)
         self.assertEqual(app.clamp_light_delay("nan"), 0.0)
 
@@ -276,12 +277,14 @@ class CaptureLoopTests(unittest.TestCase):
 
     def test_fft_mode_end_to_end(self) -> None:
         # Whole 1024-sample blocks gave 2 false onsets on this clip; the
-        # sliding window may add one. FFT is only the no-SciPy fallback.
-        self.check_mode("fft", max_false=3)
+        # sliding window may add one, and the locked beat clock adds one more
+        # grid beat after the last kick. FFT is only the no-SciPy fallback.
+        self.check_mode("fft", max_false=4)
 
     @unittest.skipUnless(audio_bands.SCIPY_AVAILABLE, "SciPy not installed")
     def test_iir_mode_end_to_end(self) -> None:
-        self.check_mode("iir", max_false=0)
+        # The only extra is the locked clock's grid beat after the last kick.
+        self.check_mode("iir", max_false=1)
 
     def test_light_delay_holds_values_back(self) -> None:
         mode = "iir" if audio_bands.SCIPY_AVAILABLE else "fft"

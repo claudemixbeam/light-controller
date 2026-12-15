@@ -75,6 +75,31 @@ All runtime data lives in `config/`:
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch). Universes 1 to 4.
 
+## Beat timing
+
+Kick flashes run on a beat clock, the way lighting consoles and DJ lighting
+tools sync to a BPM master instead of reacting to each hit (`beatclock.py`).
+Kick onsets (and ML beats, when they run) set the tempo and nudge the phase;
+once five of the last eight beats land on the grid, every flash fires on the
+predicted beat, so each one has the same timing. The Kick section of the Audio
+tab shows `124 BPM locked` while that is on.
+
+- Off-beat bass notes and fills do not flash: they are not on the grid, and
+  they are weaker than the kicks the grid was placed on.
+- One missed kick (a breakdown starting) and the next grid beat waits for a
+  real kick. Through a breakdown the grid is kept for up to 16 s (`hold`), so
+  the first two kicks after it lock it again.
+- Before the clock locks (song start, no steady beat), kicks flash as they
+  are detected, like before.
+- **Light delay** below 0 fires locked beats early, to make up for slow
+  fixtures or a slow output path. Above 0 it holds everything back to match a
+  speaker or Bluetooth delay.
+
+`python tools/beat_timing_sim.py` runs the real audio loop on a synthetic
+track (uneven kicks, off-beat bass, a breakdown) and prints how far flashes
+land from the kicks. Direct output (Art-Net, sACN, USB) adds the least extra
+jitter; through QLC+ each frame also waits for QLC+'s own 50 Hz timer.
+
 ## Music analysis (optional ML)
 
 `audio_ml.py` adds model-based analysis next to the built-in onset detector. All
@@ -244,6 +269,8 @@ light-controller/
 ├── nodegraph.py        Node graph engine
 ├── spectrum.py         Audio spectrum analysis
 ├── audio_ml.py         Optional ML beat tracking, sound tagging and auto scenes
+├── audio_bands.py      Low-latency bass/mid/high analysis and the Light delay line
+├── beatclock.py        Beat clock: locks tempo and phase so kick flashes land on the beat
 ├── setup_ml.py         One-time setup for the optional ML (packages, model weights)
 ├── dmx_output.py       Direct Art-Net, sACN and USB DMX output backends
 ├── requirements.txt    Runtime dependencies

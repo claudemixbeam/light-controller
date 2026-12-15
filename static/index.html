@@ -2812,7 +2812,7 @@
               <p id="nodeRampHint" class="node-ramp-hint">Click the bar to add a stop. Drag a marker to move it.</p>
             </div>
             <div id="nodeHelp" class="node-help" role="note">
-              <strong>Mouse-first canvas.</strong> Right-click to add a node, double-click to search, drag from an output to an input to wire. Delete removes the selected node; Home fits the view while the canvas has focus. Float outputs may feed Color inputs (grey); Color outputs never feed Float inputs.
+              <strong>Mouse-first canvas.</strong> Right-click to add a node, double-click to search, drag from an output to an input to wire. Delete removes the selected node; M mutes or unmutes it; Home fits the view while the canvas has focus. Float outputs may feed Color inputs (grey); Color outputs never feed Float inputs.
               <span class="node-warn">The flash guard watches brightness only: saturated colour alternation at constant brightness is not detected.</span>
             </div>
             <button id="nodeHelpBtn" type="button" onclick="toggleNodeHelp()" aria-label="Show canvas help" aria-controls="nodeHelp" aria-expanded="false" title="Show canvas help">?</button>
@@ -9380,6 +9380,7 @@
       colorWidgetHeight: 26, rampWidgetHeight: 78, buttonWidgetHeight: 30,
       infoWidgetHeight: 32, infoLineHeight: 12, errorText: "#ff5c5c",
       valueNodeWidth: 150,
+      mutedShade: "rgba(20,20,20,0.55)", mutedLine: "#d94a4a",
       comboArrowSpace: 14, comboArrowSize: 4,
       rampTextGap: 9, rampHintGap: 24, rampMarkerHalf: 5, rampMarkerDrop: 8,
       rampMarkerOutline: "rgba(255,255,255,0.55)", hitPadding: 4, rampHitRadius: 8,
@@ -10500,7 +10501,7 @@
     function nodeMakeClass(entry) {
       function NodeType() {
         this.title = entry.title;
-        this.properties = { ourId: 0, params: nodeEntryDefaults(entry) };
+        this.properties = { ourId: 0, params: nodeEntryDefaults(entry), muted: false };
         this.serialize_widgets = false;
         for (const output of entry.outputs || []) this.addOutput(output.name, output.type);
         for (const input of entry.inputs || []) this.addInput(input.name, input.type);
@@ -10559,6 +10560,9 @@
         ctx.lineWidth = NODE_STYLE.titleChevronWidth;
         ctx.stroke();
       };
+      NodeType.prototype.onDrawForeground = function (ctx) {
+        if (this.properties && this.properties.muted) nodeDrawMuted(this, ctx);
+      };
       NodeType.prototype.onDrawBackground = function (ctx, graphCanvas) {
         if (this.flags && this.flags.collapsed) return;
         ctx.beginPath();
@@ -10572,6 +10576,50 @@
         ctx.stroke();
       };
       return NodeType;
+    }
+
+    // Muted node (M key, like Blender): greyed out with a red pass-through
+    // line. The engine passes a matching input through, or outputs 0.
+    function nodeDrawMuted(node, ctx) {
+      const titleHeight = LiteGraph.NODE_TITLE_HEIGHT;
+      const collapsed = !!(node.flags && node.flags.collapsed);
+      const width = collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0];
+      const height = collapsed ? 0 : node.size[1];
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(0, -titleHeight, width + 1, height + titleHeight, [NODE_STYLE.radius]);
+      ctx.fillStyle = NODE_STYLE.mutedShade;
+      ctx.fill();
+      if (!collapsed && node.inputs && node.inputs.length && node.outputs && node.outputs.length) {
+        const y = (Math.min(node.inputs.length, node.outputs.length) > 0 ? 0.7 : 0.5) * NODE_STYLE.slotHeight;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.strokeStyle = NODE_STYLE.mutedLine;
+        ctx.lineWidth = NODE_STYLE.linkWidth;
+        ctx.stroke();
+      }
+      ctx.font = `bold ${NODE_STYLE.smallTextSize}px sans-serif`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = NODE_STYLE.mutedLine;
+      ctx.fillText("MUTED", width - 8, -titleHeight * 0.5);
+      ctx.restore();
+    }
+
+    // Toggle mute on the selected nodes (or the one under the pointer).
+    // Mixed selection: mute all unless all are already muted.
+    function nodeToggleMuteSelected() {
+      if (!nodeUi.canvas || !nodeUi.graph) return false;
+      let list = Object.values(nodeUi.canvas.selected_nodes || {});
+      if (!list.length && nodeUi.canvas.node_over) list = [nodeUi.canvas.node_over];
+      list = list.filter((node) => node && node.properties);
+      if (!list.length) return false;
+      const mute = !list.every((node) => node.properties.muted);
+      for (const node of list) node.properties.muted = mute;
+      nodeRedraw();
+      scheduleNodeStructural();
+      return true;
     }
 
     function nodeRegisterCatalogTypes() {
@@ -10988,6 +11036,9 @@
           if (event.key === "Home") {
             event.preventDefault();
             fitNodeView();
+          } else if ((event.key === "m" || event.key === "M") &&
+                     !event.ctrlKey && !event.altKey && !event.metaKey) {
+            if (nodeToggleMuteSelected()) event.preventDefault();
           }
         });
         if (!nodeUi.grabHooked) {
@@ -11148,6 +11199,7 @@
           if (byId[wanted]) wanted = nodeNextId();
           node.properties.ourId = wanted;
           node.properties.params = nodeMergeParams(entry, item.params);
+          node.properties.muted = item.muted === true;
           nodeSyncWidgets(node);
           node.pos = [Number(item.x) || 0, Number(item.y) || 0];
           node.id = wanted;
@@ -11197,13 +11249,15 @@
       for (const node of list) {
         const id = nodeOurId(node);
         if (!id) continue;
-        nodes.push({
+        const item = {
           id,
           type: node.type,
           x: Math.round(Number(node.pos[0]) || 0),
           y: Math.round(Number(node.pos[1]) || 0),
           params: nodeDeepCopy(node.properties.params || {})
-        });
+        };
+        if (node.properties.muted) item.muted = true;
+        nodes.push(item);
       }
       for (const node of list) {
         const targetId = nodeOurId(node);

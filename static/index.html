@@ -828,6 +828,8 @@
       scrollbar-width: none;
     }
     .tabbar::-webkit-scrollbar { display: none; }
+    .tabbar-version { margin-left: auto; align-self: center; padding: 0 8px 0 16px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    body.layout-compact .tabbar-version { display: none; }
     .tab {
       position: relative;
       z-index: 1;
@@ -1601,7 +1603,6 @@
     .subtab.is-active, .subtab.is-active:hover { color: var(--text); border-bottom-color: var(--sky); }
     .settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 32px; }
     .settings-pane { max-width: 860px; }
-    .settings-version { flex: 0 0 auto; padding: 6px 24px 8px; text-align: right; color: var(--muted); font-size: 11px; }
     .settings-pane[hidden] { display: none; }
     .pane-lede { color: var(--muted); font-size: 12.5px; margin-bottom: 14px; }
     .settings-pane > .hint { margin-top: 10px; }
@@ -2269,6 +2270,7 @@
         <button id="tabBtn-settings" class="tab" role="tab" aria-selected="false" aria-controls="tab-settings" tabindex="-1" data-tab="settings" onclick="activateTab('settings')">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Settings</span>
         </button>
+        <span id="appVersionText" class="tabbar-version mono" role="note" aria-label="App version">__APP_VERSION__</span>
       </nav>
     </div>
 
@@ -3184,7 +3186,6 @@
             </dl>
           </section>
         </div>
-        <footer class="settings-version">Light Controller <span id="appVersionText" class="mono">__APP_VERSION__</span></footer>
       </section>
     </main>
   </div>

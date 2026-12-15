@@ -1,4 +1,4 @@
-"""App version shown in the UI (bottom-right of the Settings tab).
+"""App version shown in the UI (right end of the main tab bar).
 
 Bump ``__version__`` when releasing. ``app_version()`` adds the short git
 commit when the app runs from a git checkout, so two builds with the same

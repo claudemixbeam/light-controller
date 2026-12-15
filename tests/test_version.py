@@ -37,14 +37,13 @@ class VersionTests(unittest.TestCase):
                 body = webstatic.dashboard_response().body.decode("utf-8")
         self.assertEqual(body, "<span>v9.9.9</span>")
 
-    def test_settings_tab_has_version_footer(self) -> None:
+    def test_tab_bar_shows_version(self) -> None:
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        settings = html[html.index('id="tab-settings"'):]
-        settings = settings[: settings.index("</main>")]
-        self.assertIn('id="appVersionText"', settings)
-        self.assertIn("__APP_VERSION__", settings)
-        # Footer sits outside the scrolling body so every sub-tab shows it.
-        self.assertGreater(settings.index('class="settings-version"'), settings.index("settingsPane-shortcuts"))
+        bar = html[html.index('<nav id="tabBar"'):]
+        bar = bar[: bar.index("</nav>")]
+        # Last item of the main tab bar, so it shows on every tab at startup.
+        self.assertIn('id="appVersionText"', bar)
+        self.assertGreater(bar.index("__APP_VERSION__"), bar.index('id="tabBtn-settings"'))
 
     def test_number_keys_follow_tab_bar_and_include_aim(self) -> None:
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")

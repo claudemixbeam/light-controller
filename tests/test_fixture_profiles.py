@@ -28,6 +28,15 @@ def par(**overrides):
     return fx
 
 
+def dimmer(**overrides):
+    fx = {
+        "id": "fx_dim", "label": "Can", "universe": 1, "start_addr": 201,
+        "mode": "DIMMER", "truss_id": "truss_1", "x": 0.5, "y": 0.12, "audio_sync": True,
+    }
+    fx.update(overrides)
+    return fx
+
+
 class ParseTests(unittest.TestCase):
     def test_beam_r20_layout(self):
         profile = fixture_profiles.get("BEAMSD")
@@ -89,6 +98,12 @@ class RenderTests(unittest.TestCase):
         self.assertEqual((out[14], out[15]), fixture_profiles.split16(0.25))
         self.assertEqual(out[1], 0)  # colour wheel home (open)
 
+    def test_dimmer_writes_only_its_one_channel(self):
+        out = nodegraph.fixture_channels_from_values(dimmer(), (0.5, 1.0, 0.0, 0.0, 1.0, 0.5, 0.5))
+        self.assertEqual(out, [(201, 128)])
+        look = app.compute_fixture_channels(dimmer(), 0, 0.0)
+        self.assertEqual([channel for channel, _ in look], [201])
+
     def test_split16(self):
         self.assertEqual(fixture_profiles.split16(0.0), (0, 0))
         self.assertEqual(fixture_profiles.split16(1.0), (255, 255))
@@ -119,6 +134,19 @@ class EngineHelperTests(unittest.TestCase):
         base = 512 + 19
         self.assertEqual(channels, (base, base + 4, base + 5, base + 6, base + 7))
 
+    def test_dimmer_profile(self):
+        profile = fixture_profiles.get("dimmer")
+        self.assertEqual(profile.key, "DIMMER")
+        self.assertEqual(app.fixture_channel_width("DIMMER"), 1)
+        self.assertFalse(profile.moving)
+        self.assertFalse(profile.has_color)
+        self.assertEqual(profile.to_json()["tint"], [255, 176, 96])
+        self.assertIsNone(fixture_profiles.get("BEAMSD").to_json()["tint"])
+        self.assertEqual(app.all_white_channels_for_fixture(dimmer()), (201,))
+        self.assertTrue(nodegraph._matches_target("washes", dimmer(), 0))
+        fixtures = app.normalize_fixtures([dimmer(start_addr=512)], [{"id": "truss_1", "y": 0.12}])
+        self.assertEqual(fixtures[0]["start_addr"], 512)
+
     def test_heads_target(self):
         self.assertTrue(nodegraph._matches_target("heads", beam(), 0))
         self.assertFalse(nodegraph._matches_target("heads", par(), 0))
@@ -129,9 +157,16 @@ class EngineHelperTests(unittest.TestCase):
         self.assertEqual(fixtures[0]["start_addr"], 495)
         self.assertEqual(fixtures[0]["mode"], "BEAMSD")
 
+    def test_focus_kept_only_when_known(self):
+        trusses = [{"id": "truss_1", "y": 0.12}]
+        kept = app.normalize_fixtures([par(truss_id="truss_1", focus="Podium")], trusses)
+        self.assertEqual(kept[0]["focus"], "podium")
+        dropped = app.normalize_fixtures([par(truss_id="truss_1", focus="ceiling")], trusses)
+        self.assertNotIn("focus", dropped[0])
+
     def test_snapshot_lists_profiles(self):
         keys = {p["key"] for p in app.get_full_snapshot()["fixture_profiles"]}
-        self.assertTrue({"RGB", "DRGBW", "MOVING", "BEAMSD", "LEDPAR"} <= keys)
+        self.assertTrue({"RGB", "DRGBW", "MOVING", "DIMMER", "BEAMSD", "LEDPAR"} <= keys)
 
 
 class AimTests(unittest.TestCase):

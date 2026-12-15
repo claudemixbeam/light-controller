@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import aim
+import fixture_profiles
 import app
 
 
@@ -553,7 +554,7 @@ class ScaleSolveTests(unittest.TestCase):
 
 class AimCalibrateReplyTests(unittest.TestCase):
     def test_reply_shape_and_read_only_behaviour(self):
-        fixture = next(fx for fx in app.state.fixtures if fx.get("mode") == "MOVING")
+        fixture = next(fx for fx in app.state.fixtures if fixture_profiles.is_moving(fx.get("mode")))
         cfg = app.state.aim_config
         head = aim.plan_position(fixture, app.state.trusses, cfg)
         current = aim.normalize_calibration(fixture.get("aim"))

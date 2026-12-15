@@ -1718,8 +1718,16 @@ class NodeGlueTests(unittest.TestCase):
         "min_brightness", "max_brightness", "kick_boost", "audio_mode",
         "color_floor_r", "color_floor_g", "color_floor_b", "white_channel_max",
         "mh_pan_range", "mh_tilt_range", "bass", "mid", "high", "beat", "presence",
-        "audio_enabled",
+        "audio_enabled", "fixtures",
     )
+    # The legacy reference below only knows the built-in modes, so compare on
+    # a fixed built-in rig instead of whatever config/config.json ships.
+    _LEGACY_RIG = [
+        {"id": "fx_1", "label": "Beam L", "universe": 1, "start_addr": 1, "mode": "MOVING", "x": 0.18, "y": 0.12, "audio_sync": True},
+        {"id": "fx_2", "label": "Wash L", "universe": 1, "start_addr": 8, "mode": "DRGBW", "x": 0.39, "y": 0.12, "audio_sync": True},
+        {"id": "fx_3", "label": "Wash R", "universe": 2, "start_addr": 1, "mode": "DRGBW", "x": 0.61, "y": 0.12, "audio_sync": True},
+        {"id": "fx_4", "label": "Beam R", "universe": 2, "start_addr": 6, "mode": "MOVING", "x": 0.82, "y": 0.12, "audio_sync": True},
+    ]
     _RUNTIME_ATTRS = (
         "enabled", "fault", "graph", "graph_rev", "compiled", "guard", "path",
         "raw_written",
@@ -1746,6 +1754,7 @@ class NodeGlueTests(unittest.TestCase):
         app.state.beat = 0.1
         app.state.presence = 0.9
         app.state.audio_enabled = True
+        app.state.fixtures = [dict(fx) for fx in self._LEGACY_RIG]
         app.state.nodes.enabled = False
         app.state.nodes.fault = None
         app.state.nodes.compiled = self._runtime_saved["compiled"]

@@ -969,7 +969,8 @@
       scrollbar-width: none;
     }
     .preset-bar::-webkit-scrollbar { display: none; }
-    .preset-bar select { max-width: 210px; }
+    #stageCard .preset-bar { flex-wrap: nowrap; }
+    .preset-bar select { max-width: 210px; min-width: 110px; flex: 0 1 auto; }
     .preset-bar button { min-height: 28px; padding: 3px 8px; font-size: 11.5px; white-space: nowrap; }
     .stage-toolbar-right { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
     .spread-control {
@@ -985,6 +986,22 @@
       font-size: 11.5px;
     }
     .spread-control input { width: 76px; }
+    .backdrop-toggle {
+      display: inline-flex; align-items: center; gap: 7px;
+      min-height: 32px; padding: 0 10px; font-size: 11.5px; white-space: nowrap;
+      background: var(--card); color: var(--muted);
+    }
+    .backdrop-toggle .toggle-dot {
+      width: 24px; height: 14px; border-radius: 7px; position: relative;
+      background: #2a2a33; border: 1px solid var(--border); flex: 0 0 auto;
+    }
+    .backdrop-toggle .toggle-dot::after {
+      content: ""; position: absolute; top: 1px; left: 1px; width: 10px; height: 10px;
+      border-radius: 50%; background: #71717a; transition: transform 0.12s ease;
+    }
+    .backdrop-toggle[aria-pressed="true"] { color: var(--text); }
+    .backdrop-toggle[aria-pressed="true"] .toggle-dot { background: #0c4a6e; border-color: var(--sky); }
+    .backdrop-toggle[aria-pressed="true"] .toggle-dot::after { transform: translateX(10px); background: #e0f2fe; }
     .fps-chip {
       display: inline-flex;
       align-items: center;
@@ -1026,44 +1043,8 @@
       flex: 1 1 auto;
       min-height: 0;
       display: grid;
-      grid-template-columns: 44px minmax(0, 1fr) 336px;
+      grid-template-columns: minmax(0, 1fr) 360px;
       gap: var(--gap);
-    }
-    .stage-rail {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 4px;
-      padding: 4px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      min-height: 0;
-    }
-    .rail-btn {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      height: 38px;
-      min-height: 38px;
-      padding: 0;
-      background: transparent;
-      border-color: transparent;
-      border-radius: 5px;
-      color: var(--muted);
-    }
-    .rail-btn:hover { color: var(--text); background: #222229; border-color: var(--border); }
-    .rail-btn .icon { width: 18px; height: 18px; }
-    .rail-badge {
-      position: absolute;
-      right: 2px;
-      bottom: 1px;
-      font-size: 9px;
-      line-height: 1;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
     }
     .stage-main { min-width: 0; min-height: 0; display: flex; }
     .stage-wrap {
@@ -1092,70 +1073,87 @@
       border-radius: var(--radius);
       scrollbar-width: thin;
     }
-    .rig-panel { border-bottom: 1px solid var(--border); flex: 0 0 auto; }
-    .rig-panel summary {
+    /* Stage side panel: Rig / Light / Test sub-tabs */
+    .side-tabs { position: sticky; top: 0; z-index: 2; padding: 0 4px; }
+    .side-tabs .subtab .muted { margin-left: 4px; font-weight: 500; }
+    .side-pane[hidden] { display: none !important; }
+    .rig-summary-line {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      min-height: 36px;
-      padding: 0 10px;
-      cursor: pointer;
-      list-style: none;
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 650;
-      user-select: none;
-    }
-    .rig-panel summary::-webkit-details-marker { display: none; }
-    .rig-summary { display: inline-flex; align-items: center; gap: 6px; }
-    .rig-panel summary .icon { transition: transform 0.12s ease; }
-    .rig-panel[open] summary .icon { transform: rotate(180deg); }
-    .rig-panel .truss-strip, .rig-panel .fixture-strip { padding: 0 8px 8px; }
-    .truss-strip { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
-    .truss-pill {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 6px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 5px;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      padding: 8px 10px 6px;
+      color: var(--muted);
       font-size: 11px;
-      max-width: 100%;
+      font-variant-numeric: tabular-nums;
     }
-    .truss-pill.active-row { border-color: var(--sky); background: rgba(14,165,233,0.08); }
-    .truss-pill input[type="text"] { width: 76px; min-width: 0; padding: 2px 4px; }
-    .truss-pill input[type="range"] { width: 52px; }
-    .truss-pill button { min-height: 24px; padding: 1px 5px; }
-    .fixture-strip {
+    .rig-summary-line .warn { color: #fbbf24; }
+    .rig-groups { display: flex; flex-direction: column; padding: 0 0 10px; }
+    .rig-group { border-top: 1px solid var(--border); }
+    .rig-group-head {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
+      align-items: center;
       gap: 6px;
-      margin-top: 6px;
+      padding: 6px 8px 6px 4px;
     }
-    .fixture-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      padding: 7px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      font-size: 11.5px;
+    .rig-group.is-active .rig-group-head { box-shadow: inset 2px 0 0 var(--sky); }
+    .rig-fold {
+      width: 20px; height: 24px; min-height: 24px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; border: 0; color: var(--muted);
+    }
+    .rig-fold .icon { width: 14px; height: 14px; transition: transform 0.12s ease; }
+    .rig-group.is-folded .rig-fold .icon { transform: rotate(-90deg); }
+    .rig-group-head input[type="text"] {
+      min-width: 0; padding: 2px 5px; font-weight: 650; font-size: 12px;
+      background: transparent; border-color: transparent;
+    }
+    .rig-group-head input[type="text"]:hover, .rig-group-head input[type="text"]:focus { border-color: var(--border); background: var(--panel); }
+    .rig-group-head .mono { color: var(--muted); font-size: 11px; }
+    .rig-group-head button { min-height: 24px; padding: 1px 6px; font-size: 11px; }
+    .rig-group-geo {
+      display: flex; align-items: center; gap: 10px;
+      padding: 0 10px 6px 28px; color: var(--muted); font-size: 11px;
+    }
+    .rig-group-geo label { display: flex; align-items: center; gap: 5px; }
+    .rig-group-geo input[type="range"] { width: 90px; }
+    .rig-group-geo input[type="number"] { width: 56px; padding: 2px 4px; min-height: 24px; }
+    .rig-group.is-folded .rig-group-geo, .rig-group.is-folded .rig-rows { display: none; }
+    .rig-rows { display: flex; flex-direction: column; padding: 0 4px 6px; }
+    .rig-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto 86px 22px 22px;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 0 4px 0 24px;
+      border-radius: 4px;
+      font-size: 12px;
       cursor: pointer;
-      transition: border-color 0.12s ease, background 0.12s ease;
-      min-width: 0;
     }
-    .fixture-card.selected { border-color: var(--sky); background: rgba(14,165,233,0.08); }
-    .fixture-card-top { display: flex; align-items: center; gap: 4px; justify-content: space-between; }
-    .fixture-card-top input[type="text"] { width: 92px; min-width: 0; flex: 1 1 auto; padding: 2px 4px; }
-    .fixture-card-top button { min-height: 24px; padding: 1px 5px; }
-    .fixture-card-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-    .fixture-card-controls select { max-width: 118px; padding: 2px 4px; font-size: 11px; min-height: 24px; }
-    .fixture-card-controls input[type="number"] { width: 46px; padding: 2px 4px; min-height: 24px; }
-    .fixture-card label { font-size: 10.5px; color: var(--muted); }
+    .rig-row:hover { background: #1c1c22; }
+    .rig-row.selected { background: rgba(14,165,233,0.14); }
+    .rig-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rig-row .type { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .rig-row .addr { font-size: 11px; color: var(--text); text-align: right; white-space: nowrap; }
+    .rig-row.clash .addr { color: #fbbf24; }
+    .rig-row input[type="checkbox"] { margin: 0; accent-color: var(--sky); }
+    .rig-row button { width: 22px; height: 22px; min-height: 22px; padding: 0; font-size: 11px; color: var(--muted); background: transparent; border-color: transparent; }
+    .rig-row button:hover { color: var(--text); border-color: var(--border); }
+    .rig-empty { padding: 4px 10px 8px 28px; color: var(--muted); font-size: 11px; }
+    .stage-add { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+    .stage-add button, .stage-add select { min-height: 32px; font-size: 11.5px; }
+    .stage-add select { max-width: 170px; }
+    .stage-add .mono { font-size: 10.5px; }
+    .channel-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 11px; }
+    .channel-table th { text-align: left; color: var(--muted); font-weight: 550; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+    .channel-table td { padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .channel-table td.mono { color: var(--muted); width: 56px; }
+    .channel-table tr.driven td { color: var(--text); }
+    .channel-table tr.held td:last-child { color: var(--muted); }
+    .inspector-test-btn { width: 100%; margin-top: 10px; min-height: 30px; font-size: 11.5px; }
 
-    .fixture-inspector, .tester-section { padding: 10px; border-top: 1px solid var(--border); flex: 0 0 auto; }
+    .fixture-inspector, .tester-section { padding: 10px; flex: 0 0 auto; }
     .fixture-inspector .section-head, .tester-section .section-head { margin-bottom: 8px; }
     .inspector-empty { color: var(--muted); font-size: 11.5px; padding: 8px 0; }
     .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -1707,7 +1705,10 @@
          their status dots, so the four audio meters never get clipped. */
       .status-cluster .badge { font-size: 0; padding: 0 5px; min-height: 22px; gap: 0; }
       .status-cluster .badge::before { width: 7px; height: 7px; }
-      .stage-workbench { grid-template-columns: 44px minmax(0, 1fr); }
+      .stage-workbench { grid-template-columns: minmax(0, 1fr); }
+      .stage-toolbar { flex-wrap: wrap; }
+      .preset-bar { flex: 1 1 320px; }
+      .stage-toolbar-right { margin-left: auto; }
       .stage-side {
         position: absolute;
         top: 0;
@@ -1745,9 +1746,8 @@
       .stage-toolbar-right { width: 100%; justify-content: space-between; }
       .spread-control { flex: 1 1 auto; }
       .spread-control input { flex: 1 1 60px; min-width: 48px; width: auto; }
-      .stage-workbench { grid-template-columns: 38px minmax(0, 1fr); gap: 6px; }
-      .stage-rail { padding: 2px; }
-      .rail-btn { height: 34px; min-height: 34px; }
+      .stage-workbench { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+      .stage-add { flex: 1 1 100%; }
       .stage-side {
         top: auto;
         left: 0;
@@ -2013,10 +2013,8 @@
     body.layout-compact .spread-control { min-height: 26px; padding: 0 5px; font-size: 10.5px; }
     body.layout-compact .spread-control input { width: 52px; }
     body.layout-compact .fps-chip { min-height: 26px; padding: 0 6px; font-size: 10.5px; }
-    body.layout-compact .stage-workbench { grid-template-columns: 34px minmax(0, 1fr); gap: 4px; }
-    body.layout-compact .stage-rail { gap: 2px; padding: 2px; }
-    body.layout-compact .rail-btn { height: 28px; min-height: 28px; }
-    body.layout-compact .rail-btn .icon { width: 15px; height: 15px; }
+    body.layout-compact .stage-workbench { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    body.layout-compact .stage-add button, body.layout-compact .stage-add select { min-height: 24px; padding: 1px 6px; font-size: 10.5px; }
     body.layout-compact .inspector-toggle { display: inline-flex; }
     body.layout-compact .stage-side {
       position: absolute;
@@ -2105,7 +2103,6 @@
     body.popout-stage { padding: 0; }
     body.popout-stage .chrome,
     body.popout-stage #stageCard .stage-toolbar,
-    body.popout-stage #stageCard .stage-rail,
     body.popout-stage #stageCard .stage-side,
     body.popout-stage #fpsPopover { display: none !important; }
     body.popout-stage .tab-panel { display: none !important; }
@@ -2119,7 +2116,7 @@
     @media (pointer: coarse) {
       button, .seg-btn, .tab, .fps-option, .fader-ch { min-height: 40px; }
       .icon-btn { width: 40px; height: 40px; min-height: 40px; }
-      .rail-btn { height: 44px; min-height: 44px; }
+      .rig-row { min-height: 40px; }
       .tab { min-height: calc(var(--tabbar-h) - 1px); }
       .top-blackout button, .top-white button, .top-audio-toggle { min-height: 36px; }
       .fixture-card-top button, .truss-pill button { min-height: 36px; }
@@ -2287,7 +2284,21 @@
             </button>
           </div>
 
+          <div class="stage-add" role="group" aria-label="Add to rig">
+            <button id="addTrussBtn" class="icon-text" onclick="addTrussRow()" title="Add a bar (max 5)" aria-label="Add bar">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Bar</span>
+              <span id="addTrussCount" class="muted mono">2/5</span>
+            </button>
+            <select id="addLightMode" aria-label="Type of light to add"></select>
+            <button id="addLightBtn" class="icon-text" onclick="addFixtureFromToolbar()" title="Add a light of this type to the selected bar">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Light</span>
+            </button>
+          </div>
           <div class="stage-toolbar-right">
+            <button id="btnStageBackdrop" class="backdrop-toggle" aria-pressed="true" onclick="setStageBackdrop(stageBackdrop === 'hall' ? 'plain' : 'hall')"
+              title="Show or hide the Ubali hall room behind the stage preview">
+              <span class="toggle-dot" aria-hidden="true"></span><span>Hall background</span>
+            </button>
             <label class="spread-control" title="Beam spread">
               <span>Spread</span>
               <input id="rngBeamSpread" type="range" min="35" max="110" value="68" oninput="onSpreadInput()" onchange="pushAudioConfig()" />
@@ -2296,60 +2307,44 @@
               <svg class="icon" aria-hidden="true"><use href="#i-gauge"></use></svg>
               <span id="fpsChipText">30 fps</span>
             </button>
-            <button id="inspectorToggleBtn" class="icon-btn inspector-toggle" onclick="toggleInspector()" title="Toggle inspector" aria-label="Toggle inspector" aria-expanded="false">
+            <button id="popoutStageBtn" class="icon-btn" onclick="openStagePopout()" title="Open floating stage window" aria-label="Open floating stage window">
+              <svg class="icon" aria-hidden="true"><use href="#i-popout"></use></svg>
+            </button>
+            <button id="inspectorToggleBtn" class="icon-btn inspector-toggle" onclick="toggleInspector()" title="Toggle rig panel" aria-label="Toggle rig panel" aria-expanded="false">
               <svg class="icon" aria-hidden="true"><use href="#i-panel"></use></svg>
             </button>
           </div>
         </div>
-
         <div class="stage-workbench">
-          <div class="stage-rail" role="toolbar" aria-label="Stage tools">
-            <button id="addTrussBtn" class="rail-btn" onclick="addTrussRow()" title="Add a truss row (max 5)" aria-label="Add truss row">
-              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-              <span id="addTrussCount" class="rail-badge">2</span>
-            </button>
-            <button class="rail-btn" onclick="addFixture('DRGBW')" title="Add wash" aria-label="Add wash">
-              <svg class="icon" aria-hidden="true"><use href="#i-wash"></use></svg>
-            </button>
-            <button class="rail-btn" onclick="addFixture('MOVING')" title="Add moving head" aria-label="Add moving head">
-              <svg class="icon" aria-hidden="true"><use href="#i-moving"></use></svg>
-            </button>
-            <button id="popoutStageBtn" class="rail-btn" onclick="openStagePopout()" title="Open floating stage window" aria-label="Open floating stage window">
-              <svg class="icon" aria-hidden="true"><use href="#i-popout"></use></svg>
-            </button>
-          </div>
-
           <div class="stage-main">
             <div class="stage-wrap" id="stageWrap">
               <canvas id="stageCanvas" aria-label="Live stage preview"></canvas>
             </div>
           </div>
-
-          <aside id="stageSide" class="stage-side" aria-label="Fixture inspector and rig">
+          <aside id="stageSide" class="stage-side" aria-label="Rig, selected light and tester">
             <div class="inspector-drawer-bar">
               <label class="inspector-auto-open">
                 <input id="inspectorAutoOpen" type="checkbox" checked onchange="inspectorSetAutoOpen(this.checked)" />
                 Auto-open on select
               </label>
-              <button id="inspectorCloseBtn" class="icon-btn" onclick="closeInspector()" title="Hide inspector" aria-label="Hide inspector">
+              <button id="inspectorCloseBtn" class="icon-btn" onclick="closeInspector()" title="Hide panel" aria-label="Hide panel">
                 <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
               </button>
             </div>
-            <details id="rigPanel" class="rig-panel" open>
-              <summary>
-                <span class="rig-summary">
-                  <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
-                  <span>Rig</span>
-                  <span id="rigCount" class="count-pill">0</span>
-                </span>
-              </summary>
-              <div id="trussStrip" class="truss-strip"></div>
-              <div id="fixtureStrip" class="fixture-strip"></div>
-            </details>
-
+            <nav id="stageSideTabs" class="subtabbar side-tabs" role="tablist" aria-label="Stage panel">
+              <button id="sideTabBtn-rig" class="subtab is-active" role="tab" aria-selected="true" aria-controls="sidePane-rig" data-side-tab="rig" onclick="setStageSideTab('rig')">Rig <span id="rigCount" class="muted mono">0</span></button>
+              <button id="sideTabBtn-light" class="subtab" role="tab" aria-selected="false" aria-controls="sidePane-light" data-side-tab="light" onclick="setStageSideTab('light')">Light</button>
+              <button id="sideTabBtn-test" class="subtab" role="tab" aria-selected="false" aria-controls="sidePane-test" data-side-tab="test" onclick="setStageSideTab('test')">Test</button>
+            </nav>
+            <div id="sidePane-rig" class="side-pane" role="tabpanel" data-side-pane="rig">
+              <div id="rigSummary" class="rig-summary-line"></div>
+              <div id="trussStrip" class="rig-groups"></div>
+              <div id="fixtureStrip" hidden></div>
+            </div>
+            <div id="sidePane-light" class="side-pane" role="tabpanel" data-side-pane="light" hidden>
             <section id="fixtureInspector" class="fixture-inspector" aria-labelledby="inspectorTitle">
               <div class="section-head">
-                <h2 id="inspectorTitle">Selected fixture</h2>
+                <h2 id="inspectorTitle">Selected light</h2>
                 <button id="removeSelectedFixtureBtn" class="icon-btn danger-text" onclick="removeSelectedFixture()" title="Remove selected fixture" aria-label="Remove selected fixture">
                   <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
                 </button>
@@ -2357,6 +2352,8 @@
               <div id="fixtureInspectorFields"></div>
             </section>
 
+            </div>
+            <div id="sidePane-test" class="side-pane" role="tabpanel" data-side-pane="test" hidden>
             <section id="testerSection" class="tester-section" aria-labelledby="testerTitle">
               <div class="section-head">
                 <h2 id="testerTitle">Manual tester <span class="muted">U<span id="rgbUniv">1</span></span></h2>
@@ -2405,6 +2402,7 @@
                 <div class="ctrl-box"><label><span>White</span><span id="vW" class="mono">0</span></label><input id="sW" type="range" min="0" max="255" value="0" oninput="sendFixtureValues()" /></div>
               </div>
             </section>
+            </div>
           </aside>
         </div>
 
@@ -4854,31 +4852,161 @@
     }
 
     function renderTrussStrip() {
-      const strip = document.getElementById("trussStrip");
-      strip.innerHTML = state.trusses.map((t, idx) => `
-        <div class="truss-pill ${t.id === selectedTrussId ? "active-row" : ""}" onclick="selectedTrussId='${t.id}'; renderTrussStrip();">
-          <span style="color:var(--sky); font-weight:700;">#${idx + 1}</span>
-          <input type="text" value="${t.label}" style="width:96px;"
-            onclick="event.stopPropagation()"
-            onchange="updateTrussLabel(${idx}, this.value)" />
-          <label style="display:flex; align-items:center; gap:4px; color:var(--muted);" onclick="event.stopPropagation()">
-            Depth
-            <input type="range" min="0.08" max="0.64" step="0.02" value="${t.y}" style="width:65px;"
-              oninput="updateTrussY(${idx}, this.value)" />
-          </label>
-          <label style="display:flex; align-items:center; gap:4px; color:var(--muted);" onclick="event.stopPropagation()"
-            title="Mount height in metres; blank inherits the Aim stage truss height">
-            Height
-            <input type="number" min="0.3" max="30" step="0.1" style="width:54px;"
-              value="${t.height_m === null || t.height_m === undefined ? "" : t.height_m}"
-              placeholder="${aimUi.cfg.truss_height_m}"
-              onchange="updateTrussHeight(${idx}, this)" />
-          </label>
-          <button style="padding:1px 6px; font-size:0.7rem;" onclick="removeTrussRow(${idx}, event)" title="Remove row">✕</button>
-        </div>
-      `).join("");
+      renderRig();
       syncAddTrussButton();
       invalidateStageStatic();
+    }
+
+    // Folded bars in the Rig list (by truss id), kept for the session.
+    const rigFolded = new Set();
+
+    function escapeHtml(text) {
+      return String(text ?? "").replace(/[&<>"']/g, (c) => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+      ));
+    }
+
+    function fixtureTypeShort(mode) {
+      const p = fixtureProfile(mode);
+      return String(p.label || p.key).replace(/^\d+ch\s+/, "") + ` · ${p.width}ch`;
+    }
+
+    // Lights whose channel ranges overlap another light in the same universe.
+    function rigAddressClashes() {
+      const owners = new Map();
+      const clashes = new Map();
+      for (const fx of state.fixtures) {
+        const width = getChannelFootprint(fx.mode);
+        for (let ch = fx.start_addr; ch < fx.start_addr + width; ch++) {
+          const key = `${fx.universe}:${ch}`;
+          const other = owners.get(key);
+          if (other && other !== fx) {
+            clashes.set(fx.id, other.label);
+            if (!clashes.has(other.id)) clashes.set(other.id, fx.label);
+          } else if (!other) {
+            owners.set(key, fx);
+          }
+        }
+      }
+      return clashes;
+    }
+
+    function rigUniverseUse() {
+      const top = {};
+      for (const fx of state.fixtures) {
+        const end = fx.start_addr + getChannelFootprint(fx.mode) - 1;
+        top[fx.universe] = Math.max(top[fx.universe] || 0, end);
+      }
+      return top;
+    }
+
+    function renderRig() {
+      const host = document.getElementById("trussStrip");
+      if (!host) return;
+      const clashes = rigAddressClashes();
+      const count = document.getElementById("rigCount");
+      if (count) count.textContent = String(state.fixtures.length);
+      const summary = document.getElementById("rigSummary");
+      if (summary) {
+        const use = rigUniverseUse();
+        const parts = Object.keys(use).sort().map((u) => `<span>U${u}: ch 1–${use[u]}</span>`);
+        parts.unshift(`<span>${state.fixtures.length} lights on ${state.trusses.length} bars</span>`);
+        if (clashes.size) parts.push(`<span class="warn">${clashes.size} lights share channels</span>`);
+        summary.innerHTML = parts.join("");
+      }
+      host.innerHTML = state.trusses.map((t, tIdx) => {
+        const rows = state.fixtures
+          .map((fx, idx) => ({ fx, idx }))
+          .filter(({ fx }) => fx.truss_id === t.id)
+          .sort((a, b) => a.fx.x - b.fx.x);
+        const folded = rigFolded.has(t.id);
+        const rowHtml = rows.map(({ fx, idx }) => {
+          const width = getChannelFootprint(fx.mode);
+          const clash = clashes.get(fx.id);
+          const addrRange = width > 1 ? `${fx.start_addr}–${fx.start_addr + width - 1}` : `${fx.start_addr}`;
+          const addrTitle = clash ? `Shares channels with ${escapeHtml(clash)}` : `Channel${width > 1 ? "s" : ""} ${addrRange}`;
+          return `
+            <div class="rig-row ${fx.id === selectedFixtureId ? "selected" : ""} ${clash ? "clash" : ""}"
+              data-fixture-id="${escapeHtml(fx.id)}"
+              onclick="selectFixture(state.fixtures[${idx}], 'rig')"
+              ondblclick="selectFixture(state.fixtures[${idx}], 'stage')">
+              <span class="name">${escapeHtml(fx.label)}</span>
+              <span class="type">${escapeHtml(fixtureTypeShort(fx.mode))}</span>
+              <span class="addr mono" title="${addrTitle}">U${fx.universe} · ${addrRange}</span>
+              <input type="checkbox" ${fx.audio_sync ? "checked" : ""} title="Follow the music"
+                aria-label="${escapeHtml(fx.label)} follows the music"
+                onclick="event.stopPropagation()"
+                onchange="updateFixtureField(${idx}, 'audio_sync', this.checked)" />
+              <button onclick="removeFixture(${idx}, event)" title="Remove ${escapeHtml(fx.label)}" aria-label="Remove ${escapeHtml(fx.label)}">✕</button>
+            </div>`;
+        }).join("");
+        return `
+          <section class="rig-group ${t.id === selectedTrussId ? "is-active" : ""} ${folded ? "is-folded" : ""}">
+            <div class="rig-group-head" onclick="selectedTrussId='${t.id}'; renderRig();">
+              <button class="rig-fold" onclick="event.stopPropagation(); toggleRigFold('${t.id}')"
+                aria-expanded="${folded ? "false" : "true"}" aria-label="Fold ${escapeHtml(t.label)}">
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+              </button>
+              <input type="text" value="${escapeHtml(t.label)}" aria-label="Bar name"
+                onclick="event.stopPropagation()" onchange="updateTrussLabel(${tIdx}, this.value)" />
+              <span class="mono">${rows.length}</span>
+              <button onclick="event.stopPropagation(); selectedTrussId='${t.id}'; addFixtureFromToolbar()"
+                title="Add a light to ${escapeHtml(t.label)}">+ Light</button>
+              <button onclick="removeTrussRow(${tIdx}, event)" title="Remove bar" aria-label="Remove ${escapeHtml(t.label)}">✕</button>
+            </div>
+            <div class="rig-group-geo">
+              <label>Depth
+                <input type="range" min="0.08" max="0.64" step="0.02" value="${t.y}" oninput="updateTrussY(${tIdx}, this.value)" />
+              </label>
+              <label title="Mount height in metres; blank inherits the Aim stage truss height">Height
+                <input type="number" min="0.3" max="30" step="0.1"
+                  value="${t.height_m === null || t.height_m === undefined ? "" : t.height_m}"
+                  placeholder="${aimUi.cfg.truss_height_m}"
+                  onchange="updateTrussHeight(${tIdx}, this)" /> m
+              </label>
+            </div>
+            <div class="rig-rows">${rowHtml || `<div class="rig-empty">No lights on this bar yet.</div>`}</div>
+          </section>`;
+      }).join("");
+      syncAddLightModes();
+    }
+
+    function toggleRigFold(trussId) {
+      if (rigFolded.has(trussId)) rigFolded.delete(trussId);
+      else rigFolded.add(trussId);
+      renderRig();
+    }
+
+    function syncAddLightModes() {
+      const sel = document.getElementById("addLightMode");
+      if (!sel) return;
+      const keep = sel.value || (fixtureProfiles().find((p) => p.source && p.source !== "builtin") || {}).key || "DRGBW";
+      const html = fixtureModeOptions(keep);
+      if (sel.dataset.html !== html) {
+        sel.innerHTML = html;
+        sel.dataset.html = html;
+      }
+      if (keep) sel.value = keep;
+    }
+
+    function addFixtureFromToolbar() {
+      const sel = document.getElementById("addLightMode");
+      addFixture(sel && sel.value ? sel.value : "DRGBW");
+    }
+
+    function setStageSideTab(tab) {
+      for (const btn of document.querySelectorAll("#stageSideTabs [data-side-tab]")) {
+        const on = btn.dataset.sideTab === tab;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      }
+      for (const pane of document.querySelectorAll("#stageSide [data-side-pane]")) {
+        pane.hidden = pane.dataset.sidePane !== tab;
+      }
+      if (tab === "rig") {
+        const row = document.querySelector(`#trussStrip .rig-row.selected`);
+        if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+      }
     }
 
     function syncAddTrussButton() {
@@ -4888,6 +5016,8 @@
       const atMax = count >= MAX_TRUSS_ROWS;
       const badge = document.getElementById("addTrussCount");
       if (badge) badge.textContent = `${count}/${MAX_TRUSS_ROWS}`;
+      const count2 = document.getElementById("rigCount");
+      if (count2) count2.textContent = String(state.fixtures.length);
       btn.disabled = atMax;
       btn.setAttribute("aria-label", atMax ? `Maximum ${MAX_TRUSS_ROWS} truss rows reached` : "Add truss row");
       btn.title = atMax ? `Maximum ${MAX_TRUSS_ROWS} truss rows reached` : `Add a truss row (max ${MAX_TRUSS_ROWS})`;
@@ -4936,7 +5066,8 @@
     const BUILTIN_FIXTURE_PROFILES = [
       { key: "DRGBW", label: "5ch Wash", width: 5, moving: false, color: true, roles: { dimmer: 0, r: 1, g: 2, b: 3, w: 4 }, holds: [] },
       { key: "MOVING", label: "7ch Moving", width: 7, moving: true, color: true, roles: { pan: 0, tilt: 1, dimmer: 2, r: 3, g: 4, b: 5, w: 6 }, holds: [] },
-      { key: "RGB", label: "3ch RGB", width: 3, moving: false, color: true, roles: { r: 0, g: 1, b: 2 }, holds: [] }
+      { key: "RGB", label: "3ch RGB", width: 3, moving: false, color: true, roles: { r: 0, g: 1, b: 2 }, holds: [] },
+      { key: "DIMMER", label: "1ch Dimmer", width: 1, moving: false, color: false, roles: { dimmer: 0 }, holds: [], tint: [255, 176, 96] }
     ];
 
     function fixtureProfiles() {
@@ -4955,6 +5086,14 @@
 
     function isMoverMode(mode) {
       return !!fixtureProfile(mode).moving;
+    }
+
+    // One-colour lights on a dimmer (halogen cans, profiles): no colour
+    // channels and no pan/tilt. Drawn as a long can, like the real ones.
+    function isDimmerMode(mode) {
+      const p = fixtureProfile(mode);
+      const roles = p.roles || {};
+      return !p.moving && !("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles);
     }
 
     function fixtureModeOptions(selected) {
@@ -4979,7 +5118,9 @@
       renderFixtureInspector();
     }
 
-    function selectFixture(fx) {
+    // from = "stage" (canvas click: show the Light tab) or "rig" (list click:
+    // stay in the list so you can step through lights).
+    function selectFixture(fx, from = "stage") {
       if (!fx) return;
       selectedFixtureId = fx.id;
       if (fx.truss_id) selectedTrussId = fx.truss_id;
@@ -4987,20 +5128,23 @@
       renderTrussStrip();
       renderFixtureStrip();
       invalidateStageStatic();
+      if (from !== "rig") setStageSideTab("light");
       if (inspectorAutoOpen) openInspector();
     }
 
     function addFixture(mode = "DRGBW") {
       const targetTruss = state.trusses.find(t => t.id === selectedTrussId) || state.trusses[0];
       const nextNum = state.fixtures.length + 1;
-      const sameUniv = state.fixtures.filter(f => f.universe === currentUniverse);
-      const last = sameUniv[sameUniv.length - 1];
-      const nextAddr = last ? Math.min(500, last.start_addr + getChannelFootprint(last.mode)) : 1;
+      // Next free address after the highest light in this universe.
+      const usedTop = state.fixtures
+        .filter(f => f.universe === currentUniverse)
+        .reduce((top, f) => Math.max(top, f.start_addr + getChannelFootprint(f.mode) - 1), 0);
+      const nextAddr = Math.max(1, Math.min(513 - getChannelFootprint(mode), usedTop + 1));
       const rowCount = state.fixtures.filter(f => f.truss_id === targetTruss.id).length;
 
       const newFx = {
         id: `fx_${Date.now()}`,
-        label: isMoverMode(mode) ? `Beam ${nextNum}` : `Wash ${nextNum}`,
+        label: isMoverMode(mode) ? `Beam ${nextNum}` : isDimmerMode(mode) ? `Dimmer ${nextNum}` : `Wash ${nextNum}`,
         universe: currentUniverse,
         start_addr: nextAddr,
         mode,
@@ -5044,6 +5188,7 @@
 
     function updateFixtureField(idx, key, val) {
       state.fixtures[idx][key] = val;
+      if (key === "focus") invalidateStageStatic();
       if (key === "truss_id") {
         const truss = state.trusses.find(t => t.id === val);
         if (truss) {
@@ -5077,40 +5222,7 @@
     }
 
     function renderFixtureStrip() {
-      const strip = document.getElementById("fixtureStrip");
-      strip.innerHTML = state.fixtures.map((fx, idx) => {
-        const trussOptions = state.trusses.map((t, tIdx) =>
-          `<option value="${t.id}" ${fx.truss_id === t.id ? "selected" : ""}>#${tIdx + 1} ${t.label}</option>`
-        ).join("");
-        return `
-        <div class="fixture-card ${fx.id === selectedFixtureId ? "selected" : ""}" onclick="selectFixture(state.fixtures[${idx}])">
-          <div class="fixture-card-top">
-            <input type="text" value="${fx.label}" style="width:105px; font-weight:600;"
-              onclick="event.stopPropagation()"
-              onchange="updateFixtureField(${idx}, 'label', this.value)" />
-            <label style="display:flex; align-items:center; gap:4px; font-size:0.74rem; color:var(--muted);" onclick="event.stopPropagation()">
-              <input type="checkbox" ${fx.audio_sync ? "checked" : ""}
-                onchange="updateFixtureField(${idx}, 'audio_sync', this.checked)" /> Audio
-            </label>
-            <button style="padding:2px 7px; font-size:0.72rem;" onclick="removeFixture(${idx}, event)">✕</button>
-          </div>
-          <div class="fixture-card-controls" onclick="event.stopPropagation()">
-            <select onchange="updateFixtureField(${idx}, 'truss_id', this.value)" title="Assign to Truss Row">
-              ${trussOptions}
-            </select>
-            <select onchange="updateFixtureField(${idx}, 'universe', Number(this.value))">
-              <option value="1" ${fx.universe === 1 ? "selected" : ""}>U1</option>
-              <option value="2" ${fx.universe === 2 ? "selected" : ""}>U2</option>
-            </select>
-            <span>Ch <input type="number" min="1" max="505" value="${fx.start_addr}" style="width:52px;"
-              onchange="updateFixtureField(${idx}, 'start_addr', Number(this.value) || 1)" /></span>
-            <select onchange="updateFixtureField(${idx}, 'mode', this.value)">
-              ${fixtureModeOptions(fx.mode)}
-            </select>
-          </div>
-        </div>
-      `;
-      }).join("");
+      renderRig();
       renderFixtureInspector();
       invalidateStageStatic();
     }
@@ -5164,12 +5276,41 @@
               placeholder="${aimInheritedHeight(fx).toFixed(1)}"
               onchange="updateFixtureHeight(${idx}, this)" />
           </div>` : ""}
+          <div class="field full">
+            <label>Aims at (hall view)</label>
+            <select onchange="updateFixtureField(${idx}, 'focus', this.value)">
+              ${[["stage", "Stage"], ["front", "Front of stage"], ["podium", "Podium"]].map(([v, t]) =>
+                `<option value="${v}" ${fixtureFocus(fx) === v ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
           <label class="field-check full">
             <input type="checkbox" ${fx.audio_sync ? "checked" : ""} onchange="updateFixtureField(${idx}, 'audio_sync', this.checked)" />
             Audio reactive
           </label>
         </div>
+        ${fixtureChannelTable(fx)}
+        <button class="inspector-test-btn" onclick="setStageSideTab('test')">Test this light</button>
       `;
+    }
+
+    // Every DMX channel of the selected light: what the engine drives and
+    // what it holds (shutter open, wheels home) for R20 fixtures.
+    function fixtureChannelTable(fx) {
+      const p = fixtureProfile(fx.mode);
+      const names = Array.isArray(p.channels) ? p.channels : [];
+      if (!names.length) return "";
+      const driven = {};
+      for (const [role, offset] of Object.entries(p.roles || {})) driven[offset] = role;
+      const holds = {};
+      for (const [offset, value] of p.holds || []) holds[offset] = value;
+      const roleText = { dimmer: "dimmer", r: "red", g: "green", b: "blue", w: "white", pan: "pan", pan_fine: "pan fine", tilt: "tilt", tilt_fine: "tilt fine" };
+      const rows = names.map((name, offset) => {
+        const isDriven = offset in driven;
+        const what = isDriven ? `live ${roleText[driven[offset]] || driven[offset]}` : (offset in holds ? `held at ${holds[offset]}` : "");
+        return `<tr class="${isDriven ? "driven" : "held"}"><td class="mono">${fx.start_addr + offset}</td><td>${escapeHtml(name || `Ch ${offset + 1}`)}</td><td>${what}</td></tr>`;
+      }).join("");
+      return `<table class="channel-table" aria-label="Channels of ${escapeHtml(fx.label)}">
+        <thead><tr><th>Ch</th><th>Function</th><th>From app</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
 
     // --- 2D Multi-Row Stage Renderer (uniform virtual stage) ---
@@ -5270,8 +5411,13 @@
       if ("g" in roles) g = at("g");
       if ("b" in roles) b = at("b");
       if ("w" in roles) w = at("w");
-      // Colour-wheel beams have no RGB channels: preview them as white.
-      if (!("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles)) w = 255;
+      // No colour channels: halogen dimmers preview in their warm tint,
+      // colour-wheel beams as white.
+      if (!("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles)) {
+        const tint = fixtureProfile(fx.mode).tint;
+        if (Array.isArray(tint) && tint.length >= 3) [r, g, b] = tint.map((v) => Number(v) || 0);
+        else w = 255;
+      }
 
       const scale = dim / 255;
       const outR = Math.min(255, Math.round((r + w * 0.85) * scale));
@@ -5311,48 +5457,86 @@
       return obstacles;
     }
 
-    function computeLabelLanesForTruss(ctx, fixturesOnTruss, W, trussY, obstacles = []) {
+    // prevTrussY: screen y of the bar above (null for the top bar). Labels
+    // only stack as high as the gap below that bar's lights allows.
+    function computeLabelLanesForTruss(ctx, fixturesOnTruss, W, trussY, obstacles = [], prevTrussY = null) {
       ctx.save();
       ctx.font = "600 12px system-ui, sans-serif";
       const sorted = [...fixturesOnTruss].sort((a, b) => a.x - b.x);
-      const laneRightEdges = [];
       const padX = 6;
       const minGap = 7;
       const boxH = 18;
+      const fullText = (fx) => `${fx.label} (U${fx.universe}:${fx.start_addr})`;
+      // Tier t's box top is trussY - 25 - 21t; keep it clear of the lights
+      // hanging ~38px under the bar above.
+      const aboveY = prevTrussY === null ? -40 : prevTrussY;
+      const roomTiers = Math.max(1, 1 + Math.floor((trussY - aboveY - 63) / 21));
 
-      const result = sorted.map((fx) => {
-        const text = `${fx.label} (U${fx.universe}:${fx.start_addr})`;
-        const boxW = ctx.measureText(text).width + padX * 2;
-        const cx = Math.max(boxW / 2 + 5, Math.min(W - boxW / 2 - 5, getFixtureScreenX(fx, W)));
-        const left = cx - boxW / 2;
-        const right = cx + boxW / 2;
+      const place = (dense, maxTier) => {
+        const laneRightEdges = [];
+        const result = [];
+        let dropped = 0;
+        for (const fx of sorted) {
+          const isSelected = fx.id === selectedFixtureId;
+          const text = dense && !isSelected ? stageShortLabel(fx) : fullText(fx);
+          const boxW = ctx.measureText(text).width + padX * 2;
+          const cx = Math.max(boxW / 2 + 5, Math.min(W - boxW / 2 - 5, getFixtureScreenX(fx, W)));
+          const left = cx - boxW / 2;
+          const right = cx + boxW / 2;
 
-        let tier = 0;
-        while (tier < 8) {
-          const baselineY = trussY - 11 - tier * 21;
-          const boxTop = baselineY - boxH + 4;
-          const boxBottom = boxTop + boxH;
+          let tier = 0;
+          while (tier < 8) {
+            const baselineY = trussY - 11 - tier * 21;
+            const boxTop = baselineY - boxH + 4;
+            const boxBottom = boxTop + boxH;
 
-          let clash = tier < laneRightEdges.length && left < laneRightEdges[tier] + minGap;
-          if (!clash) {
-            for (const ob of obstacles) {
-              const vOverlap = boxTop < ob.y1 + minGap && boxBottom > ob.y0 - minGap;
-              const hOverlap = left < ob.x1 + minGap && right > ob.x0 - minGap;
-              if (vOverlap && hOverlap) {
-                clash = true;
-                break;
+            let clash = tier < laneRightEdges.length && left < laneRightEdges[tier] + minGap;
+            if (!clash) {
+              for (const ob of obstacles) {
+                const vOverlap = boxTop < ob.y1 + minGap && boxBottom > ob.y0 - minGap;
+                const hOverlap = left < ob.x1 + minGap && right > ob.x0 - minGap;
+                if (vOverlap && hOverlap) {
+                  clash = true;
+                  break;
+                }
               }
             }
+            if (!clash) break;
+            tier++;
           }
-          if (!clash) break;
-          tier++;
+          if (dense && isSelected) {
+            result.push({ fx, text, cx, tier: 0, onTop: true });
+            continue;
+          }
+          if (tier > maxTier) {
+            dropped++;
+            continue;
+          }
+          laneRightEdges[tier] = right;
+          result.push({ fx, text, cx, tier });
         }
-        laneRightEdges[tier] = right;
-        return { fx, text, cx, tier };
-      });
+        return { result, dropped };
+      };
+
+      // Full badges when they fit in the room above the bar; otherwise a
+      // crowded bar (a real hall row of 15+ pars) shows only each light's
+      // number, and the selected light gets its full badge on top.
+      const fullWidth = sorted.reduce(
+        (sum, fx) => sum + ctx.measureText(fullText(fx)).width + padX * 2 + minGap, 0
+      );
+      let placed = fullWidth > W * 0.8 * roomTiers ? null : place(false, roomTiers - 1);
+      if (!placed || placed.dropped) placed = place(true, Math.min(1, roomTiers - 1));
 
       ctx.restore();
-      return result;
+      // Selected badge last so it sits over its neighbours.
+      return placed.result.sort((a, b) => (a.onTop ? 1 : 0) - (b.onTop ? 1 : 0));
+    }
+
+    function stageShortLabel(fx) {
+      const label = String(fx.label || fx.id || "");
+      const match = label.match(/(\d+)\s*$/);
+      if (match) return match[1];
+      return label.length <= 6 ? label : label.slice(0, 3);
     }
 
     function drawFixtureLabelBadge(ctx, text, cx, baselineY, isSelected) {
@@ -5447,12 +5631,16 @@
       ctx.fillRect(0, 0, W, H);
 
       const floorHorizonY = H * 0.72;
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, floorHorizonY);
-      ctx.lineTo(W, floorHorizonY);
-      ctx.stroke();
+      if (stageBackdrop === "hall") {
+        drawHallBackdrop(ctx, W, H);
+      } else {
+        ctx.strokeStyle = "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, floorHorizonY);
+        ctx.lineTo(W, floorHorizonY);
+        ctx.stroke();
+      }
 
       const sortedTrusses = [...state.trusses].sort((a, b) => a.y - b.y);
       for (const t of sortedTrusses) {
@@ -5478,6 +5666,182 @@
       }
 
       stageStaticDirty = false;
+    }
+
+    // --- Hall backdrop (Ubali hall seen from the back of the seats) ---
+    // Drawn once into the static layer, kept dark so the additive beams on top
+    // still read. Geometry of trusses, fixtures and the floor is unchanged.
+    const STAGE_BACKDROP_KEY = "lc.stageBackdrop";
+    let stageBackdrop = (() => {
+      try { return localStorage.getItem(STAGE_BACKDROP_KEY) === "plain" ? "plain" : "hall"; }
+      catch (err) { return "hall"; }
+    })();
+
+    function setStageBackdrop(value) {
+      stageBackdrop = value === "plain" ? "plain" : "hall";
+      try { localStorage.setItem(STAGE_BACKDROP_KEY, stageBackdrop); } catch (err) {}
+      syncStageBackdropButton();
+      invalidateStageStatic();
+      requestStageDraw();
+    }
+
+    // Where a wash lands in Hall view: on the stage deck (back pipes deep,
+    // front pipes near the edge), on the floor just in front of the stage, or
+    // on the podium at the left. fx.focus overrides the default by bar depth.
+    const HALL_PODIUM = { x: 0.14, y: 0.8 };
+
+    function fixtureFocus(fx) {
+      if (fx && (fx.focus === "stage" || fx.focus === "front" || fx.focus === "podium")) return fx.focus;
+      return getFixtureYNorm(fx) >= 0.35 ? "front" : "stage";
+    }
+
+    function hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread) {
+      const focus = fixtureFocus(fx);
+      const across = cx / W;
+      if (focus === "podium") {
+        return { tx: W * (HALL_PODIUM.x + (across - 0.5) * 0.03), ty: H * (HALL_PODIUM.y - 0.075), half: 9 };
+      }
+      if (focus === "front") {
+        return { tx: W * (0.25 + across * 0.5), ty: H * 0.775, half: Math.max(7, washHalfSpread * 0.3) };
+      }
+      const depth = Math.min(1, yNorm / 0.3);
+      return {
+        tx: W * (0.27 + 0.04 * depth) + across * (W * (0.46 - 0.08 * depth)),
+        ty: H * (0.62 + 0.085 * depth),
+        half: Math.max(7, washHalfSpread * 0.34)
+      };
+    }
+
+    function syncStageBackdropButton() {
+      const btn = document.getElementById("btnStageBackdrop");
+      if (btn) btn.setAttribute("aria-pressed", stageBackdrop === "hall" ? "true" : "false");
+    }
+
+    function hallPoly(ctx, points, fill) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Line-art room in cool greys: it gives the hall's shape without any warm
+    // or bright fills, so coloured light is the only colour on screen.
+    function drawHallBackdrop(ctx, W, H) {
+      const bwL = W * 0.2, bwR = W * 0.8, bwT = H * 0.05, bwB = H * 0.6;
+      const floorY = H * 0.72;
+      const line = (alpha, width = 1) => {
+        ctx.strokeStyle = `rgba(148,163,184,${alpha})`;
+        ctx.lineWidth = width;
+      };
+      const seg = (x0, y0, x1, y1) => {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      };
+      const sideBottom = H * 0.86;
+
+      // Side walls and ceiling: barely lighter than the void.
+      hallPoly(ctx, [[0, 0], [bwL, bwT], [bwL, bwB], [0, sideBottom]], "#0b0c11");
+      hallPoly(ctx, [[W, 0], [bwR, bwT], [bwR, bwB], [W, sideBottom]], "#0b0c11");
+      hallPoly(ctx, [[0, 0], [W, 0], [bwR, bwT], [bwL, bwT]], "#0d0e13");
+      // Back wall.
+      hallPoly(ctx, [[bwL, bwT], [bwR, bwT], [bwR, bwB], [bwL, bwB]], "#0e1016");
+
+      // Room edges.
+      line(0.16);
+      seg(0, 0, bwL, bwT); seg(W, 0, bwR, bwT);
+      seg(0, sideBottom, bwL, bwB); seg(W, sideBottom, bwR, bwB);
+      ctx.strokeRect(bwL + 0.5, bwT + 0.5, bwR - bwL - 1, bwB - bwT - 1);
+
+      // Wall panelling: a few faint verticals on each side wall.
+      line(0.05);
+      for (let k = 1; k < 6; k++) {
+        const t = k / 6;
+        for (const [o, i] of [[0, bwL], [W, bwR]]) {
+          const x = o + (i - o) * t;
+          seg(x, bwT * t, x, sideBottom + (bwB - sideBottom) * t);
+        }
+      }
+
+      // Doors with exit signs, low on each side wall.
+      for (const [o, i] of [[0, bwL], [W, bwR]]) {
+        const t0 = 0.32, t1 = 0.58;
+        const x0 = o + (i - o) * t0, x1 = o + (i - o) * t1;
+        const yb0 = sideBottom + (bwB - sideBottom) * t0, yb1 = sideBottom + (bwB - sideBottom) * t1;
+        const yt0 = H * 0.5 + (H * 0.44 - H * 0.5) * t0, yt1 = H * 0.5 + (H * 0.44 - H * 0.5) * t1;
+        line(0.12);
+        ctx.beginPath();
+        ctx.moveTo(x0, yb0); ctx.lineTo(x0, yt0); ctx.lineTo(x1, yt1); ctx.lineTo(x1, yb1);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(74,222,128,0.45)";
+        ctx.fillRect((x0 + x1) / 2 - 5, (yt0 + yt1) / 2 - 10, 10, 3);
+      }
+
+      // LED screen (main) and the two side screens on the back wall.
+      const scrL = W * 0.37, scrR = W * 0.63, scrT = H * 0.12, scrB = H * 0.5;
+      ctx.fillStyle = "#08090d";
+      ctx.fillRect(scrL, scrT, scrR - scrL, scrB - scrT);
+      line(0.2);
+      ctx.strokeRect(scrL + 0.5, scrT + 0.5, scrR - scrL - 1, scrB - scrT - 1);
+      line(0.1);
+      for (const [l, r] of [[W * 0.25, W * 0.32], [W * 0.68, W * 0.75]]) {
+        ctx.strokeRect(l + 0.5, H * 0.16 + 0.5, r - l - 1, H * 0.2 - 1);
+      }
+
+      // Stage: platform deck and the front skirt.
+      const stL = W * 0.25, stR = W * 0.75;
+      hallPoly(ctx, [[bwL + W * 0.03, bwB], [bwR - W * 0.03, bwB], [stR, floorY], [stL, floorY]], "#111319");
+      line(0.28);
+      seg(stL, floorY, stR, floorY);
+      line(0.1);
+      seg(bwL + W * 0.03, bwB, stL, floorY); seg(bwR - W * 0.03, bwB, stR, floorY);
+      ctx.fillStyle = "#0f1116";
+      ctx.fillRect(stL, floorY, stR - stL, H * 0.035);
+      line(0.12);
+      seg(stL, floorY + H * 0.035, stR, floorY + H * 0.035);
+      ctx.fillStyle = "rgba(226,232,240,0.07)";
+      for (let x = stL + 6; x < stR - 4; x += 10) {
+        ctx.beginPath();
+        ctx.arc(x, floorY + H * 0.022, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Podium (lectern) on the floor, left of the stage.
+      {
+        const px = W * HALL_PODIUM.x, py = H * HALL_PODIUM.y;
+        const w0 = W * 0.04, w1 = W * 0.034, h = H * 0.075;
+        hallPoly(ctx, [[px - w0 / 2, py], [px + w0 / 2, py], [px + w1 / 2, py - h], [px - w1 / 2, py - h]], "#12141a");
+        line(0.26);
+        ctx.beginPath();
+        ctx.moveTo(px - w0 / 2, py); ctx.lineTo(px - w1 / 2, py - h); ctx.lineTo(px + w1 / 2, py - h); ctx.lineTo(px + w0 / 2, py);
+        ctx.stroke();
+        line(0.2);
+        seg(px - w1 / 2 - 4, py - h, px + w1 / 2 + 4, py - h - 4);
+        ctx.fillStyle = "rgba(148,163,184,0.45)";
+        ctx.font = "600 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("PODIUM", px, py + 13);
+      }
+
+      // House: seat rows as faint arcs either side of the centre aisle.
+      line(0.09, 1.2);
+      for (let row = 0; row < 5; row++) {
+        const t = row / 4;
+        const y = H * (0.83 + 0.14 * t);
+        const seatW = 12 + 10 * t;
+        const aisle = W * (0.04 + 0.03 * t);
+        const left = W * (0.08 - 0.07 * t);
+        const right = W - left;
+        for (let x = left; x < right; x += seatW * 1.35) {
+          if (Math.abs(x + seatW / 2 - W / 2) < aisle) continue;
+          ctx.beginPath();
+          ctx.arc(x + seatW / 2, y, seatW / 2, Math.PI * 1.05, Math.PI * 1.95);
+          ctx.stroke();
+        }
+      }
     }
 
     function drawTaperedBeam(ctx, x0, y0, half0, x1, y1, half1, r, g, b, intensity) {
@@ -5625,6 +5989,13 @@
       const blend = stagePhysBlend;
       stageDebugFrame += 1;
 
+      // Additive light from a big rig (59 heads in the hall) burns out to a
+      // white sheet: scale every beam down as the rig grows, and keep a wash
+      // no wider than ~1.3x the gap to its neighbours on the same bar.
+      const crowd = Math.min(1, Math.sqrt(8 / Math.max(1, sortedFixtures.length)));
+      const perTruss = {};
+      for (const fx of sortedFixtures) perTruss[fx.truss_id] = (perTruss[fx.truss_id] || 0) + 1;
+
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       for (const fx of sortedFixtures) {
@@ -5633,9 +6004,15 @@
         const cx = getFixtureScreenX(fx, W);
         const targetFloorY = floorHorizonY + (yNorm / 0.62) * (H * 0.20);
         const dropDist = Math.max(60, targetFloorY - trussY);
-        const washHalfSpread = Math.tan(((spreadDeg / 2) * Math.PI) / 180) * dropDist * 0.52;
+        const rowCount = perTruss[fx.truss_id] || 1;
+        const neighbourHalf = rowCount > 4 ? (W * 0.86 / rowCount) * 1.3 : Infinity;
+        const washHalfSpread = Math.min(
+          neighbourHalf,
+          Math.tan(((spreadDeg / 2) * Math.PI) / 180) * dropDist * 0.52
+        );
         const live = getFixtureTelemetry(fx);
-        const { r, g, b, intensity } = live;
+        const { r, g, b } = live;
+        const intensity = live.intensity * crowd;
         let { pan, tilt } = live;
         if (isMoverMode(fx.mode)) {
           const eased = stageSmoothedPanTilt(fx, pan, tilt, physDt);
@@ -5682,8 +6059,16 @@
           dbgPool.frame = stageDebugFrame;
         } else {
           if (intensity <= 0.01) continue;
-          drawTaperedBeam(ctx, cx, trussY + 16, 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
-          if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
+          if (stageBackdrop === "hall") {
+            // Hall view: every wash is focused on the stage, as in the room;
+            // FOH bars throw back towards it, stage pipes light it from above.
+            const { tx, ty, half } = hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread);
+            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 6, tx, ty, half, r, g, b, intensity * 0.5);
+            if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.9);
+          } else {
+            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
+            if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
+          }
         }
       }
       ctx.restore();
@@ -5721,6 +6106,26 @@
         ctx.translate(cx, trussY);
         ctx.scale(scale, scale);
 
+        // Lit lights get a soft halo round the lens so each one reads on its
+        // own, even when beams overlap.
+        if (intensity > 0.03) {
+          const lensY = isMoverMode(fx.mode) ? 26 : isDimmerMode(fx.mode) ? 27 : 19;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.16 * intensity).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(0, lensY, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.3 * intensity).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(0, lensY, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        const lens = intensity > 0.02
+          ? `rgb(${Math.min(255, r + 50)}, ${Math.min(255, g + 50)}, ${Math.min(255, b + 50)})`
+          : "#14141a";
+
         if (isMoverMode(fx.mode)) {
           const panNorm = (pan - 128) / 127;
           let headAngle = panNorm * (48 * Math.PI / 180);
@@ -5729,7 +6134,7 @@
             if (geom) headAngle = headAngle + (geom.angle - headAngle) * blend;
           }
 
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#525266";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.lineWidth = 2.5;
           ctx.beginPath();
           ctx.moveTo(-12, 4);
@@ -5741,24 +6146,40 @@
           ctx.save();
           ctx.translate(0, 16);
           ctx.rotate(-headAngle);
-          ctx.fillStyle = isSelected ? "#0284c7" : "#272732";
+          ctx.fillStyle = isSelected ? "#0284c7" : "#2c2f3a";
           ctx.fillRect(-9, -6, 18, 18);
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#4b4b5c";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.lineWidth = 1;
           ctx.strokeRect(-9, -6, 18, 18);
 
-          ctx.fillStyle = intensity > 0.02 ? `rgb(${r}, ${g}, ${b})` : "#14141a";
+          ctx.fillStyle = lens;
           ctx.beginPath();
           ctx.ellipse(0, 12, 8, 3.2, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        } else if (isDimmerMode(fx.mode)) {
+          // Long, narrow can (halogen par / profile) so it reads apart from
+          // the short LED pars on the same bar.
+          ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
+          ctx.fillRect(-8, 3, 16, 23);
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
+          ctx.strokeRect(-8, 3, 16, 23);
+          ctx.beginPath();
+          ctx.moveTo(-8, 10);
+          ctx.lineTo(8, 10);
+          ctx.stroke();
+
+          ctx.fillStyle = lens;
+          ctx.beginPath();
+          ctx.ellipse(0, 27, 8, 3.2, 0, 0, Math.PI * 2);
+          ctx.fill();
         } else {
-          ctx.fillStyle = isSelected ? "#0ea5e9" : "#272732";
+          ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
           ctx.fillRect(-15, 4, 30, 14);
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#4b4b5c";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.strokeRect(-15, 4, 30, 14);
 
-          ctx.fillStyle = intensity > 0.02 ? `rgb(${r}, ${g}, ${b})` : "#14141a";
+          ctx.fillStyle = lens;
           ctx.beginPath();
           ctx.ellipse(0, 19, 12, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -5772,7 +6193,9 @@
       for (const t of sortedTrusses) {
         const trussFixtures = sortedFixtures.filter(fx => fx.truss_id === t.id);
         const trussY = t.y * H;
-        const placements = computeLabelLanesForTruss(ctx, trussFixtures, W, trussY, trussLabelObstacles);
+        const above = sortedTrusses.filter((o) => o.y < t.y);
+        const prevTrussY = above.length ? Math.max(...above.map((o) => o.y)) * H : null;
+        const placements = computeLabelLanesForTruss(ctx, trussFixtures, W, trussY, trussLabelObstacles, prevTrussY);
         for (const { fx, text, cx, tier } of placements) {
           const isSelected = fx.id === selectedFixtureId;
           const baselineY = trussY - 11 - tier * 21;
@@ -12001,6 +12424,8 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      addLightMode: ["Light type", "Type of light the Light button adds. 18ch Beam 300W and 8ch LED par come from the .R20 files in config/fixtures; drop another .R20 there and restart to add a type."],
+      addLightBtn: ["Add light", "Adds one light of the chosen type to the selected bar, on the next free channel of the current universe."],
       selOutputBackend: ["DMX output", "Where the app sends DMX. QLC+ 5 routes through QLC+ over WebSocket. Art-Net and sACN go over the network to a node. The USB options drive one DMX line from a dongle."],
       inpArtnetIp: ["Art-Net node IP", "IP address of your Art-Net node or fixture. Leave it empty to broadcast to the whole local network. A fixed IP (unicast) is more reliable on busy or Wi-Fi networks.", "192.168.1.50 or 2.0.0.10"],
       inpSacnIp: ["sACN unicast IP", "Leave it empty to multicast to 239.255.0.<universe>, which most sACN gear listens to. Enter a receiver's IP to send only to that device.", "192.168.1.60"],
@@ -12201,6 +12626,7 @@
     buildPreviewControls();
     if (!PAGE_FADERS_MODE) initStageCanvas();
     inspectorInit();
+    syncStageBackdropButton();
     updateCompactLayout();
     eqInit();
     audInit();

@@ -22,8 +22,11 @@ import hashlib
 import http.client
 import math
 import os
+import shutil
+import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -75,7 +78,15 @@ MADMOM_RATE = 44100
 PANNS_RATE = 32000
 YAMNET_RATE = 16000
 
-PANNS_DATA_DIR = Path.home() / "panns_data"
+# Model files live in the project folder (models/), not the user's home or
+# temp folders, so the whole app stays in one place.
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+PANNS_DATA_DIR = MODELS_DIR / "panns"
+# Where panns_inference (and older versions of this app) put them; reused
+# once by copying, so nobody downloads 327 MB again.
+LEGACY_PANNS_DIR = Path.home() / "panns_data"
+# tensorflow_hub cache for YAMNet (its default is a temp folder).
+TFHUB_CACHE_DIR = MODELS_DIR / "tfhub"
 PANNS_CHECKPOINT = PANNS_DATA_DIR / "Cnn14_mAP=0.431.pth"
 PANNS_LABELS_CSV = PANNS_DATA_DIR / "class_labels_indices.csv"
 PANNS_CHECKPOINT_URL = "https://zenodo.org/records/3987831/files/Cnn14_mAP=0.431.pth?download=1"
@@ -749,13 +760,79 @@ def panns_ready() -> bool:
     )
 
 
+def adopt_legacy_panns(legacy_dir: Path | None = None) -> bool:
+    """Copy finished PANNs files from ``~/panns_data`` into ``models/panns``.
+
+    Returns True when anything was copied. A checkpoint that fails the MD5
+    check is skipped (it will be downloaded instead). The old folder is
+    left alone: other tools may use it.
+    """
+    legacy = LEGACY_PANNS_DIR if legacy_dir is None else legacy_dir
+    copied = False
+    pairs = (
+        (legacy / PANNS_LABELS_CSV.name, PANNS_LABELS_CSV, 1, None),
+        (legacy / PANNS_CHECKPOINT.name, PANNS_CHECKPOINT, PANNS_CHECKPOINT_MIN_BYTES, PANNS_CHECKPOINT_MD5),
+    )
+    for src, dst, min_bytes, md5 in pairs:
+        try:
+            if dst.exists() and dst.stat().st_size >= min_bytes:
+                continue
+            if not src.is_file() or src.stat().st_size < min_bytes:
+                continue
+            if md5 is not None and _file_md5(src) != md5:
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(dst.name + ".copy")
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dst)
+            print(f"[ML] Reused {src} -> {dst}")
+            copied = True
+        except OSError as exc:
+            print(f"[ML] Could not reuse {src}: {exc}")
+    return copied
+
+
+def install_panns_config(labels_csv: Path | None = None) -> Any:
+    """Register ``panns_inference.config`` built from our labels file.
+
+    panns_inference's own config module reads (and tries to ``wget``) the
+    labels from ``~/panns_data`` at import time. Registering this module
+    first makes ``import panns_inference`` use ``models/panns`` instead.
+    """
+    path = PANNS_LABELS_CSV if labels_csv is None else labels_csv
+    with open(path, "r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle, delimiter=","))
+    ids = [row[1] for row in rows[1:]]
+    labels = [row[2] for row in rows[1:]]
+    module = types.ModuleType("panns_inference.config")
+    module.sample_rate = PANNS_RATE
+    module.labels_csv_path = str(path)
+    module.labels = labels
+    module.ids = ids
+    module.classes_num = len(labels)
+    module.lb_to_ix = {label: i for i, label in enumerate(labels)}
+    module.ix_to_lb = {i: label for i, label in enumerate(labels)}
+    module.id_to_ix = {id_: i for i, id_ in enumerate(ids)}
+    module.ix_to_id = {i: id_ for i, id_ in enumerate(ids)}
+    sys.modules["panns_inference.config"] = module
+    return module
+
+
+def use_project_tfhub_cache() -> Path:
+    """Point tensorflow_hub at ``models/tfhub`` unless the user chose a cache."""
+    if not os.environ.get("TFHUB_CACHE_DIR"):
+        TFHUB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        os.environ["TFHUB_CACHE_DIR"] = str(TFHUB_CACHE_DIR)
+    return Path(os.environ["TFHUB_CACHE_DIR"])
+
+
 def fetch_panns(
     on_progress: Callable[[str], None] | None = None,
     stop: threading.Event | None = None,
     on_bytes: Callable[[int, int | None, float], None] | None = None,
     on_source: Callable[[str], None] | None = None,
 ) -> None:
-    """Put the PANNs labels and Cnn14 weights in ``~/panns_data``.
+    """Put the PANNs labels and Cnn14 weights in ``models/panns``.
 
     Tries the fast mirror first and Zenodo next; every source is checked
     against the official MD5. A partial file is resumed from whichever
@@ -763,6 +840,7 @@ def fetch_panns(
     it if not, and the file is then fetched again from the next source).
     Used by the app on first start and by ``setup_ml.py`` ahead of time.
     """
+    adopt_legacy_panns()
     _download(PANNS_LABELS_URL, PANNS_LABELS_CSV, stop=stop)
     errors: list[str] = []
     for url in PANNS_CHECKPOINT_SOURCES:
@@ -951,6 +1029,8 @@ class PannsBackend:
             on_status("downloading")
             fetch_panns(on_progress=on_status, stop=stop)
         on_status("loading")
+        # Labels come from models/panns, not panns_inference's ~/panns_data.
+        install_panns_config()
         from panns_inference import AudioTagging, labels
 
         self.labels = [str(item) for item in labels]
@@ -966,6 +1046,8 @@ class YamnetBackend:
     rate = YAMNET_RATE
 
     def __init__(self, on_status: Callable[[str], None], threads: int = 1) -> None:
+        # Cache the model in models/tfhub (set before tensorflow_hub loads).
+        use_project_tfhub_cache()
         try:
             import tensorflow as tf
             import tensorflow_hub as hub

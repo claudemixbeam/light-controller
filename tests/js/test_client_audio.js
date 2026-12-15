@@ -67,7 +67,7 @@ check("smooth falls slower than soft", eq.eqShapeTiming("smooth", false).release
 {
   const spike = [0, 0, 0, 1, 0, 0, 0];
   const out = (shape) => eq.eqBlur(spike, new Array(spike.length).fill(0), shape);
-  check("sharp keeps raw bins", out("sharp").join() === spike.join());
+  check("sharp is a light 1-4-1 blur", near(out("sharp")[3], 4 / 6) && near(out("sharp")[2], 1 / 6) && near(out("sharp")[1], 0));
   check("soft is the 1-2-1 blur", near(out("soft")[3], 0.5) && near(out("soft")[2], 0.25) && near(out("soft")[1], 0));
   check("smooth spreads two bins", near(out("smooth")[3], 6 / 16) && near(out("smooth")[1], 1 / 16));
 }

@@ -2503,7 +2503,7 @@
                 <span class="aud-head-right">
                   <span id="audState" class="aud-state" data-state="off">Off</span>
                   <span class="aud-tempo" title="Tempo from the beat tracker"><span id="audBeatDot" class="aud-beat-dot" aria-hidden="true"></span><span id="audBpm" class="mono">-- BPM</span></span>
-                  <label class="eq-peaks" title="Sharp shows the raw bins with straight lines and redraws only when new audio arrives, the lightest on the CPU.">Shape
+                  <label class="eq-peaks" title="Sharp reacts instantly and redraws only when new audio arrives, the lightest on the CPU. Smooth is the softest.">Shape
                     <select id="eqShape" onchange="eqSetShape(this.value)">
                       <option value="sharp">Sharp</option>
                       <option value="soft">Soft</option>
@@ -8523,9 +8523,10 @@
       ];
     }
 
-    // Spectrum shape. Sharp: raw bins, instant rise, straight segments, and
-    // the canvas only redraws when telemetry arrives (cheapest). Soft: the
-    // original look. Smooth: wider blur and a slower fall.
+    // Spectrum shape. All three draw the same curved line. Sharp: light
+    // blur, instant rise, and it redraws only when telemetry arrives (no
+    // animation loop, cheapest). Soft: the original look. Smooth: wider blur
+    // and a slower fall.
     const EQ_SHAPES = ["sharp", "soft", "smooth"];
 
     function eqShapeOf(raw) {
@@ -8535,22 +8536,22 @@
     function eqShapeTiming(shape, reducedMotion) {
       // Sharp rises instantly but still falls over ~0.1 s, like an analyzer's
       // release, so quiet moments do not snap to the floor between frames.
-      if (shape === "sharp") return { attackTau: 0, releaseTau: 0.1 };
+      if (shape === "sharp") return { attackTau: 0, releaseTau: 0.12 };
       if (shape === "smooth") return { attackTau: 0.06, releaseTau: reducedMotion ? 0.45 : 0.3 };
       return { attackTau: 0.035, releaseTau: reducedMotion ? 0.35 : 0.18 };
     }
 
     function eqBlur(src, dst, shape) {
       const n = src.length;
-      if (shape === "sharp") {
-        for (let i = 0; i < n; i += 1) dst[i] = src[i];
-        return dst;
-      }
       const at = (i) => src[Math.max(0, Math.min(n - 1, i))];
       if (shape === "smooth") {
         for (let i = 0; i < n; i += 1) {
           dst[i] = (at(i - 2) + 4 * at(i - 1) + 6 * at(i) + 4 * at(i + 1) + at(i + 2)) / 16;
         }
+        return dst;
+      }
+      if (shape === "sharp") {
+        for (let i = 0; i < n; i += 1) dst[i] = (at(i - 1) + 4 * at(i) + at(i + 1)) / 6;
         return dst;
       }
       for (let i = 0; i < n; i += 1) dst[i] = (at(i - 1) + 2 * at(i) + at(i + 1)) / 4;
@@ -8708,7 +8709,7 @@
       return true;
     }
 
-    function eqPath(ctx, points, closeToBottom, plotH, straight) {
+    function eqPath(ctx, points, closeToBottom, plotH) {
       if (!points.length) return;
       ctx.beginPath();
       if (closeToBottom) {
@@ -8718,10 +8719,6 @@
         ctx.moveTo(points[0].x, points[0].y);
       }
       for (let i = 1; i < points.length - 1; i += 1) {
-        if (straight) {
-          ctx.lineTo(points[i].x, points[i].y);
-          continue;
-        }
         const mx = (points[i].x + points[i + 1].x) / 2;
         const my = (points[i].y + points[i + 1].y) / 2;
         ctx.quadraticCurveTo(points[i].x, points[i].y, mx, my);
@@ -8835,14 +8832,13 @@
       }
 
       // Filled mountain with a thin bright outline.
-      const straight = eqUi.shape === "sharp";
-      eqPath(ctx, points, true, plotH, straight);
+      eqPath(ctx, points, true, plotH);
       const fill = ctx.createLinearGradient(0, 0, 0, plotH);
       fill.addColorStop(0, "rgba(148, 176, 196, 0.34)");
       fill.addColorStop(1, "rgba(148, 176, 196, 0.06)");
       ctx.fillStyle = fill;
       ctx.fill();
-      eqPath(ctx, points, false, plotH, straight);
+      eqPath(ctx, points, false, plotH);
       ctx.strokeStyle = "rgba(205, 222, 232, 0.9)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -8856,7 +8852,7 @@
             y: plotH - eqClamp(eqUi.peaks[i], 0, 1) * plotH
           });
         }
-        eqPath(ctx, peakPoints, false, plotH, straight);
+        eqPath(ctx, peakPoints, false, plotH);
         ctx.strokeStyle = "rgba(205, 222, 232, 0.38)";
         ctx.lineWidth = 1;
         ctx.stroke();

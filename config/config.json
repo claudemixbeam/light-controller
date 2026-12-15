@@ -72,40 +72,621 @@
   },
   "fixtures": [
     {
-      "id": "fx_1",
-      "label": "Beam L",
-      "universe": 1,
-      "start_addr": 1,
-      "mode": "MOVING",
-      "x": 0.18,
-      "audio_sync": true
-    },
-    {
-      "id": "fx_2",
-      "label": "Wash L",
-      "universe": 1,
-      "start_addr": 8,
-      "mode": "DRGBW",
-      "x": 0.39,
-      "audio_sync": true
-    },
-    {
-      "id": "fx_3",
-      "label": "Wash R",
+      "id": "beam_c",
+      "label": "Beam C",
       "universe": 2,
       "start_addr": 1,
-      "mode": "DRGBW",
-      "x": 0.61,
+      "mode": "BEAMSD",
+      "truss_id": "stage_back",
+      "x": 0.45,
       "audio_sync": true
     },
     {
-      "id": "fx_4",
+      "id": "beam_r",
       "label": "Beam R",
       "universe": 2,
-      "start_addr": 6,
-      "mode": "MOVING",
+      "start_addr": 19,
+      "mode": "BEAMSD",
+      "truss_id": "stage_mid",
       "x": 0.82,
       "audio_sync": true
+    },
+    {
+      "id": "stage_back_1",
+      "label": "Back 1",
+      "universe": 2,
+      "start_addr": 37,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.15,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_back_2",
+      "label": "Back 2",
+      "universe": 2,
+      "start_addr": 45,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.29,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_back_3",
+      "label": "Back 3",
+      "universe": 2,
+      "start_addr": 53,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.43,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_back_4",
+      "label": "Back 4",
+      "universe": 2,
+      "start_addr": 61,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.57,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_back_5",
+      "label": "Back 5",
+      "universe": 2,
+      "start_addr": 69,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.71,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_back_6",
+      "label": "Back 6",
+      "universe": 2,
+      "start_addr": 77,
+      "mode": "LEDPAR",
+      "truss_id": "stage_back",
+      "x": 0.85,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_1",
+      "label": "Mid 1",
+      "universe": 2,
+      "start_addr": 85,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.1,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_2",
+      "label": "Mid 2",
+      "universe": 2,
+      "start_addr": 93,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.2,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_3",
+      "label": "Mid 3",
+      "universe": 2,
+      "start_addr": 101,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.3,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_4",
+      "label": "Mid 4",
+      "universe": 2,
+      "start_addr": 109,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.4,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_5",
+      "label": "Mid 5",
+      "universe": 2,
+      "start_addr": 117,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.5,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_6",
+      "label": "Mid 6",
+      "universe": 2,
+      "start_addr": 125,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.6,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_7",
+      "label": "Mid 7",
+      "universe": 2,
+      "start_addr": 133,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.7,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_8",
+      "label": "Mid 8",
+      "universe": 2,
+      "start_addr": 141,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.8,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_mid_9",
+      "label": "Mid 9",
+      "universe": 2,
+      "start_addr": 149,
+      "mode": "LEDPAR",
+      "truss_id": "stage_mid",
+      "x": 0.9,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_1",
+      "label": "Front 1",
+      "universe": 2,
+      "start_addr": 157,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.08,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_2",
+      "label": "Front 2",
+      "universe": 2,
+      "start_addr": 165,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.173,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_3",
+      "label": "Front 3",
+      "universe": 2,
+      "start_addr": 173,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.267,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_4",
+      "label": "Front 4",
+      "universe": 2,
+      "start_addr": 181,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.36,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_5",
+      "label": "Front 5",
+      "universe": 2,
+      "start_addr": 189,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.453,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_6",
+      "label": "Front 6",
+      "universe": 2,
+      "start_addr": 197,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.547,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_7",
+      "label": "Front 7",
+      "universe": 2,
+      "start_addr": 205,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.64,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_8",
+      "label": "Front 8",
+      "universe": 2,
+      "start_addr": 213,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.733,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_9",
+      "label": "Front 9",
+      "universe": 2,
+      "start_addr": 221,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.827,
+      "audio_sync": true
+    },
+    {
+      "id": "stage_front_10",
+      "label": "Front 10",
+      "universe": 2,
+      "start_addr": 229,
+      "mode": "LEDPAR",
+      "truss_id": "stage_front",
+      "x": 0.92,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_1",
+      "label": "FOH2 1",
+      "universe": 1,
+      "start_addr": 1,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.06,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_2",
+      "label": "FOH2 2",
+      "universe": 1,
+      "start_addr": 9,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.128,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_3",
+      "label": "FOH2 3",
+      "universe": 1,
+      "start_addr": 17,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.195,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_4",
+      "label": "FOH2 4",
+      "universe": 1,
+      "start_addr": 25,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.263,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_5",
+      "label": "FOH2 5",
+      "universe": 1,
+      "start_addr": 33,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.331,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_6",
+      "label": "FOH2 6",
+      "universe": 1,
+      "start_addr": 41,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.398,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_7",
+      "label": "FOH2 7",
+      "universe": 1,
+      "start_addr": 49,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.466,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_8",
+      "label": "FOH2 8",
+      "universe": 1,
+      "start_addr": 57,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.534,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_9",
+      "label": "FOH2 9",
+      "universe": 1,
+      "start_addr": 65,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.602,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_10",
+      "label": "FOH2 10",
+      "universe": 1,
+      "start_addr": 73,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.669,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_11",
+      "label": "FOH2 11",
+      "universe": 1,
+      "start_addr": 81,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.737,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_12",
+      "label": "FOH2 12",
+      "universe": 1,
+      "start_addr": 89,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.805,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_13",
+      "label": "FOH2 13",
+      "universe": 1,
+      "start_addr": 97,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.872,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_2_14",
+      "label": "FOH2 14",
+      "universe": 1,
+      "start_addr": 105,
+      "mode": "LEDPAR",
+      "truss_id": "foh_2",
+      "x": 0.94,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_1",
+      "label": "FOH1 1",
+      "universe": 1,
+      "start_addr": 113,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.06,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_2",
+      "label": "FOH1 2",
+      "universe": 1,
+      "start_addr": 121,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.112,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_3",
+      "label": "FOH1 3",
+      "universe": 1,
+      "start_addr": 129,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.164,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_4",
+      "label": "FOH1 4",
+      "universe": 1,
+      "start_addr": 137,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.215,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_5",
+      "label": "FOH1 5",
+      "universe": 1,
+      "start_addr": 145,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.267,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_6",
+      "label": "FOH1 6",
+      "universe": 1,
+      "start_addr": 153,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.319,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_7",
+      "label": "FOH1 7",
+      "universe": 1,
+      "start_addr": 161,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.371,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_8",
+      "label": "FOH1 8",
+      "universe": 1,
+      "start_addr": 169,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.422,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_9",
+      "label": "FOH1 9",
+      "universe": 1,
+      "start_addr": 177,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.474,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_10",
+      "label": "FOH1 10",
+      "universe": 1,
+      "start_addr": 185,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.526,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_11",
+      "label": "FOH1 11",
+      "universe": 1,
+      "start_addr": 193,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.578,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_12",
+      "label": "FOH1 12",
+      "universe": 1,
+      "start_addr": 201,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.629,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_13",
+      "label": "FOH1 13",
+      "universe": 1,
+      "start_addr": 209,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.681,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_14",
+      "label": "FOH1 14",
+      "universe": 1,
+      "start_addr": 217,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.733,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_15",
+      "label": "FOH1 15",
+      "universe": 1,
+      "start_addr": 225,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.785,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_16",
+      "label": "FOH1 16",
+      "universe": 1,
+      "start_addr": 233,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.836,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_17",
+      "label": "FOH1 17",
+      "universe": 1,
+      "start_addr": 241,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.888,
+      "audio_sync": true
+    },
+    {
+      "id": "foh_1_18",
+      "label": "FOH1 18",
+      "universe": 1,
+      "start_addr": 249,
+      "mode": "LEDPAR",
+      "truss_id": "foh_1",
+      "x": 0.94,
+      "audio_sync": true
+    }
+  ],
+  "trusses": [
+    {
+      "id": "stage_back",
+      "label": "Stage Back",
+      "y": 0.1
+    },
+    {
+      "id": "stage_mid",
+      "label": "Stage Mid",
+      "y": 0.17
+    },
+    {
+      "id": "stage_front",
+      "label": "Stage Front",
+      "y": 0.24
+    },
+    {
+      "id": "foh_2",
+      "label": "FOH 2",
+      "y": 0.36
+    },
+    {
+      "id": "foh_1",
+      "label": "FOH 1",
+      "y": 0.48
     }
   ]
 }

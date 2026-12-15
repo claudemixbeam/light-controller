@@ -1601,6 +1601,7 @@
     .subtab.is-active, .subtab.is-active:hover { color: var(--text); border-bottom-color: var(--sky); }
     .settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 32px; }
     .settings-pane { max-width: 860px; }
+    .settings-version { flex: 0 0 auto; padding: 6px 24px 8px; text-align: right; color: var(--muted); font-size: 11px; }
     .settings-pane[hidden] { display: none; }
     .pane-lede { color: var(--muted); font-size: 12.5px; margin-bottom: 14px; }
     .settings-pane > .hint { margin-top: 10px; }
@@ -3175,7 +3176,7 @@
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
-              <div><dt><kbd>1</kbd> - <kbd>6</kbd></dt><dd>Switch tabs</dd></div>
+              <div><dt><kbd>1</kbd> - <kbd>7</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Settings)</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or fullscreen faders</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -3183,6 +3184,7 @@
             </dl>
           </section>
         </div>
+        <footer class="settings-version">Light Controller <span id="appVersionText" class="mono">__APP_VERSION__</span></footer>
       </section>
     </main>
   </div>
@@ -7661,12 +7663,11 @@
         return;
       }
       if (typing || event.ctrlKey || event.altKey || event.metaKey) return;
-      // Keep the historical 1..6 shortcuts; Aim is reached by click/arrows.
-      const shortcutOrder = TAB_ORDER.filter((tab) => tab !== "aim");
-      const idx = Number(event.key) - 1;
-      if (idx >= 0 && idx < shortcutOrder.length && !MODE_LOCKED) {
+      // 1..7 follow the tab bar order, so Aim is 2.
+      const idx = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
+      if (idx >= 0 && idx < TAB_ORDER.length && !MODE_LOCKED) {
         event.preventDefault();
-        activateTab(shortcutOrder[idx]);
+        activateTab(TAB_ORDER[idx]);
       }
     });
 

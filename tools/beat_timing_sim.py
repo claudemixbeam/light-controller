@@ -37,8 +37,12 @@ FRAME_SEC = getattr(app, "DMX_FRAME_SEC", 0.022)
 THRESHOLD = 0.3
 
 
-def build_track(seconds: float, bpm: float, seed: int = 3) -> tuple[np.ndarray, list[float]]:
+def build_track(
+    seconds: float, bpm: float, seed: int = 3, clap: bool = False
+) -> tuple[np.ndarray, list[float]]:
+    """Four on the floor; ``clap`` adds a snare/clap on 2 and 4 (with the kick)."""
     rng = np.random.default_rng(seed)
+    clap_rng = np.random.default_rng(seed + 100)
     n = int(seconds * RATE)
     t = np.arange(n) / RATE
     x = 0.004 * rng.standard_normal(n)
@@ -58,6 +62,8 @@ def build_track(seconds: float, bpm: float, seed: int = 3) -> tuple[np.ndarray, 
             freq = 48.0 + 90.0 * np.exp(-tt / 0.025)
             env = (1.0 - np.exp(-tt / attack)) * np.exp(-tt / 0.14)
             x[j:] += vel * 0.9 * np.sin(2 * np.pi * np.cumsum(freq) / RATE) * env
+            if clap and i % 2 == 1:
+                add_snare(x, float(b), clap_rng.uniform(0.7, 1.0), clap_rng)
         # Off-beat bass notes (the "and"), the classic false-trigger source.
         off = b + period / 2.0
         if off < seconds - 0.3:
@@ -73,6 +79,72 @@ def build_track(seconds: float, bpm: float, seed: int = 3) -> tuple[np.ndarray, 
             if length > 0:
                 x[j:j + length] += 0.05 * rng.standard_normal(length) * np.exp(-np.arange(length) / (0.008 * RATE))
     return x, kicks
+
+
+def add_kick(x: np.ndarray, at: float, vel: float, attack: float) -> None:
+    j = int(at * RATE)
+    tt = np.arange(x.size - j) / RATE
+    freq = 48.0 + 90.0 * np.exp(-tt / 0.025)
+    env = (1.0 - np.exp(-tt / attack)) * np.exp(-tt / 0.14)
+    x[j:] += vel * 0.9 * np.sin(2 * np.pi * np.cumsum(freq) / RATE) * env
+
+
+def add_snare(x: np.ndarray, at: float, vel: float, rng: np.random.Generator) -> None:
+    """Snare: a ~190 Hz body with a little low thump, plus a noise burst."""
+    j = int(at * RATE)
+    length = min(int(0.3 * RATE), x.size - j)
+    if length <= 0:
+        return
+    tt = np.arange(length) / RATE
+    freq = 185.0 + 60.0 * np.exp(-tt / 0.01)
+    body = np.sin(2 * np.pi * np.cumsum(freq) / RATE) * np.exp(-tt / 0.07)
+    thump = 0.35 * np.sin(2 * np.pi * 120.0 * tt) * np.exp(-tt / 0.04)
+    noise = rng.standard_normal(length) * np.exp(-tt / 0.11)
+    click = 1.0 - np.exp(-tt / 0.0008)
+    x[j:j + length] += vel * click * (0.75 * body + thump + 0.45 * noise)
+
+
+def build_halftime(seconds: float, bpm: float, seed: int = 3) -> tuple[np.ndarray, list[float], list[float]]:
+    """Hip-hop / R&B style bar: kicks on 1 and an off-beat, snares alone on 2 and 4.
+
+    Bar (8ths): K . S K . . S . | K . S . . K S . (two-bar loop), with a held
+    bass note under each bar and hats on every 8th. The snares come alone, so
+    every flash on a snare is a false kick.
+    """
+    rng = np.random.default_rng(seed)
+    n = int(seconds * RATE)
+    t = np.arange(n) / RATE
+    x = 0.004 * rng.standard_normal(n)
+    period = 60.0 / bpm
+    eighth = period / 2.0
+    kick_slots = ((0, 3), (0, 5))
+    kicks: list[float] = []
+    snares: list[float] = []
+    bar_len = 4 * period
+    bar = 0
+    start = 1.0
+    while start + bar_len < seconds - 0.3:
+        for slot in kick_slots[bar % 2]:
+            at = start + slot * eighth
+            kicks.append(at)
+            add_kick(x, at, rng.uniform(0.6, 1.0), rng.uniform(0.001, 0.006))
+        for beat in (1, 3):
+            at = start + beat * period
+            snares.append(at)
+            add_snare(x, at, rng.uniform(0.7, 1.0), rng)
+        j = int(start * RATE)
+        length = min(int(bar_len * RATE), n - j)
+        tt = np.arange(length) / RATE
+        note = rng.choice([49.0, 55.0, 61.7])
+        x[j:j + length] += 0.18 * np.sin(2 * np.pi * note * tt) * np.exp(-tt / 1.5) * (1 - np.exp(-tt / 0.01))
+        for h in range(8):
+            jh = int((start + h * eighth) * RATE)
+            hl = min(int(0.03 * RATE), n - jh)
+            if hl > 0:
+                x[jh:jh + hl] += 0.05 * rng.standard_normal(hl) * np.exp(-np.arange(hl) / (0.008 * RATE))
+        start += bar_len
+        bar += 1
+    return x, kicks, snares
 
 
 class Clock:
@@ -171,8 +243,20 @@ def main() -> None:
     parser.add_argument("--bpm", type=float, default=124.0)
     parser.add_argument("--seed", type=int, default=3, help="random seed for the track")
     parser.add_argument("--warmup", type=float, default=6.0, help="ignore the first N seconds")
+    parser.add_argument(
+        "--pattern",
+        choices=("four", "clap", "halftime"),
+        default="four",
+        help="four: kick on every beat, off-beat bass, breakdown; clap: the same "
+        "plus a clap on 2 and 4 (with the kick); "
+        "halftime: kicks on 1 and the 'and' of 2/3, snares alone on 2 and 4",
+    )
     args = parser.parse_args()
-    signal, kicks = build_track(args.seconds, args.bpm, args.seed)
+    snares: list[float] = []
+    if args.pattern == "halftime":
+        signal, kicks, snares = build_halftime(args.seconds, args.bpm, args.seed)
+    else:
+        signal, kicks = build_track(args.seconds, args.bpm, args.seed, clap=args.pattern == "clap")
     stop = threading.Event()
     clock = Clock()
     rec = Recorder(signal, clock, stop)
@@ -190,6 +274,10 @@ def main() -> None:
             f"spread (sd) {statistics.pstdev(e):.1f}  earliest {min(e):+.1f}  latest {max(e):+.1f}"
         )
     print(f"flashes with no kick: {len(res['false'])}")
+    if snares:
+        on_snare = [r for r in res["false"] if any(-0.03 <= r - s <= 0.08 for s in snares)]
+        print(f"  of which on a snare: {len(on_snare)} (snares after warm-up: "
+              f"{len([s for s in snares if s >= args.warmup])})")
 
 
 if __name__ == "__main__":

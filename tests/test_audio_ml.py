@@ -343,7 +343,9 @@ class AnalyzerTests(unittest.TestCase):
     def test_beatnet_stream_drives_beats(self):
         fake = FakeBeatBackend()
         with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: fake):
-            music = self.make(beat_tracker="beatnet", classifier="off")
+            # "ml" (ML beats only): the tracker owns the Kick. In "auto" it
+            # never does (see test_auto_source_never_drives).
+            music = self.make(beat_tracker="beatnet", classifier="off", beat_source="ml")
             music.start()
             try:
                 deadline = time.monotonic() + 5.0
@@ -424,6 +426,19 @@ class AnalyzerTests(unittest.TestCase):
         fake = FakeBeatBackend()
         with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: fake):
             music = self.make(beat_tracker="beatnet", classifier="off", beat_source="onset")
+            music.start()
+            try:
+                music._note_detection(threading.Event(), time.monotonic(), True)
+                self.assertFalse(music.drives_beat(time.monotonic()))
+            finally:
+                music.stop()
+
+    def test_auto_source_never_drives(self):
+        # A beat tracker pulses every beat (snares and empty beats too), so in
+        # "auto" kicks come from the kick detector only.
+        fake = FakeBeatBackend()
+        with mock.patch.object(audio_ml, "BeatNetBackend", lambda _device, _threads=1: fake):
+            music = self.make(beat_tracker="beatnet", classifier="off", beat_source="auto")
             music.start()
             try:
                 music._note_detection(threading.Event(), time.monotonic(), True)

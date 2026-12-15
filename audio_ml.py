@@ -1216,8 +1216,9 @@ class MusicAnalyzer:
             return False
         if source == "ml":
             return True
-        with self._lock:
-            return now - self._last_beat < ML_BEAT_FRESH_SEC
+        # "auto": kicks come from the kick detector. A beat tracker pulses on
+        # every beat, so it flashed on snares and empty beats too.
+        return False
 
     def take_beats(self, now: float) -> list[float]:
         """Drain beats due by ``now`` as pulse strengths (single consumer)."""

@@ -2717,9 +2717,9 @@
               <div class="aud-ctl aud-ctl-select">
                 <label for="mlBeatSource"><span>Kick from</span></label>
                 <select id="mlBeatSource" onchange="mlPush()">
-                  <option value="auto">Auto (ML when locked)</option>
-                  <option value="ml">ML beats only</option>
-                  <option value="onset">Onset detector</option>
+                  <option value="auto">Kicks</option>
+                  <option value="ml">Every beat (ML)</option>
+                  <option value="onset">Kicks, no ML</option>
                 </select>
               </div>
               <div class="aud-ctl aud-ctl-select">
@@ -11928,7 +11928,7 @@
       selBandMode: ["Band analysis", "How the sound is split into bass, mid and high. Filters react fastest. FFT is the classic method. Auto uses Filters when SciPy is installed, otherwise FFT."],
       selAudioMode: ["Brightness mode", "Gentle wash + kick lift follows the bass and jumps on kicks. Bass kick accent only stays near the base glow and flashes harder on kicks."],
       mlBeatTracker: ["Beat tracker", "ML model that follows the beat and tempo. Auto uses whichever one is installed (python setup_ml.py). Off saves CPU."],
-      mlBeatSource: ["Kick from", "What triggers kick flashes. Auto uses ML beats once the tracker locks on, otherwise the onset detector. The onset detector reacts to every hit with the least delay."],
+      mlBeatSource: ["Kick from", "What triggers kick flashes. Kicks flashes on real kick drum hits only (snares and claps are filtered out). Every beat (ML) pulses on every beat the ML tracker finds, snare beats included."],
       mlClassifier: ["Sound tagger", "Tags the style of the music, which Auto scenes uses. PANNs is the larger model, YAMNet the lighter one. Install them with python setup_ml.py."],
       aimStageWidth: ["Stage width", "Stage size from left to right, in metres. Aim uses it to turn a click on the stage into a real position."],
       aimStageDepth: ["Stage depth", "Stage size from front to back, in metres."],

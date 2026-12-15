@@ -27,8 +27,11 @@ from __future__ import annotations
 import math
 from collections import deque
 
-MIN_BPM = 70.0
-MAX_BPM = 185.0
+# Tempo range: exactly one octave, so every interval folds to one tempo.
+# (With a wider range, kicks every 0.4 s could also read as 75 BPM, a grid
+# on every second kick, which never locks.)
+MIN_BPM = 88.0
+MAX_BPM = 176.0
 # Matching window around a grid point, as a fraction of the period: onsets
 # inside GATE steer the clock, only those inside HIT_GATE count as hits.
 GATE = 0.2
@@ -223,6 +226,12 @@ class BeatTracker:
     def driving(self) -> bool:
         """True while grid beats should flash (locked, and the last one hit)."""
         return self.locked and self.recent_misses < MISS_GATE
+
+    def on_grid(self, t: float) -> bool:
+        """True if ``t`` is within the hit window of a grid beat."""
+        if self.period is None or self.next_beat is None:
+            return False
+        return abs(_wrap(t - self.next_beat, self.period)) <= HIT_GATE * self.period
 
     def phase(self, now: float) -> float | None:
         """0..1 position inside the current beat, or None without a grid."""

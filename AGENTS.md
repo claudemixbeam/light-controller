@@ -14,6 +14,7 @@ this repository. Read `README.md` first for what the app does and how to run it.
 | `version.py` | App version (`__version__`) + short git commit, shown at the right end of the main tab bar | `webstatic.py` fills `__APP_VERSION__` in `index.html`. Bump on release. |
 | `setup_ml.py` | One-time ML setup: checks packages, `--install` runs pip, downloads model weights | User-facing command, so it lives at the root. Download logic lives in `audio_ml.fetch_panns`. |
 | `config/` | `config.json`, `presets.json`, `nodes.json` | Runtime data the app reads **and writes**. Paths are set in `app.py` (`CONFIG_DIR`). |
+| `config/fixtures/` | `.R20` fixture personalities, parsed by `fixture_profiles.py` into extra fixture modes | Read-only for the app. Use `fixture_profiles` helpers for channel offsets; don't assume pan=base, tilt=base+1. |
 | `models/` | Downloaded ML model files (PANNs in `models/panns/`, YAMNet cache in `models/tfhub/`) | Git-ignored, created on demand. Paths are set in `audio_ml.py` (`MODELS_DIR`); never write models to the home folder. |
 | `static/index.html` | The whole web UI in one file | Node tab code stays between the `NODE-UI-START` / `NODE-UI-END` markers. |
 | `static/vendor/` | Third-party code | **Never edit.** |

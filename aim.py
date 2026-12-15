@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import fixture_profiles  # pure channel-layout lookup, no I/O
+
 AIM_MODES = ("off", "click", "follow")
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -566,18 +568,14 @@ class AimLayer:
         aim_channels: set[int] = set()
 
         for index, fixture in enumerate(fixtures):
-            if str(fixture.get("mode", "")).upper() != "MOVING":
+            if not fixture_profiles.is_moving(fixture.get("mode")):
                 continue
             if not fixture.get("audio_sync", True):
                 continue
 
             key = str(fixture.get("id", index))
             live_keys.add(key)
-            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
-                fixture.get("start_addr", 1)
-            )
-            pan_channel = base
-            tilt_channel = base + 1
+            pan_channel, tilt_channel = pan_tilt_channels(fixture)
 
             cal = normalize_calibration(fixture.get("aim"))
             head = plan_position(fixture, trusses, active_cfg)
@@ -623,10 +621,20 @@ class AimLayer:
 
             pan_byte = int(round(_clamp(pan_value, 0.0, 255.0)))
             tilt_byte = int(round(_clamp(tilt_value, 0.0, 255.0)))
-            _set_channel(updates, pan_channel, pan_byte)
-            _set_channel(updates, tilt_channel, tilt_byte)
-            aim_channels.add(pan_channel)
-            aim_channels.add(tilt_channel)
+            fine = _fine_channels(fixture)
+            for channel, fine_channel, value, byte in (
+                (pan_channel, fine[0], pan_value, pan_byte),
+                (tilt_channel, fine[1], tilt_value, tilt_byte),
+            ):
+                if fine_channel is None:
+                    _set_channel(updates, channel, byte)
+                else:
+                    # 16-bit head: coarse + fine from the unrounded glide.
+                    coarse, low = fixture_profiles.split16(_clamp(value, 0.0, 255.0) / 255.0)
+                    _set_channel(updates, channel, coarse)
+                    _set_channel(updates, fine_channel, low)
+                    aim_channels.add(fine_channel)
+                aim_channels.add(channel)
 
         self.last_channels = aim_channels
 
@@ -637,6 +645,20 @@ class AimLayer:
                 if key not in live_keys:
                     del self._smoothers[key]
         return updates
+
+
+def pan_tilt_channels(fixture: dict[str, Any]) -> tuple[int, int]:
+    """Global (pan, tilt) coarse channels of a moving head, from its profile."""
+    base = fixture_profiles.base_channel(fixture)
+    roles = fixture_profiles.get(fixture.get("mode")).roles
+    return base + roles.get("pan", 0), base + roles.get("tilt", 1)
+
+
+def _fine_channels(fixture: dict[str, Any]) -> tuple[int | None, int | None]:
+    return (
+        fixture_profiles.role_channel(fixture, "pan_fine"),
+        fixture_profiles.role_channel(fixture, "tilt_fine"),
+    )
 
 
 def _set_channel(updates: list[tuple[int, int]], channel: int, value: int) -> None:

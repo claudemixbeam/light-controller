@@ -986,7 +986,22 @@
       font-size: 11.5px;
     }
     .spread-control input { width: 76px; }
-    .backdrop-select { min-height: 32px; font-size: 11.5px; }
+    .backdrop-toggle {
+      display: inline-flex; align-items: center; gap: 7px;
+      min-height: 32px; padding: 0 10px; font-size: 11.5px; white-space: nowrap;
+      background: var(--card); color: var(--muted);
+    }
+    .backdrop-toggle .toggle-dot {
+      width: 24px; height: 14px; border-radius: 7px; position: relative;
+      background: #2a2a33; border: 1px solid var(--border); flex: 0 0 auto;
+    }
+    .backdrop-toggle .toggle-dot::after {
+      content: ""; position: absolute; top: 1px; left: 1px; width: 10px; height: 10px;
+      border-radius: 50%; background: #71717a; transition: transform 0.12s ease;
+    }
+    .backdrop-toggle[aria-pressed="true"] { color: var(--text); }
+    .backdrop-toggle[aria-pressed="true"] .toggle-dot { background: #0c4a6e; border-color: var(--sky); }
+    .backdrop-toggle[aria-pressed="true"] .toggle-dot::after { transform: translateX(10px); background: #e0f2fe; }
     .fps-chip {
       display: inline-flex;
       align-items: center;
@@ -2280,10 +2295,10 @@
             </button>
           </div>
           <div class="stage-toolbar-right">
-            <select id="selStageBackdrop" class="backdrop-select" onchange="setStageBackdrop(this.value)" aria-label="Preview background" title="Preview background">
-              <option value="hall">Hall view</option>
-              <option value="plain">Plain view</option>
-            </select>
+            <button id="btnStageBackdrop" class="backdrop-toggle" aria-pressed="true" onclick="setStageBackdrop(stageBackdrop === 'hall' ? 'plain' : 'hall')"
+              title="Show or hide the Ubali hall room behind the stage preview">
+              <span class="toggle-dot" aria-hidden="true"></span><span>Hall background</span>
+            </button>
             <label class="spread-control" title="Beam spread">
               <span>Spread</span>
               <input id="rngBeamSpread" type="range" min="35" max="110" value="68" oninput="onSpreadInput()" onchange="pushAudioConfig()" />
@@ -5627,10 +5642,14 @@
     function setStageBackdrop(value) {
       stageBackdrop = value === "plain" ? "plain" : "hall";
       try { localStorage.setItem(STAGE_BACKDROP_KEY, stageBackdrop); } catch (err) {}
-      const sel = document.getElementById("selStageBackdrop");
-      if (sel) sel.value = stageBackdrop;
+      syncStageBackdropButton();
       invalidateStageStatic();
       requestStageDraw();
+    }
+
+    function syncStageBackdropButton() {
+      const btn = document.getElementById("btnStageBackdrop");
+      if (btn) btn.setAttribute("aria-pressed", stageBackdrop === "hall" ? "true" : "false");
     }
 
     function hallPoly(ctx, points, fill) {
@@ -5642,105 +5661,103 @@
       ctx.fill();
     }
 
+    // Line-art room in cool greys: it gives the hall's shape without any warm
+    // or bright fills, so coloured light is the only colour on screen.
     function drawHallBackdrop(ctx, W, H) {
-      // Room box: back wall in the middle, side walls fanning out to the frame.
-      const bwL = W * 0.17, bwR = W * 0.83, bwT = H * 0.07, bwB = H * 0.6;
+      const bwL = W * 0.2, bwR = W * 0.8, bwT = H * 0.05, bwB = H * 0.6;
       const floorY = H * 0.72;
-
-      // Ceiling soffit with recessed downlights.
-      hallPoly(ctx, [[0, 0], [W, 0], [bwR, bwT], [bwL, bwT]], "#202026");
-      ctx.fillStyle = "rgba(235,235,225,0.10)";
-      for (let i = 0; i < 9; i++) {
-        const x = bwL + (bwR - bwL) * (i + 0.5) / 9;
+      const line = (alpha, width = 1) => {
+        ctx.strokeStyle = `rgba(148,163,184,${alpha})`;
+        ctx.lineWidth = width;
+      };
+      const seg = (x0, y0, x1, y1) => {
         ctx.beginPath();
-        ctx.ellipse(x, bwT * 0.55, 10, 3, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      };
+      const sideBottom = H * 0.86;
 
-      // Back wall: warm wood, LED screen in the middle, two side screens.
-      hallPoly(ctx, [[bwL, bwT], [bwR, bwT], [bwR, bwB], [bwL, bwB]], "#30211a");
-      ctx.fillStyle = "rgba(255,190,120,0.06)";
-      for (let x = bwL + 14; x < bwR; x += 28) ctx.fillRect(x, bwT, 1, bwB - bwT);
-      const scrL = W * 0.37, scrR = W * 0.63, scrT = H * 0.13, scrB = H * 0.52;
-      ctx.fillStyle = "#3a2a1c";
-      ctx.fillRect(scrL - 8, scrT - 8, scrR - scrL + 16, scrB - scrT + 16);
-      ctx.fillStyle = "#0b120e";
-      ctx.fillRect(scrL, scrT, scrR - scrL, scrB - scrT);
-      ctx.strokeStyle = "rgba(120,170,140,0.10)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(scrL + 0.5, scrT + 0.5, scrR - scrL - 1, scrB - scrT - 1);
-      for (const [l, r] of [[W * 0.245, W * 0.315], [W * 0.685, W * 0.755]]) {
-        ctx.fillStyle = "#14100d";
-        ctx.fillRect(l, H * 0.17, r - l, H * 0.2);
-        ctx.fillStyle = "#1d1611";
-        ctx.fillRect(l + 4, H * 0.41, r - l - 8, H * 0.19);  // curtained wings
-      }
+      // Side walls and ceiling: barely lighter than the void.
+      hallPoly(ctx, [[0, 0], [bwL, bwT], [bwL, bwB], [0, sideBottom]], "#0b0c11");
+      hallPoly(ctx, [[W, 0], [bwR, bwT], [bwR, bwB], [W, sideBottom]], "#0b0c11");
+      hallPoly(ctx, [[0, 0], [W, 0], [bwR, bwT], [bwL, bwT]], "#0d0e13");
+      // Back wall.
+      hallPoly(ctx, [[bwL, bwT], [bwR, bwT], [bwR, bwB], [bwL, bwB]], "#0e1016");
 
-      // Side walls: wood stripes, a pink band, a door with an exit sign.
-      const sides = [
-        { top: [[0, 0], [bwL, bwT]], bot: [[0, H * 0.84], [bwL, bwB]], sign: 1 },
-        { top: [[W, 0], [bwR, bwT]], bot: [[W, H * 0.84], [bwR, bwB]], sign: -1 }
-      ];
-      for (const side of sides) {
-        const [o, i] = [side.top[0][0], side.top[1][0]];
-        hallPoly(ctx, [side.top[0], side.top[1], side.bot[1], side.bot[0]], "#43352a");
-        const lerpY = (topY0, topY1, t) => topY0 + (topY1 - topY0) * t;
-        for (let k = 0; k < 7; k++) {
-          const t0 = k / 7, t1 = (k + 0.45) / 7;
-          const x0 = o + (i - o) * t0, x1 = o + (i - o) * t1;
-          hallPoly(ctx, [
-            [x0, lerpY(0, bwT, t0)], [x1, lerpY(0, bwT, t1)],
-            [x1, lerpY(H * 0.84, bwB, t1) - (H * 0.3) * (1 - t1) * 0.2], [x0, lerpY(H * 0.84, bwB, t0) - (H * 0.3) * (1 - t0) * 0.2]
-          ], "rgba(255,236,210,0.07)");
+      // Room edges.
+      line(0.16);
+      seg(0, 0, bwL, bwT); seg(W, 0, bwR, bwT);
+      seg(0, sideBottom, bwL, bwB); seg(W, sideBottom, bwR, bwB);
+      ctx.strokeRect(bwL + 0.5, bwT + 0.5, bwR - bwL - 1, bwB - bwT - 1);
+
+      // Wall panelling: a few faint verticals on each side wall.
+      line(0.05);
+      for (let k = 1; k < 6; k++) {
+        const t = k / 6;
+        for (const [o, i] of [[0, bwL], [W, bwR]]) {
+          const x = o + (i - o) * t;
+          seg(x, bwT * t, x, sideBottom + (bwB - sideBottom) * t);
         }
-        // Pink band at door height, then the door.
-        const tA = 0.15, tB = 0.75;
-        const xA = o + (i - o) * tA, xB = o + (i - o) * tB;
-        const yTop = (t) => lerpY(H * 0.38, H * 0.48, t);
-        const yBot = (t) => lerpY(H * 0.84, bwB, t);
-        hallPoly(ctx, [[xA, yTop(tA)], [xB, yTop(tB)], [xB, yBot(tB)], [xA, yBot(tA)]], "#3a1c22");
-        const dA = 0.3, dB = 0.55;
-        const dxA = o + (i - o) * dA, dxB = o + (i - o) * dB;
-        hallPoly(ctx, [
-          [dxA, lerpY(H * 0.5, H * 0.55, dA)], [dxB, lerpY(H * 0.5, H * 0.55, dB)],
-          [dxB, yBot(dB)], [dxA, yBot(dA)]
-        ], "#24170e");
-        ctx.fillStyle = "rgba(74,222,128,0.55)";
-        ctx.fillRect((dxA + dxB) / 2 - 5, lerpY(H * 0.47, H * 0.52, (dA + dB) / 2), 10, 4);
       }
 
-      // House floor (blue carpet), then the stage on top of it.
-      hallPoly(ctx, [[0, H * 0.84], [bwL, bwB], [bwR, bwB], [W, H * 0.84], [W, H], [0, H]], "#111a2b");
-      const stL = W * 0.24, stR = W * 0.76;
-      hallPoly(ctx, [[bwL + W * 0.04, bwB], [bwR - W * 0.04, bwB], [stR, floorY], [stL, floorY]], "#3a2617");
-      ctx.fillStyle = "rgba(255,200,140,0.05)";
-      for (let k = 1; k < 4; k++) {
-        const y = bwB + (floorY - bwB) * k / 4;
-        ctx.fillRect(stL - (stL - bwL - W * 0.04) * (1 - k / 4), y, (stR - stL) + 2 * (stL - bwL - W * 0.04) * (1 - k / 4), 1);
+      // Doors with exit signs, low on each side wall.
+      for (const [o, i] of [[0, bwL], [W, bwR]]) {
+        const t0 = 0.32, t1 = 0.58;
+        const x0 = o + (i - o) * t0, x1 = o + (i - o) * t1;
+        const yb0 = sideBottom + (bwB - sideBottom) * t0, yb1 = sideBottom + (bwB - sideBottom) * t1;
+        const yt0 = H * 0.5 + (H * 0.44 - H * 0.5) * t0, yt1 = H * 0.5 + (H * 0.44 - H * 0.5) * t1;
+        line(0.12);
+        ctx.beginPath();
+        ctx.moveTo(x0, yb0); ctx.lineTo(x0, yt0); ctx.lineTo(x1, yt1); ctx.lineTo(x1, yb1);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(74,222,128,0.45)";
+        ctx.fillRect((x0 + x1) / 2 - 5, (yt0 + yt1) / 2 - 10, 10, 3);
       }
-      ctx.fillStyle = "#4a4740";
-      ctx.fillRect(stL, floorY, stR - stL, H * 0.04);
-      ctx.fillStyle = "rgba(250,250,240,0.22)";
+
+      // LED screen (main) and the two side screens on the back wall.
+      const scrL = W * 0.37, scrR = W * 0.63, scrT = H * 0.12, scrB = H * 0.5;
+      ctx.fillStyle = "#08090d";
+      ctx.fillRect(scrL, scrT, scrR - scrL, scrB - scrT);
+      line(0.2);
+      ctx.strokeRect(scrL + 0.5, scrT + 0.5, scrR - scrL - 1, scrB - scrT - 1);
+      line(0.1);
+      for (const [l, r] of [[W * 0.25, W * 0.32], [W * 0.68, W * 0.75]]) {
+        ctx.strokeRect(l + 0.5, H * 0.16 + 0.5, r - l - 1, H * 0.2 - 1);
+      }
+
+      // Stage: platform deck and the front skirt.
+      const stL = W * 0.25, stR = W * 0.75;
+      hallPoly(ctx, [[bwL + W * 0.03, bwB], [bwR - W * 0.03, bwB], [stR, floorY], [stL, floorY]], "#111319");
+      line(0.28);
+      seg(stL, floorY, stR, floorY);
+      line(0.1);
+      seg(bwL + W * 0.03, bwB, stL, floorY); seg(bwR - W * 0.03, bwB, stR, floorY);
+      ctx.fillStyle = "#0f1116";
+      ctx.fillRect(stL, floorY, stR - stL, H * 0.035);
+      line(0.12);
+      seg(stL, floorY + H * 0.035, stR, floorY + H * 0.035);
+      ctx.fillStyle = "rgba(226,232,240,0.07)";
       for (let x = stL + 6; x < stR - 4; x += 10) {
         ctx.beginPath();
-        ctx.arc(x, floorY + H * 0.034, 4.5, 0, Math.PI * 2);
+        ctx.arc(x, floorY + H * 0.022, 3, 0, Math.PI * 2);
         ctx.fill();
       }
 
+      // House: seat rows as faint arcs either side of the centre aisle.
+      line(0.09, 1.2);
       for (let row = 0; row < 5; row++) {
         const t = row / 4;
-        const y = H * (0.82 + 0.15 * t);
+        const y = H * (0.83 + 0.14 * t);
         const seatW = 12 + 10 * t;
-        const seatH = 6 + 5 * t;
         const aisle = W * (0.04 + 0.03 * t);
         const left = W * (0.08 - 0.07 * t);
         const right = W - left;
-        ctx.fillStyle = `rgba(215,215,220,${(0.12 + 0.1 * t).toFixed(3)})`;
         for (let x = left; x < right; x += seatW * 1.35) {
           if (Math.abs(x + seatW / 2 - W / 2) < aisle) continue;
           ctx.beginPath();
-          ctx.ellipse(x + seatW / 2, y, seatW / 2, seatH / 2, 0, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.arc(x + seatW / 2, y, seatW / 2, Math.PI * 1.05, Math.PI * 1.95);
+          ctx.stroke();
         }
       }
     }
@@ -5963,11 +5980,13 @@
           if (stageBackdrop === "hall") {
             // Hall view: every wash is focused on the stage, as in the room;
             // FOH bars throw back towards it, stage pipes light it from above.
-            const tx = W * 0.3 + (cx / W) * (W * 0.4);
-            const ty = H * (0.66 + 0.05 * Math.min(1, yNorm / 0.3));
-            const half = Math.max(8, washHalfSpread * 0.45);
-            drawTaperedBeam(ctx, cx, trussY + 16, 8, tx, ty, half, r, g, b, intensity * 0.8);
-            if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.8);
+            // Back pipes land deep on the deck, FOH bars near the stage edge.
+            const depth = Math.min(1, yNorm / 0.42);
+            const tx = W * (0.27 + 0.04 * depth) + (cx / W) * (W * (0.46 - 0.08 * depth));
+            const ty = H * (0.615 + 0.09 * depth);
+            const half = Math.max(7, washHalfSpread * 0.36);
+            drawTaperedBeam(ctx, cx, trussY + 16, 6, tx, ty, half, r, g, b, intensity * 0.5);
+            if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.9);
           } else {
             drawTaperedBeam(ctx, cx, trussY + 16, 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
             if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
@@ -6009,6 +6028,26 @@
         ctx.translate(cx, trussY);
         ctx.scale(scale, scale);
 
+        // Lit lights get a soft halo round the lens so each one reads on its
+        // own, even when beams overlap.
+        if (intensity > 0.03) {
+          const lensY = isMoverMode(fx.mode) ? 26 : 19;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.16 * intensity).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(0, lensY, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.3 * intensity).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(0, lensY, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        const lens = intensity > 0.02
+          ? `rgb(${Math.min(255, r + 50)}, ${Math.min(255, g + 50)}, ${Math.min(255, b + 50)})`
+          : "#14141a";
+
         if (isMoverMode(fx.mode)) {
           const panNorm = (pan - 128) / 127;
           let headAngle = panNorm * (48 * Math.PI / 180);
@@ -6017,7 +6056,7 @@
             if (geom) headAngle = headAngle + (geom.angle - headAngle) * blend;
           }
 
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#525266";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.lineWidth = 2.5;
           ctx.beginPath();
           ctx.moveTo(-12, 4);
@@ -6029,24 +6068,24 @@
           ctx.save();
           ctx.translate(0, 16);
           ctx.rotate(-headAngle);
-          ctx.fillStyle = isSelected ? "#0284c7" : "#272732";
+          ctx.fillStyle = isSelected ? "#0284c7" : "#2c2f3a";
           ctx.fillRect(-9, -6, 18, 18);
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#4b4b5c";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.lineWidth = 1;
           ctx.strokeRect(-9, -6, 18, 18);
 
-          ctx.fillStyle = intensity > 0.02 ? `rgb(${r}, ${g}, ${b})` : "#14141a";
+          ctx.fillStyle = lens;
           ctx.beginPath();
           ctx.ellipse(0, 12, 8, 3.2, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         } else {
-          ctx.fillStyle = isSelected ? "#0ea5e9" : "#272732";
+          ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
           ctx.fillRect(-15, 4, 30, 14);
-          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#4b4b5c";
+          ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.strokeRect(-15, 4, 30, 14);
 
-          ctx.fillStyle = intensity > 0.02 ? `rgb(${r}, ${g}, ${b})` : "#14141a";
+          ctx.fillStyle = lens;
           ctx.beginPath();
           ctx.ellipse(0, 19, 12, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -12491,7 +12530,7 @@
     buildPreviewControls();
     if (!PAGE_FADERS_MODE) initStageCanvas();
     inspectorInit();
-    { const sel = document.getElementById("selStageBackdrop"); if (sel) sel.value = stageBackdrop; }
+    syncStageBackdropButton();
     updateCompactLayout();
     eqInit();
     audInit();

@@ -61,6 +61,24 @@ Ctrl+C stops both.
 `python app.py` still runs everything in one process, as before (no restart
 buttons in that mode).
 
+### Own app window
+
+To get the UI in its own window instead of a browser tab (no tabs or address
+bar, more screen for the rig):
+
+```bash
+python -m pip install pywebview   # once
+python run.py --window            # or -w
+```
+
+On Windows you can double-click `Light Controller.bat` instead: it starts the
+same thing with the console minimized (it uses `.venv` if there is one).
+Closing the window stops the engine and web server. The window uses the
+Microsoft WebView2 runtime that ships with Windows 10/11. If pywebview or
+WebView2 is missing (some debloated Windows installs remove WebView2), it
+opens your default browser instead and says why in the console; get WebView2
+from <https://developer.microsoft.com/microsoft-edge/webview2/>.
+
 Extra logging: `python run.py --verbose [LEVEL]` (or `-v`, or set `APP_VERBOSE`).
 
 ## Configuration
@@ -278,7 +296,8 @@ running server and Playwright.
 
 ```
 light-controller/
-├── run.py              Starts the DMX engine and web server, restarts either if it stops (entry point)
+├── run.py              Starts the DMX engine and web server, restarts either if it stops (entry point; --window for an app window)
+├── Light Controller.bat  Windows double-click launcher for `run.py --window`
 ├── app.py              DMX engine: QLC+ bridge, DMX loop, audio capture (also runs alone)
 ├── web.py              Web server: serves the UI and relays it to the engine
 ├── webstatic.py        Static UI file serving shared by app.py and web.py

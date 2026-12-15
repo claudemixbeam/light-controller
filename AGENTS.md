@@ -7,7 +7,7 @@ this repository. Read `README.md` first for what the app does and how to run it.
 
 | Path | What it is | Notes |
 | --- | --- | --- |
-| `run.py` | Launcher: starts `app.py --engine` and `web.py`, restarts whichever exits | Entry point (`python run.py`). |
+| `run.py` | Launcher: starts `app.py --engine` and `web.py`, restarts whichever exits | Entry point (`python run.py`). `--window` shows the UI in a pywebview window (supervisor moves to a thread; pywebview owns the main thread) and falls back to the default browser. `Light Controller.bat` launches it on Windows. |
 | `app.py` | DMX engine: QLC+ bridge, DMX loop, audio capture, `/ws` + `/api` | Also runs alone (`python app.py`). Large file: make targeted edits. |
 | `web.py`, `webstatic.py` | Web server that serves the UI and relays `/ws` and `/api/*` to the engine; shared static-file helpers | Must not import `app.py`, so it stays up while the engine restarts. |
 | `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py`, `audio_ml.py`, `audio_bands.py`, `beatclock.py` | Core modules (`dmx_output.py` holds the Art-Net, sACN and USB DMX backends; `audio_ml.py` the optional BeatNet/madmom/PANNs/YAMNet analysis; `audio_bands.py` the low-latency bass/mid/high analysis; `beatclock.py` the beat clock that kick flashes run on) | Imported flat (`import aim`). Keep them at the root. `audio_ml.py` must only import ML packages inside its worker threads. |

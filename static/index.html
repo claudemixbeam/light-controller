@@ -2135,6 +2135,42 @@
     ::-webkit-scrollbar-thumb { background: #2b2b35; border-radius: 99px; }
     @supports not (height: 100dvh) { .app { height: 100vh; } }
 
+    /* Hover help: one floating box shared by every [data-help] and [title]. */
+    .help-term {
+      text-decoration: underline dotted rgba(161,161,170,0.55);
+      text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: help;
+    }
+    .lc-tip {
+      position: fixed; left: 0; top: 0; z-index: 10000; max-width: 300px;
+      padding: 9px 12px 10px; border-radius: 10px;
+      background: #1c1c22; border: 1px solid #33333d; color: var(--text);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03) inset;
+      font-size: 0.76rem; line-height: 1.45; pointer-events: none;
+      opacity: 0; transform: translateY(var(--tip-shift, 4px));
+      transition: opacity 120ms ease, transform 160ms var(--tab-ease);
+    }
+    .lc-tip.is-open { opacity: 1; transform: translateY(0); }
+    .lc-tip.is-instant { transition: none; }
+    .lc-tip[data-side="below"] { --tip-shift: -4px; }
+    .lc-tip-title { font-weight: 650; font-size: 0.8rem; margin-bottom: 3px; }
+    .lc-tip-body { color: #c4c4cc; }
+    .lc-tip-title:only-child, .lc-tip-body:only-child { margin: 0; }
+    .lc-tip-eg {
+      margin-top: 7px; padding-top: 7px; border-top: 1px solid #2a2a33;
+      color: var(--muted); font-size: 0.72rem;
+    }
+    .lc-tip-eg code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #e4e4e7; font-size: 0.72rem;
+    }
+    .lc-tip-arrow {
+      position: absolute; width: 9px; height: 9px; background: #1c1c22;
+      border: 1px solid #33333d; transform: rotate(45deg);
+    }
+    .lc-tip[data-side="above"] .lc-tip-arrow { bottom: -5.5px; border-top: 0; border-left: 0; }
+    .lc-tip[data-side="below"] .lc-tip-arrow { top: -5.5px; border-bottom: 0; border-right: 0; }
+    @media (prefers-reduced-motion: reduce) { .lc-tip { transition: none; } }
+    @media (hover: none) { .help-term { text-decoration: none; cursor: inherit; } }
   </style>
 </head>
 <body>
@@ -11856,6 +11892,208 @@
       });
     }
 
+    // ---- Hover help -------------------------------------------------------
+    // One styled box replaces the browser's plain title tooltip. HELP_TIPS adds
+    // longer help to a control by id; its <label for> gets a dotted underline
+    // and shows the same help. Plain title="" attributes are upgraded too.
+    // [title, body, example] — example is optional and shown as code.
+    const HELP_TIPS = {
+      selOutputBackend: ["DMX output", "Where the app sends DMX. QLC+ 5 routes through QLC+ over WebSocket. Art-Net and sACN go over the network to a node. The USB options drive one DMX line from a dongle."],
+      inpArtnetIp: ["Art-Net node IP", "IP address of your Art-Net node or fixture. Leave it empty to broadcast to the whole local network. A fixed IP (unicast) is more reliable on busy or Wi-Fi networks.", "192.168.1.50 or 2.0.0.10"],
+      inpSacnIp: ["sACN unicast IP", "Leave it empty to multicast to 239.255.0.<universe>, which most sACN gear listens to. Enter a receiver's IP to send only to that device.", "192.168.1.60"],
+      inpUsbPort: ["USB serial port", "Serial port of the DMX dongle. Leave it empty to pick the first FTDI device automatically (ENTTEC dongles use FTDI chips).", "COM3 on Windows, /dev/ttyUSB0 on Linux"],
+      selUsbUniverse: ["USB universe", "A dongle drives one DMX line. Pick which app universe it outputs: universe 1 is channels 1 to 512, universe 2 is 513 to 1024, and so on."],
+      inpRefreshHz: ["Refresh rate", "DMX frames sent per second, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or fixture drops frames.", "40"],
+      btnOutputSave: ["Save and restart engine", "Saves these output settings and restarts only the DMX engine. Lights pause briefly; this page stays open."],
+      btnRestartEngine: ["Restart engine", "Restarts audio capture, the show and DMX output. Lights pause briefly; this page stays open. Needs the app started with python run.py."],
+      btnRestartWeb: ["Restart web server", "Restarts only the server behind this page. Lights keep running and the page reconnects by itself."],
+      webStatusDetail: ["Web server", "Serves this page and relays it to the DMX engine."],
+      pyStatusDetail: ["DMX engine", "The process that runs audio, the show and DMX output. It can restart while this page stays open."],
+      outputStatusDetail: ["Output", "The DMX output in use. Change it under Settings, Output."],
+      qlcStatusDetail: ["QLC+ 5", "WebSocket link to QLC+ on this computer (port 9999). Only needed when Output is QLC+ 5."],
+      configStatusDetail: ["Config", "Version of the live config. It goes up each time a config is uploaded or saved."],
+      telemetryStatusDetail: ["Telemetry", "Live levels and DMX values from the engine, about 30 times a second."],
+      selDecayCurve: ["Decay curve", "Shape of the fall after a peak. Exponential feels natural, Cubic fades softly, Logarithmic holds the punch longer, Linear drops at a constant rate."],
+      selBandMode: ["Band analysis", "How the sound is split into bass, mid and high. Filters react fastest. FFT is the classic method. Auto uses Filters when SciPy is installed, otherwise FFT."],
+      selAudioMode: ["Brightness mode", "Gentle wash + kick lift follows the bass and jumps on kicks. Bass kick accent only stays near the base glow and flashes harder on kicks."],
+      mlBeatTracker: ["Beat tracker", "ML model that follows the beat and tempo. Auto uses whichever one is installed (python setup_ml.py). Off saves CPU."],
+      mlBeatSource: ["Kick from", "What triggers kick flashes. Auto uses ML beats once the tracker locks on, otherwise the onset detector. The onset detector reacts to every hit with the least delay."],
+      mlClassifier: ["Sound tagger", "Tags the style of the music, which Auto scenes uses. PANNs is the larger model, YAMNet the lighter one. Install them with python setup_ml.py."],
+      aimStageWidth: ["Stage width", "Stage size from left to right, in metres. Aim uses it to turn a click on the stage into a real position."],
+      aimStageDepth: ["Stage depth", "Stage size from front to back, in metres."],
+      aimStageHeight: ["Truss height", "Height of the truss the heads hang from, in metres."],
+      aimGlide: ["Glide", "Time the heads take to ease into a new aim point. Lower is snappier."],
+      aimMaxSpeed: ["Max speed", "Speed limit for pan and tilt, in degrees per second. Lower it for heads that overshoot."],
+      aimCalFixture: ["Moving head", "The head these calibration values belong to."],
+      aimPanCenter: ["Pan centre", "Pan DMX value (0 to 255) at which the head faces the front of the stage.", "128"],
+      aimTiltDown: ["Tilt down", "Tilt DMX value (0 to 255) at which the head points straight down at the floor.", "230"],
+      aimPanTotal: ["Pan range", "Full pan travel of the fixture in degrees. Find it in the fixture manual.", "540"],
+      aimTiltTotal: ["Tilt range", "Full tilt travel of the fixture in degrees. Find it in the fixture manual.", "270"],
+      aimMountHeight: ["Mount height", "Height of this head above the floor, in metres. Leave it empty to use the truss height."],
+    };
+
+    const helpTip = { el: null, target: null, pending: null, timer: 0, lastHide: 0, observer: null };
+
+    function helpTipsInit() {
+      for (const [id, entry] of Object.entries(HELP_TIPS)) {
+        const control = document.getElementById(id);
+        if (!control) continue;
+        const holders = [control];
+        const label = document.querySelector(`label[for="${id}"]`);
+        if (label) holders.push(label);
+        // Status rows: the <dt> beside the value names it.
+        const dt = control.tagName === "DD" ? control.previousElementSibling : null;
+        if (dt) holders.push(dt);
+        for (const holder of holders) {
+          holder.dataset.helpId = id;
+          holder.removeAttribute("title");
+        }
+        const term = label ? (label.querySelector("span") || label) : dt;
+        if (term) term.classList.add("help-term");
+        // A wrapper's title (Audio sliders) would compete with the rich help.
+        const wrap = control.closest("[title]");
+        if (wrap && wrap !== control && wrap.contains(label || control)) {
+          entry[3] = wrap.getAttribute("title");
+          wrap.removeAttribute("title");
+        }
+      }
+      document.addEventListener("pointerover", helpTipOnOver);
+      document.addEventListener("pointerout", helpTipOnOut);
+      document.addEventListener("focusin", (e) => {
+        if (e.target.matches && e.target.matches(":focus-visible")) helpTipOnOver(e);
+      });
+      document.addEventListener("focusout", () => helpTipHide());
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") helpTipHide(); });
+      document.addEventListener("pointerdown", (e) => {
+        if (helpTip.target && !helpTip.target.matches("input, select, textarea")) helpTipHide();
+      });
+      // Only a scroll that moves the hovered control hides the tip; panels
+      // that auto-scroll (logs) elsewhere must not.
+      window.addEventListener("scroll", (e) => {
+        const t = helpTip.target;
+        if (t && (e.target === document || (e.target.contains && e.target.contains(t)))) helpTipHide();
+      }, true);
+    }
+
+    function helpTipHolder(node) {
+      while (node && node.nodeType === 1) {
+        if (node.dataset.helpId || node.dataset.tip || node.hasAttribute("title")) return node;
+        if (node.classList.contains("litegraph") || node.tagName === "CANVAS") return null;
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    function helpTipOnOver(e) {
+      if (e.pointerType === "touch") return;
+      const holder = helpTipHolder(e.target);
+      // Live text under the pointer re-fires pointerover; keep the same timer.
+      if (!holder || holder === helpTip.target || holder === helpTip.pending) return;
+      // Take over a plain title so the browser does not show its own box too.
+      if (holder.hasAttribute("title")) {
+        const text = holder.getAttribute("title");
+        holder.removeAttribute("title");
+        if (!text) return;
+        holder.dataset.tip = text;
+      }
+      clearTimeout(helpTip.timer);
+      // Moving from one tip straight to the next skips the delay.
+      const warm = helpTip.target || performance.now() - helpTip.lastHide < 400;
+      helpTip.pending = holder;
+      helpTip.timer = setTimeout(() => { helpTip.pending = null; helpTipShow(holder, warm); }, warm ? 0 : 350);
+    }
+
+    function helpTipOnOut(e) {
+      const holder = helpTipHolder(e.target);
+      if (!holder) return;
+      if (e.relatedTarget && holder.contains(e.relatedTarget)) return;
+      if (holder === document.activeElement) return;
+      if (holder === helpTip.pending) { clearTimeout(helpTip.timer); helpTip.pending = null; }
+      if (holder === helpTip.target) helpTipHide();
+    }
+
+    function helpTipContent(holder) {
+      const entry = holder.dataset.helpId ? HELP_TIPS[holder.dataset.helpId] : null;
+      const frag = document.createDocumentFragment();
+      const add = (cls, text) => {
+        const div = document.createElement("div");
+        div.className = cls;
+        div.textContent = text;
+        frag.appendChild(div);
+        return div;
+      };
+      if (entry) {
+        add("lc-tip-title", entry[0]);
+        add("lc-tip-body", entry[1]);
+        if (entry[3]) add("lc-tip-body", entry[3]);
+        if (entry[2]) {
+          const eg = add("lc-tip-eg", "Example: ");
+          const code = document.createElement("code");
+          code.textContent = entry[2];
+          eg.appendChild(code);
+        }
+      } else {
+        add("lc-tip-body", holder.dataset.tip || "");
+      }
+      return frag;
+    }
+
+    function helpTipShow(holder, instant) {
+      if (!holder.isConnected) return;
+      if (!helpTip.el) {
+        helpTip.el = document.createElement("div");
+        helpTip.el.id = "lcHelpTip";
+        helpTip.el.className = "lc-tip";
+        helpTip.el.setAttribute("role", "tooltip");
+        document.body.appendChild(helpTip.el);
+      }
+      const tip = helpTip.el;
+      if (helpTip.target && helpTip.target !== holder) helpTip.target.removeAttribute("aria-describedby");
+      helpTip.target = holder;
+      tip.replaceChildren(helpTipContent(holder));
+      const arrow = document.createElement("span");
+      arrow.className = "lc-tip-arrow";
+      tip.appendChild(arrow);
+      holder.setAttribute("aria-describedby", "lcHelpTip");
+      // Code may rewrite a title while it is shown (e.g. status buttons).
+      if (helpTip.observer) helpTip.observer.disconnect();
+      helpTip.observer = new MutationObserver(() => {
+        const text = holder.getAttribute("title");
+        if (text == null) return;
+        holder.removeAttribute("title");
+        holder.dataset.tip = text;
+        if (helpTip.target === holder && !holder.dataset.helpId) helpTipShow(holder, true);
+      });
+      helpTip.observer.observe(holder, { attributes: true, attributeFilter: ["title"] });
+
+      tip.classList.toggle("is-instant", !!instant);
+      tip.classList.remove("is-open");
+      const r = holder.getBoundingClientRect();
+      const box = tip.getBoundingClientRect();
+      const gap = 9, pad = 8;
+      const side = r.top - box.height - gap < pad && r.bottom + box.height + gap < innerHeight ? "below" : "above";
+      const left = Math.max(pad, Math.min(innerWidth - box.width - pad, r.left + r.width / 2 - box.width / 2));
+      const top = side === "above" ? r.top - box.height - gap : r.bottom + gap;
+      tip.dataset.side = side;
+      tip.style.left = `${Math.round(left)}px`;
+      tip.style.top = `${Math.round(top)}px`;
+      const arrowX = Math.max(12, Math.min(box.width - 12, r.left + r.width / 2 - left));
+      arrow.style.left = `${Math.round(arrowX - 5)}px`;
+      void tip.offsetWidth;
+      tip.classList.add("is-open");
+    }
+
+    function helpTipHide() {
+      clearTimeout(helpTip.timer);
+      helpTip.pending = null;
+      if (!helpTip.target) return;
+      helpTip.target.removeAttribute("aria-describedby");
+      helpTip.target = null;
+      helpTip.lastHide = performance.now();
+      if (helpTip.observer) { helpTip.observer.disconnect(); helpTip.observer = null; }
+      if (helpTip.el) helpTip.el.classList.remove("is-open");
+    }
+
     loadPreviewSettings();
     buildPreviewControls();
     if (!PAGE_FADERS_MODE) initStageCanvas();
@@ -11865,6 +12103,7 @@
     audInit();
     initSettingsTabs();
     initTabs();
+    helpTipsInit();
     perfSetup();
     onTesterModeChange();
     connectWs();

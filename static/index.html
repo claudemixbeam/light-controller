@@ -2617,9 +2617,9 @@
 
             <section class="aud-sec">
               <div class="aud-sec-head"><h3>Timing</h3></div>
-              <div class="aud-ctl" title="Holds the lights back to match the sound you hear (speaker, Bluetooth or room delay). 0 is fastest. Double-click to reset.">
+              <div class="aud-ctl" title="Holds the lights back to match the sound you hear (speaker, Bluetooth or room delay). Below 0 fires locked beats early, to make up for slow fixtures. Double-click to reset.">
                 <label for="rngLightDelay"><span>Light delay</span><span id="lblLightDelay" class="mono">0 ms</span></label>
-                <input id="rngLightDelay" type="range" min="0" max="300" step="5" value="0" data-default="0" oninput="pushAudioConfig()" />
+                <input id="rngLightDelay" type="range" min="-100" max="300" step="5" value="0" data-default="0" oninput="pushAudioConfig()" />
               </div>
               <div class="aud-ctl aud-ctl-select">
                 <label for="selBandMode"><span>Bands</span></label>
@@ -2651,7 +2651,7 @@
             </section>
 
             <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Kick</h3></div>
+              <div class="aud-sec-head"><h3>Kick</h3><span id="audBeatLock" class="aud-sec-note mono" title="Locked: flashes run on the beat grid, so every one lands at the same time. Hold: kicks stopped, the grid waits for them."></span></div>
               <div class="aud-ctl" title="How quickly the kick flash fades. Double-click to reset.">
                 <label for="rngBeatDecay"><span>Release</span><span id="lblBeatDecay" class="mono">0.84</span></label>
                 <input id="rngBeatDecay" type="range" min="0.55" max="0.99" step="0.01" value="0.84" data-default="0.84" oninput="pushAudioConfig()" />
@@ -3654,8 +3654,19 @@
       audUi.beatTimer = setTimeout(() => dot.classList.remove("is-on"), 90);
     }
 
+    function audSyncBeatLock(msg) {
+      const el = document.getElementById("audBeatLock");
+      if (!el) return;
+      const bpm = typeof msg.bpm === "number" ? msg.bpm : null;
+      let text = "";
+      if (bpm && msg.beat_lock === "locked") text = `${Math.round(bpm)} BPM locked`;
+      else if (bpm && msg.beat_lock === "hold") text = `${Math.round(bpm)} BPM hold`;
+      if (el.textContent !== text) el.textContent = text;
+    }
+
     function audOnTelemetry(msg) {
       if (typeof msg.audio_device === "string") audUi.device = msg.audio_device;
+      audSyncBeatLock(msg);
       const on = !!state.audio_enabled && state.audio_available !== false;
       const beat = on ? Number(msg.beat) || 0 : 0;
       const bass = on ? Number(msg.bass) || 0 : 0;

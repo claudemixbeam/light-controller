@@ -44,9 +44,10 @@ OPEN_DMX_BREAK_SEC = 0.0002  # spec minimum is 88 us
 OPEN_DMX_MAB_SEC = 0.00002  # spec minimum is 8 us
 FTDI_VENDOR_ID = 0x0403  # ENTTEC Open DMX and DMX USB Pro use FTDI chips
 USB_RETRY_SEC = 2.0
-# Shortest gap between two frames pushed by flush(): 50 Hz, just above the
-# engine's ~45 Hz, so every engine frame goes out without flooding nodes.
-FLUSH_MIN_GAP_SEC = 0.02
+# Shortest gap between two frames pushed by flush(). The engine runs at
+# ~45 Hz but moves one frame onto each locked beat (at least 10 ms after the
+# previous one), and that frame must go out at once.
+FLUSH_MIN_GAP_SEC = 0.01
 
 _BACKEND_ALIASES = {
     "e131": "sacn",

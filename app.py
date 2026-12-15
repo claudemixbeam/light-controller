@@ -23,6 +23,7 @@ from pydantic import BaseModel
 import aim
 import audio_bands
 import audio_ml
+import beatclock
 import dmx_output
 import nodegraph
 import spectrum
@@ -142,6 +143,9 @@ AUDIO_SETTLE_SEC = 0.15
 # Absolute per-channel pacing: at most one CH write per 50 ms (20 Hz).
 # The DMX frame rate stays ~45 Hz and the latest value always wins.
 CH_SEND_MIN_INTERVAL_SEC = 0.05
+# A change this large (a kick flash) skips the pacing above. Beats come at
+# most a few times a second, so this adds little QLC+ traffic.
+AUDIO_JUMP_DELTA = 40
 
 # All White overlay level (runtime-only feature; see state.white_universes).
 ALL_WHITE_LEVEL = 255
@@ -420,6 +424,49 @@ def kick_onset_ratio(sensitivity: float) -> float:
     return max(0.06, 0.36 - (s - 1.15) * 0.27)
 
 
+# The kick detector sees a kick this long after it starts (hop + filter
+# delay); clock beats are shown this much earlier to cancel it.
+BEAT_DETECT_LEAD_SEC = 0.008
+# After a kick onset, its bass peak is measured for this long (the clock
+# uses it to tell kicks from off-beat bass notes).
+BEAT_PEAK_WINDOW_SEC = 0.05
+# Light delay can go below zero only for clock (locked) beats, which are
+# predicted and can therefore be fired early.
+LIGHT_DELAY_MIN_MS = -100.0
+
+
+def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | None:
+    """Kick envelope at time ``t`` from the locked beat clock, or None.
+
+    ``clock`` is (next_beat, period, strength, tau, curve, until) published
+    by the audio thread while the clock is locked. Each grid beat is shown at
+    its grid time + ``offset``; the value decays from there, so every flash
+    has the same shape and the same timing, whenever the frame is rendered.
+    ``until`` (or None) is the last grid beat allowed to flash: after a
+    missed kick the clock holds off and the last flash just decays.
+    """
+    if clock is None:
+        return None
+    next_beat, period, strength, tau, curve, until = clock
+    x = t - offset
+    k = math.floor((x - next_beat) / period)
+    grid = next_beat + k * period
+    if until is not None and grid > until + 1e-6:
+        grid = until
+    age = max(0.0, x - grid)
+    return shape_envelope_curve(strength * math.exp(-age / max(1e-3, tau)), curve)
+
+
+def clock_next_show_time(clock: tuple | None, t: float, offset: float) -> float | None:
+    """When the next clock beat should be on stage (wall time), or None."""
+    if clock is None or clock[5] is not None:
+        return None
+    next_beat, period, *_rest = clock
+    x = t - offset
+    k = math.floor((x - next_beat) / period) + 1
+    return next_beat + k * period + offset
+
+
 def kick_release_tau(beat_decay: float) -> float:
     """Map Kick Release (0.55..0.99) to an exponential time constant (40..240 ms)."""
     d = max(0.55, min(0.99, float(beat_decay)))
@@ -481,8 +528,9 @@ LIGHT_DELAY_MAX_MS = 500.0
 
 
 def clamp_light_delay(value: Any) -> float:
-    """Light delay in ms, 0..500 (0 = lights as fast as possible)."""
-    return max(0.0, min(LIGHT_DELAY_MAX_MS, finite_float(value, 0.0)))
+    """Light delay in ms, -100..500. Below 0 only moves locked clock beats
+    earlier; everything else then runs as fast as possible."""
+    return max(LIGHT_DELAY_MIN_MS, min(LIGHT_DELAY_MAX_MS, finite_float(value, 0.0)))
 
 
 def normalize_band(raw: Any, default: tuple[float, float]) -> tuple[float, float]:
@@ -1091,6 +1139,12 @@ class RigState:
         self.high: float = 0.0
         self.beat: float = 0.0
         self.beat_count: int = 0
+        # Locked beat clock for the engine: (next_beat, period, strength,
+        # tau, curve), or None while it is not locked. Replaced atomically.
+        self.beat_clock: tuple | None = None
+        self.beat_bpm: float | None = None
+        # "locked" (flashes on the grid), "hold" (breakdown, grid kept) or "".
+        self.beat_lock: str = ""
         self.presence: float = 0.0
 
         self.functions: list[dict[str, Any]] = []
@@ -1593,6 +1647,9 @@ class QlcBridge:
                 due = (
                     force
                     or previous is None
+                    # A beat flash (big jump) goes out now, not up to 50 ms
+                    # later: pacing jitter made flashes land unevenly.
+                    or delta >= AUDIO_JUMP_DELTA
                     or (now - self._last_send_at.get(clamped_ch, 0.0))
                     >= CH_SEND_MIN_INTERVAL_SEC
                 )
@@ -2227,6 +2284,12 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     # Beats are counted here and published through the Light delay line.
     beat_total = state.beat_count
     delay_line = audio_bands.DelayLine()
+    # Beat clock (PLL): onsets and ML beats only steer it; once locked, the
+    # kick flash comes from the grid so its timing is the same every beat.
+    tracker = beatclock.BeatTracker()
+    clock_strength = 0.85
+    # Evenly spaced hop times (WASAPI hands over hops in bursts).
+    audio_clock: float | None = None
 
     while not stop_event.is_set():
         try:
@@ -2355,6 +2418,11 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         curve = state.decay_curve
                         now = time.monotonic()
                         last_audio_time = now
+                        if audio_clock is None or abs(now - audio_clock) > 0.25:
+                            audio_clock = now
+                        else:
+                            audio_clock += hop_dt
+                            audio_clock += 0.02 * (now - audio_clock)
                         # Hops arrive in bursts (one WASAPI packet holds
                         # several), so step envelopes by sample time.
                         dt = hop_dt
@@ -2409,13 +2477,28 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 threshold = kick_baseline * (1.0 + ratio)
                                 strength = (raw_bass - threshold) / (kick_baseline * ratio + 1e-6)
                                 pulse = min(0.98, 1.0 - math.exp(-max(0.0, strength)))
-                                if pulse > kick_env:
-                                    kick_env = pulse
+                                was_locked = tracker.locked
+                                holding = tracker.holding
+                                matched = tracker.observe(audio_clock, 1.0, raw_bass)
+                                if matched:
+                                    clock_strength += 0.3 * (pulse - clock_strength)
+                                # Locked: the clock flashes on the grid instead.
+                                # (The beat that completes the lock still
+                                # flashes here; the clock takes the next one.)
+                                # Holding a grid through a breakdown: only
+                                # onsets on that grid flash (not its bass line).
+                                if not was_locked and (matched or not holding):
+                                    if pulse > kick_env:
+                                        kick_env = pulse
+                                    if not ml_driving:
+                                        beat_total += 1
                                 onset = True
-                                if not ml_driving:
-                                    beat_total += 1
                                 if DEBUG_KICK:
                                     dbg_onsets += 1
+                            elif now - last_kick_time < BEAT_PEAK_WINDOW_SEC:
+                                # Onset size for the clock = its bass peak
+                                # (kicks peak well above off-beat bass notes).
+                                tracker.raise_strength(raw_bass)
                             if not onset:
                                 kick_env *= math.exp(-dt / kick_tau)
                             bass_history.append(raw_bass)
@@ -2436,19 +2519,51 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         # Kick envelope (and node beat hits) while trusted.
                         ml_env *= math.exp(-dt / kick_tau)
                         for strength in music.take_beats(now):
-                            if ml_driving:
+                            # ML beats are predicted on time: half-weight
+                            # observations for the clock.
+                            tracker.observe(now, 0.5, 0.5 * strength)
+                            if ml_driving and not tracker.locked:
                                 ml_env = max(ml_env, strength)
                                 beat_total += 1
+                        tracker.retempo(now)
+                        for _due in tracker.advance(now):
+                            beat_total += 1
+                        if rms < state.noise_gate and now - last_sound_time > 1.0:
+                            tracker.reset()
+                        if tracker.locked and tracker.period is not None:
+                            # A missed kick (breakdown, drop) stops the grid
+                            # flashes until a kick lands on the grid again.
+                            state.beat_clock = (
+                                tracker.next_beat,
+                                tracker.period,
+                                clock_strength,
+                                kick_tau,
+                                curve,
+                                None if tracker.driving else tracker.last_flashed,
+                            )
+                        else:
+                            state.beat_clock = None
+                        state.beat_bpm = tracker.bpm
+                        state.beat_lock = (
+                            "locked" if tracker.locked else "hold" if tracker.holding else ""
+                        )
+                        # The delay line below adds any positive Light delay,
+                        # so only the negative part (and the detector lead)
+                        # is applied here. dmx_loop recomputes it per frame.
+                        offset = min(0.0, state.light_delay_ms) / 1000.0 - BEAT_DETECT_LEAD_SEC
+                        clock_value = clock_beat_value(state.beat_clock, now, offset)
                         published = delay_line.push(
                             now,
                             (
                                 shape_envelope_curve(smooth_bass, curve),
                                 shape_envelope_curve(smooth_mid, curve),
                                 shape_envelope_curve(smooth_high, curve),
-                                shape_envelope_curve(ml_env if ml_driving else kick_env, curve),
+                                clock_value
+                                if clock_value is not None
+                                else shape_envelope_curve(ml_env if ml_driving else kick_env, curve),
                                 beat_total,
                             ),
-                            state.light_delay_ms / 1000.0,
+                            max(0.0, state.light_delay_ms) / 1000.0,
                         )
                         if published is not None:
                             (
@@ -2791,6 +2906,15 @@ def log_aim_head_status(
             vlog(1, f"[Aim] head {name}: {old} -> {status}", f"aim_head_{name}")
 
 
+# A frame moved onto a beat must be at least this far after the previous one.
+BEAT_FRAME_MIN_GAP_SEC = 0.01
+
+
+def beat_clock_offset() -> float:
+    """Where clock beats land relative to the grid: Light delay - detector lead."""
+    return state.light_delay_ms / 1000.0 - BEAT_DETECT_LEAD_SEC
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
     start_time = time.monotonic()
@@ -2801,6 +2925,11 @@ async def dmx_loop() -> None:
         next_frame += DMX_FRAME_SEC
         qlc.note_audio_state()
         now = time.monotonic()
+        # Locked beat clock: the Kick value comes from the grid at this exact
+        # frame time (the audio thread only updates it every hop).
+        clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
+        if clock_value is not None:
+            state.beat = clock_value
         phase = (now - start_time) * state.mh_sweep_speed
         aim_dt = max(0.0, min(0.25, now - last_aim_at))
         last_aim_at = now
@@ -2850,6 +2979,16 @@ async def dmx_loop() -> None:
                 if direct_output.active:
                     direct_output.flush()
 
+        # Put a frame exactly on the next clock beat, so the flash timing
+        # does not depend on where the beat falls between two frames.
+        beat_at = clock_next_show_time(state.beat_clock, now, beat_clock_offset())
+        # A beat just after the next regular frame stretches this wait a
+        # little instead (frames never come closer than the minimum gap).
+        if (
+            beat_at is not None
+            and now + BEAT_FRAME_MIN_GAP_SEC <= beat_at < next_frame + BEAT_FRAME_MIN_GAP_SEC
+        ):
+            next_frame = beat_at
         delay = next_frame - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
@@ -2911,6 +3050,11 @@ async def telemetry_loop() -> None:
             # Lets the Audio tab plot the wash dimmer with the same fade-out
             # the fixtures get when the music stops.
             "presence": round(state.presence, 3) if state.audio_enabled else 0.0,
+            # Beat clock: BPM shows only while it is locked or holding.
+            "beat_lock": state.beat_lock if state.audio_enabled else "",
+            "bpm": round(state.beat_bpm, 1)
+            if state.audio_enabled and state.beat_lock and state.beat_bpm
+            else None,
             "nodes_enabled": state.nodes.enabled,
             "nodes_fault": state.nodes.fault,
             "nodes_guard": state.nodes.guard_active,

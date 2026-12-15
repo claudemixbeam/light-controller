@@ -853,6 +853,50 @@ class ManualOverrideTests(unittest.TestCase):
         self.assertEqual(merged, [(1, 10), (2, 33)])
 
 
+class ReleaseManualChannelTests(unittest.TestCase):
+    """Desk double-click hands a channel back to the show."""
+
+    def setUp(self) -> None:
+        self._saved = dict(app.state.manual_channels)
+        self._audio = app.state.audio_enabled
+
+    def tearDown(self) -> None:
+        app.state.manual_channels.clear()
+        app.state.manual_channels.update(self._saved)
+        app.state.audio_enabled = self._audio
+
+    def test_engine_channel_is_released_without_zero(self) -> None:
+        app.state.audio_enabled = True
+        driven = sorted(app.state.engine_channel_keys())
+        self.assertTrue(driven)
+        universe, channel = driven[0]
+        global_ch = (universe - 1) * 512 + channel
+        app.state.set_manual_channel(global_ch, 200)
+        zeros = app.state.release_manual_channels([global_ch])
+        self.assertEqual(zeros, [])
+        self.assertNotIn((universe, channel), app.state.manual_channels)
+
+    def test_undriven_channel_is_released_to_zero(self) -> None:
+        app.state.audio_enabled = True
+        driven = app.state.engine_channel_keys()
+        free = next(ch for ch in range(1, 513) if (1, ch) not in driven)
+        app.state.set_manual_channel(free, 90)
+        self.assertEqual(app.state.release_manual_channels([free]), [(free, 0)])
+        self.assertNotIn((1, free), app.state.manual_channels)
+
+    def test_audio_off_releases_to_zero(self) -> None:
+        app.state.audio_enabled = False
+        driven = sorted(app.state.engine_channel_keys())
+        universe, channel = driven[0]
+        global_ch = (universe - 1) * 512 + channel
+        app.state.set_manual_channel(global_ch, 50)
+        self.assertEqual(app.state.release_manual_channels([global_ch]), [(global_ch, 0)])
+
+    def test_channel_without_override_is_ignored(self) -> None:
+        app.state.manual_channels.pop((1, 300), None)
+        self.assertEqual(app.state.release_manual_channels([300]), [])
+
+
 class ManualStickinessTests(unittest.IsolatedAsyncioTestCase):
     class ProbeBridge(app.QlcBridge):
         def __init__(self) -> None:

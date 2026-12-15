@@ -26,6 +26,7 @@ import audio_ml
 import dmx_output
 import nodegraph
 import spectrum
+import webstatic
 
 # `soundcard` is optional. It is missing on some installs and can raise more
 # than ImportError at import time (e.g. no audio server on Linux). Without it
@@ -56,6 +57,12 @@ NODES_FILE = CONFIG_DIR / "nodes.json"
 DEBUG_KICK = os.environ.get("LIGHTCONTROLLER_DEBUG") == "1"
 # Off by default; set APP_PERF=1 to print once-per-second telemetry send stats.
 APP_PERF = os.environ.get("APP_PERF") == "1"
+# Set by run.py: a restart request can simply exit, the launcher starts us again.
+SUPERVISED = os.environ.get("LC_SUPERVISED") == "1"
+# True when started as `app.py --engine` (behind web.py, no browser).
+ENGINE_MODE = False
+# The running uvicorn server, so a restart request can stop it cleanly.
+ENGINE_SERVER: Any = None
 
 
 def _read_verbose_env() -> int:
@@ -142,7 +149,10 @@ QLC_SEND_TIMEOUT_SEC = 0.5
 DMX_FRAME_SEC = 0.022
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "server": {"host": "127.0.0.1", "port": 8000, "open_browser": True},
+    # "port" is the web UI. With run.py the DMX engine (this file) runs on
+    # its own local "engine_port" and web.py serves the UI and relays to it,
+    # so either one can restart while the other keeps working.
+    "server": {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True},
     "qlc": {
         "ws_url": "ws://127.0.0.1:9999/qlcplusWS",
         "reconnect_interval_sec": 2.0,
@@ -2942,11 +2952,43 @@ def ml_status_payload(now: float | None = None) -> dict[str, Any]:
     return status
 
 
+def public_output_config() -> dict[str, Any]:
+    out = state.config.get("output") or {}
+    return {
+        "backend": dmx_output.normalize_backend(out.get("backend")),
+        "refresh_hz": out.get("refresh_hz", 40.0),
+        "artnet": {"target_ip": (out.get("artnet") or {}).get("target_ip", "")},
+        "sacn": {"unicast_ip": (out.get("sacn") or {}).get("unicast_ip", "")},
+        "usb": {
+            "port": (out.get("usb") or {}).get("port", ""),
+            "universe": (out.get("usb") or {}).get("universe", 1),
+        },
+    }
+
+
+def request_engine_restart(delay: float = 0.3) -> bool:
+    """Stop the engine so run.py starts it again. False when unsupervised."""
+    if not SUPERVISED or ENGINE_SERVER is None:
+        return False
+    server = ENGINE_SERVER
+
+    def stop() -> None:
+        print("[Engine] Restarting on request")
+        server.should_exit = True
+
+    # Give the reply a moment to reach the browser first.
+    threading.Timer(delay, stop).start()
+    return True
+
+
 def get_full_snapshot() -> dict[str, Any]:
     return {
         "type": "snapshot",
         "qlc_connected": state.qlc_connected,
         "output_backend": direct_output.backend if direct_output.active else "qlc",
+        # Saved output settings (take effect when the engine restarts).
+        "output_cfg": public_output_config(),
+        "supervised": SUPERVISED,
         "config_version": state.config_version,
         "config_source": state.config_source,
         "config_error": state.config_error,
@@ -3183,7 +3225,7 @@ async def lifespan(app: FastAPI):
     scene_task = asyncio.create_task(ml_scene_loop())
 
     srv = state.config["server"]
-    if srv.get("open_browser", True):
+    if srv.get("open_browser", True) and not ENGINE_MODE:
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{srv['host']}:{srv['port']}")).start()
 
     yield
@@ -3202,80 +3244,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="QLC+ 5 Stage Visualizer & DMX Studio", lifespan=lifespan)
 
 
-def static_file_path(name: str) -> Path | None:
-    """Look up a static file in static/ first, then the project root."""
-    for base in (STATIC_DIR, BASE_DIR):
-        candidate = base / name
-        if candidate.exists():
-            return candidate
-    return None
-
-
-def dashboard_index_path() -> Path | None:
-    return static_file_path("index.html")
-
-
-def service_worker_build_id() -> str:
-    """Cache-busting id for the offline shell.
-
-    Covers both the dashboard and the worker itself so editing either file
-    produces a new service-worker cache name.
-    """
-    parts: list[str] = []
-    for name in ("index.html", "sw.js"):
-        path = static_file_path(name)
-        if path is None:
-            continue
-        try:
-            st = path.stat()
-        except OSError:
-            continue
-        parts.append(f"{st.st_mtime_ns}-{st.st_size}")
-    return "_".join(parts) if parts else "dev"
+# Static UI files live in webstatic.py so web.py can serve them too.
+static_file_path = webstatic.static_file_path
+dashboard_index_path = webstatic.dashboard_index_path
+service_worker_build_id = webstatic.service_worker_build_id
+VENDOR_FILES = webstatic.VENDOR_FILES
 
 
 @app.get("/sw.js")
 async def serve_service_worker():
-    sw_path = static_file_path("sw.js")
-    if sw_path is None:
-        return Response("/* sw.js missing */", status_code=404, media_type="application/javascript")
-    try:
-        content = sw_path.read_text(encoding="utf-8").replace("__BUILD_ID__", service_worker_build_id())
-    except OSError:
-        return Response("/* sw.js unavailable */", status_code=500, media_type="application/javascript")
-    return Response(
-        content,
-        media_type="application/javascript",
-        headers={
-            "Cache-Control": "no-cache",
-            "Service-Worker-Allowed": "/",
-        },
-    )
-
-
-VENDOR_FILES = {
-    "litegraph.min.js": "text/javascript",
-    "litegraph.css": "text/css",
-}
+    return webstatic.service_worker_response()
 
 
 @app.get("/vendor/{name}")
 async def serve_vendor(name: str):
-    media_type = VENDOR_FILES.get(name)
-    if media_type is None:
-        return Response("", status_code=404)
-    path = STATIC_DIR / "vendor" / name
-    if not path.exists():
-        return Response("", status_code=404)
-    return FileResponse(path, media_type=media_type)
+    return webstatic.vendor_response(name)
 
 
 @app.get("/")
 async def serve_dashboard():
-    index = dashboard_index_path()
-    if index is not None:
-        return FileResponse(index)
-    return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
+    return webstatic.dashboard_response()
 
 
 @app.get("/api/state")
@@ -3742,6 +3730,39 @@ async def dashboard_ws(ws: WebSocket):
                     state.config["aim"] = copy.deepcopy(state.aim_config)
                 await ui_hub.broadcast(get_full_snapshot())
 
+            elif mtype == "set_output":
+                try:
+                    new_output = dmx_output.apply_output_settings(
+                        state.config.get("output"), msg.get("output") or {}
+                    )
+                except ValueError as exc:
+                    await ws.send_text(json.dumps({
+                        "type": "output_result", "ok": False, "error": str(exc),
+                    }))
+                    continue
+                new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                state.config["output"] = new_output
+                state.persist_runtime_to_config()
+                restarting = bool(msg.get("restart")) and request_engine_restart()
+                await ws.send_text(json.dumps({
+                    "type": "output_result",
+                    "ok": True,
+                    "error": None,
+                    "restarting": restarting,
+                    "supervised": SUPERVISED,
+                }))
+                await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "restart_engine":
+                restarting = request_engine_restart()
+                await ws.send_text(json.dumps({
+                    "type": "output_result",
+                    "ok": restarting,
+                    "error": None if restarting else "Start the app with run.py to restart the engine from here.",
+                    "restarting": restarting,
+                    "supervised": SUPERVISED,
+                }))
+
             elif mtype == "save_preset":
                 name = str(msg.get("name", "")).strip()
                 if name:
@@ -3790,13 +3811,32 @@ async def dashboard_ws(ws: WebSocket):
             state.nodes.buttons.clear()
 
 
-if __name__ == "__main__":
+def parse_engine_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--engine", action="store_true")
+    parser.add_argument("--port", type=int, default=None)
+    args, _unknown = parser.parse_known_args(argv)
+    return args
+
+
+def main() -> None:
+    global ENGINE_MODE, ENGINE_SERVER
     configure_verbose_from_argv()
+    args = parse_engine_args()
+    ENGINE_MODE = bool(args.engine)
     srv_cfg = state.config["server"]
-    uvicorn.run(
+    if ENGINE_MODE:
+        # Behind web.py: local only, the web server owns the public port.
+        host = "127.0.0.1"
+        port = int(args.port or srv_cfg.get("engine_port", 8001))
+        print(f"[Engine] DMX engine on http://{host}:{port} (UI via web.py)")
+    else:
+        host = srv_cfg["host"]
+        port = int(args.port or srv_cfg["port"])
+    config = uvicorn.Config(
         app,
-        host=srv_cfg["host"],
-        port=int(srv_cfg["port"]),
+        host=host,
+        port=port,
         log_level="warning",
         # Browser dashboard sockets can sleep/close without a close frame.
         # Uvicorn's keepalive pings then time out and log a noisy
@@ -3804,4 +3844,11 @@ if __name__ == "__main__":
         # dead clients, so disable server-side WebSocket pings.
         ws_ping_interval=None,
         ws_ping_timeout=None,
+        timeout_graceful_shutdown=2,
     )
+    ENGINE_SERVER = uvicorn.Server(config)
+    ENGINE_SERVER.run()
+
+
+if __name__ == "__main__":
+    main()

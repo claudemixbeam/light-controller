@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import app
+import webstatic
 import nodegraph
 
 # The legacy golden reference below was copied verbatim from the old
@@ -1121,8 +1122,8 @@ class StaticFileLookupTests(unittest.TestCase):
             (root / "index.html").write_text("root-index", encoding="utf-8")
             (static / "sw.js").write_text("static-sw", encoding="utf-8")
             (root / "sw.js").write_text("root-sw", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertEqual(app.dashboard_index_path(), static / "index.html")
                 self.assertEqual(app.static_file_path("sw.js"), static / "sw.js")
@@ -1141,8 +1142,8 @@ class StaticFileLookupTests(unittest.TestCase):
             static.mkdir()
             (static / "index.html").write_text("index", encoding="utf-8")
             (static / "sw.js").write_text("worker-one", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 first = app.service_worker_build_id()
                 (static / "sw.js").write_text("worker-two-longer", encoding="utf-8")
@@ -1156,8 +1157,8 @@ class StaticFileLookupTests(unittest.TestCase):
             static.mkdir()
             (root / "index.html").write_text("root-index", encoding="utf-8")
             (root / "sw.js").write_text("/* root __BUILD_ID__ */", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertEqual(app.dashboard_index_path(), root / "index.html")
                 self.assertEqual(app.static_file_path("sw.js"), root / "sw.js")
@@ -1174,8 +1175,8 @@ class StaticFileLookupTests(unittest.TestCase):
             root = Path(td)
             static = root / "static"
             static.mkdir()
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertIsNone(app.dashboard_index_path())
                 self.assertIsNone(app.static_file_path("sw.js"))

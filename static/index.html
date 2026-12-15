@@ -5178,6 +5178,7 @@
 
     function updateFixtureField(idx, key, val) {
       state.fixtures[idx][key] = val;
+      if (key === "focus") invalidateStageStatic();
       if (key === "truss_id") {
         const truss = state.trusses.find(t => t.id === val);
         if (truss) {
@@ -5265,6 +5266,13 @@
               placeholder="${aimInheritedHeight(fx).toFixed(1)}"
               onchange="updateFixtureHeight(${idx}, this)" />
           </div>` : ""}
+          <div class="field full">
+            <label>Aims at (hall view)</label>
+            <select onchange="updateFixtureField(${idx}, 'focus', this.value)">
+              ${[["stage", "Stage"], ["front", "Front of stage"], ["podium", "Podium"]].map(([v, t]) =>
+                `<option value="${v}" ${fixtureFocus(fx) === v ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
           <label class="field-check full">
             <input type="checkbox" ${fx.audio_sync ? "checked" : ""} onchange="updateFixtureField(${idx}, 'audio_sync', this.checked)" />
             Audio reactive
@@ -5647,6 +5655,33 @@
       requestStageDraw();
     }
 
+    // Where a wash lands in Hall view: on the stage deck (back pipes deep,
+    // front pipes near the edge), on the floor just in front of the stage, or
+    // on the podium at the left. fx.focus overrides the default by bar depth.
+    const HALL_PODIUM = { x: 0.14, y: 0.8 };
+
+    function fixtureFocus(fx) {
+      if (fx && (fx.focus === "stage" || fx.focus === "front" || fx.focus === "podium")) return fx.focus;
+      return getFixtureYNorm(fx) >= 0.35 ? "front" : "stage";
+    }
+
+    function hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread) {
+      const focus = fixtureFocus(fx);
+      const across = cx / W;
+      if (focus === "podium") {
+        return { tx: W * (HALL_PODIUM.x + (across - 0.5) * 0.03), ty: H * (HALL_PODIUM.y - 0.075), half: 9 };
+      }
+      if (focus === "front") {
+        return { tx: W * (0.25 + across * 0.5), ty: H * 0.775, half: Math.max(7, washHalfSpread * 0.3) };
+      }
+      const depth = Math.min(1, yNorm / 0.3);
+      return {
+        tx: W * (0.27 + 0.04 * depth) + across * (W * (0.46 - 0.08 * depth)),
+        ty: H * (0.62 + 0.085 * depth),
+        half: Math.max(7, washHalfSpread * 0.34)
+      };
+    }
+
     function syncStageBackdropButton() {
       const btn = document.getElementById("btnStageBackdrop");
       if (btn) btn.setAttribute("aria-pressed", stageBackdrop === "hall" ? "true" : "false");
@@ -5742,6 +5777,23 @@
         ctx.beginPath();
         ctx.arc(x, floorY + H * 0.022, 3, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Podium (lectern) on the floor, left of the stage.
+      {
+        const px = W * HALL_PODIUM.x, py = H * HALL_PODIUM.y;
+        const w0 = W * 0.04, w1 = W * 0.034, h = H * 0.075;
+        hallPoly(ctx, [[px - w0 / 2, py], [px + w0 / 2, py], [px + w1 / 2, py - h], [px - w1 / 2, py - h]], "#12141a");
+        line(0.26);
+        ctx.beginPath();
+        ctx.moveTo(px - w0 / 2, py); ctx.lineTo(px - w1 / 2, py - h); ctx.lineTo(px + w1 / 2, py - h); ctx.lineTo(px + w0 / 2, py);
+        ctx.stroke();
+        line(0.2);
+        seg(px - w1 / 2 - 4, py - h, px + w1 / 2 + 4, py - h - 4);
+        ctx.fillStyle = "rgba(148,163,184,0.45)";
+        ctx.font = "600 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("PODIUM", px, py + 13);
       }
 
       // House: seat rows as faint arcs either side of the centre aisle.
@@ -5980,11 +6032,7 @@
           if (stageBackdrop === "hall") {
             // Hall view: every wash is focused on the stage, as in the room;
             // FOH bars throw back towards it, stage pipes light it from above.
-            // Back pipes land deep on the deck, FOH bars near the stage edge.
-            const depth = Math.min(1, yNorm / 0.42);
-            const tx = W * (0.27 + 0.04 * depth) + (cx / W) * (W * (0.46 - 0.08 * depth));
-            const ty = H * (0.615 + 0.09 * depth);
-            const half = Math.max(7, washHalfSpread * 0.36);
+            const { tx, ty, half } = hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread);
             drawTaperedBeam(ctx, cx, trussY + 16, 6, tx, ty, half, r, g, b, intensity * 0.5);
             if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.9);
           } else {

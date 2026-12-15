@@ -79,7 +79,8 @@
       "mode": "BEAMSD",
       "truss_id": "stage_back",
       "x": 0.45,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "beam_r",
@@ -89,7 +90,8 @@
       "mode": "BEAMSD",
       "truss_id": "stage_mid",
       "x": 0.82,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_1",
@@ -99,7 +101,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.15,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_2",
@@ -109,7 +112,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.29,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_3",
@@ -119,7 +123,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.43,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_4",
@@ -129,7 +134,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.57,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_5",
@@ -139,7 +145,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.71,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_back_6",
@@ -149,7 +156,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_back",
       "x": 0.85,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_1",
@@ -159,7 +167,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.12,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_2",
@@ -169,7 +178,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.217,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_3",
@@ -179,7 +189,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.315,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_4",
@@ -189,7 +200,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.412,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_5",
@@ -199,7 +211,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.51,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_6",
@@ -209,7 +222,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.608,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_7",
@@ -219,7 +233,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.705,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_8",
@@ -229,7 +244,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.802,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_mid_9",
@@ -239,7 +255,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_mid",
       "x": 0.9,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_1",
@@ -249,7 +266,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.12,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_2",
@@ -259,7 +277,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.207,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_3",
@@ -269,7 +288,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.293,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_4",
@@ -279,7 +299,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.38,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_5",
@@ -289,7 +310,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.467,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_6",
@@ -299,7 +321,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.553,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_7",
@@ -309,7 +332,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.64,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_8",
@@ -319,7 +343,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.727,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_9",
@@ -329,7 +354,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.813,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "stage_front_10",
@@ -339,7 +365,8 @@
       "mode": "LEDPAR",
       "truss_id": "stage_front",
       "x": 0.9,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "stage"
     },
     {
       "id": "foh_2_1",
@@ -349,7 +376,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.12,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "podium"
     },
     {
       "id": "foh_2_2",
@@ -359,7 +387,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.182,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_3",
@@ -369,7 +398,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.243,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_4",
@@ -379,7 +409,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.305,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_5",
@@ -389,7 +420,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.366,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_6",
@@ -399,7 +431,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.428,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_7",
@@ -409,7 +442,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.489,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_8",
@@ -419,7 +453,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.551,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_9",
@@ -429,7 +464,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.612,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_10",
@@ -439,7 +475,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.674,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_11",
@@ -449,7 +486,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.735,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_12",
@@ -459,7 +497,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.797,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_13",
@@ -469,7 +508,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.858,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_2_14",
@@ -479,7 +519,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_2",
       "x": 0.92,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_1",
@@ -489,7 +530,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.12,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "podium"
     },
     {
       "id": "foh_1_2",
@@ -499,7 +541,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.167,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "podium"
     },
     {
       "id": "foh_1_3",
@@ -509,7 +552,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.214,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_4",
@@ -519,7 +563,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.261,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_5",
@@ -529,7 +574,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.308,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_6",
@@ -539,7 +585,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.355,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_7",
@@ -549,7 +596,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.402,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_8",
@@ -559,7 +607,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.449,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_9",
@@ -569,7 +618,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.496,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_10",
@@ -579,7 +629,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.544,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_11",
@@ -589,7 +640,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.591,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_12",
@@ -599,7 +651,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.638,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_13",
@@ -609,7 +662,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.685,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_14",
@@ -619,7 +673,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.732,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_15",
@@ -629,7 +684,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.779,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_16",
@@ -639,7 +695,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.826,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_17",
@@ -649,7 +706,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.873,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     },
     {
       "id": "foh_1_18",
@@ -659,7 +717,8 @@
       "mode": "LEDPAR",
       "truss_id": "foh_1",
       "x": 0.92,
-      "audio_sync": true
+      "audio_sync": true,
+      "focus": "front"
     }
   ],
   "trusses": [

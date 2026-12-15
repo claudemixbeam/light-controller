@@ -129,6 +129,13 @@ class EngineHelperTests(unittest.TestCase):
         self.assertEqual(fixtures[0]["start_addr"], 495)
         self.assertEqual(fixtures[0]["mode"], "BEAMSD")
 
+    def test_focus_kept_only_when_known(self):
+        trusses = [{"id": "truss_1", "y": 0.12}]
+        kept = app.normalize_fixtures([par(truss_id="truss_1", focus="Podium")], trusses)
+        self.assertEqual(kept[0]["focus"], "podium")
+        dropped = app.normalize_fixtures([par(truss_id="truss_1", focus="ceiling")], trusses)
+        self.assertNotIn("focus", dropped[0])
+
     def test_snapshot_lists_profiles(self):
         keys = {p["key"] for p in app.get_full_snapshot()["fixture_profiles"]}
         self.assertTrue({"RGB", "DRGBW", "MOVING", "BEAMSD", "LEDPAR"} <= keys)

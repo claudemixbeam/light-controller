@@ -355,6 +355,10 @@ def normalize_fixtures(raw_fixtures: list[Any], trusses: list[dict[str, Any]] | 
         }
         if isinstance(item.get("aim"), dict):
             fixture["aim"] = aim.normalize_calibration(item["aim"])
+        # Where the light is focused in the room (stage preview only).
+        focus = str(item.get("focus") or "").lower()
+        if focus in FIXTURE_FOCUS_TARGETS:
+            fixture["focus"] = focus
         normalized.append(fixture)
     return normalized
 
@@ -491,6 +495,10 @@ def channel_key(global_ch: int) -> tuple[int, int]:
     """Map a 1-based global DMX channel to its (universe, channel) pair."""
     ch = max(1, min(2048, int(global_ch)))
     return (ch - 1) // 512 + 1, (ch - 1) % 512 + 1
+
+
+# Focus targets a fixture can carry for the hall preview; absent = "stage".
+FIXTURE_FOCUS_TARGETS = ("stage", "front", "podium")
 
 
 def clamp_universe(universe: int) -> int:

@@ -10100,6 +10100,8 @@
         aimUi.hover = null;
         if (aimUi.pending) aimQueueSend(true);
       });
+      // No browser menu (Save image as...) on the plan.
+      canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
       if (typeof ResizeObserver === "function") {
         aimUi.resizeObserver = new ResizeObserver(() => aimResize());

@@ -16,6 +16,7 @@ ENTTEC DMX USB Pro API (label 6, "Output Only Send DMX Packet").
 from __future__ import annotations
 
 import asyncio
+import copy
 import socket
 import threading
 import time
@@ -43,6 +44,10 @@ OPEN_DMX_BREAK_SEC = 0.0002  # spec minimum is 88 us
 OPEN_DMX_MAB_SEC = 0.00002  # spec minimum is 8 us
 FTDI_VENDOR_ID = 0x0403  # ENTTEC Open DMX and DMX USB Pro use FTDI chips
 USB_RETRY_SEC = 2.0
+# Shortest gap between two frames pushed by flush(). The engine runs at
+# ~45 Hz but moves one frame onto each locked beat (at least 10 ms after the
+# previous one), and that frame must go out at once.
+FLUSH_MIN_GAP_SEC = 0.01
 
 _BACKEND_ALIASES = {
     "e131": "sacn",
@@ -98,6 +103,61 @@ def normalize_backend(value: Any) -> str:
     text = text.replace(" ", "").replace(".", "")
     text = _BACKEND_ALIASES.get(text, text)
     return text if text in BACKENDS else "qlc"
+
+
+def _check_ip(value: Any, allow_empty: bool) -> str:
+    text = str(value or "").strip()
+    if not text:
+        if allow_empty:
+            return ""
+        raise ValueError("an IP address is required")
+    try:
+        socket.inet_aton(text)
+    except OSError:
+        raise ValueError(f"{text!r} is not an IPv4 address") from None
+    if text.count(".") != 3:
+        raise ValueError(f"{text!r} is not an IPv4 address")
+    return text
+
+
+def apply_output_settings(current: dict[str, Any] | None, edit: dict[str, Any]) -> dict[str, Any]:
+    """Merge an output edit from the UI into the current output config.
+
+    Only the fields the Settings > Output pane edits are taken; everything
+    else (offsets, priority, protected channels...) is kept. Raises
+    ValueError with a user-facing message on a bad field.
+    """
+    out = copy.deepcopy(current or DEFAULT_OUTPUT_CONFIG)
+    if not isinstance(edit, dict):
+        raise ValueError("output settings must be an object")
+    if "backend" in edit:
+        raw = str(edit.get("backend") or "")
+        backend = normalize_backend(raw)
+        if backend == "qlc" and raw.strip().lower() not in ("qlc", "qlc+", ""):
+            raise ValueError(f"unknown output {raw!r}")
+        out["backend"] = backend
+    if "refresh_hz" in edit:
+        try:
+            hz = float(edit["refresh_hz"])
+        except (TypeError, ValueError):
+            raise ValueError("refresh rate must be a number") from None
+        if not 1.0 <= hz <= 44.0:
+            raise ValueError("refresh rate must be 1 to 44 Hz")
+        out["refresh_hz"] = hz
+    artnet = edit.get("artnet")
+    if isinstance(artnet, dict) and "target_ip" in artnet:
+        out.setdefault("artnet", {})["target_ip"] = _check_ip(artnet["target_ip"], allow_empty=False)
+    sacn = edit.get("sacn")
+    if isinstance(sacn, dict) and "unicast_ip" in sacn:
+        out.setdefault("sacn", {})["unicast_ip"] = _check_ip(sacn["unicast_ip"], allow_empty=True)
+    usb = edit.get("usb")
+    if isinstance(usb, dict):
+        usb_out = out.setdefault("usb", {})
+        if "port" in usb:
+            usb_out["port"] = str(usb.get("port") or "").strip()[:64]
+        if "universe" in usb:
+            usb_out["universe"] = clamp_usb_universe(usb["universe"])
+    return out
 
 
 def build_enttec_pro_packet(data: bytes | bytearray) -> bytes:
@@ -246,6 +306,10 @@ class DirectDmxOutput:
         self.last_error: str | None = None
         self.usb_port: str | None = None
         self.usb_connected: bool = False
+        # flush() sends an engine frame as soon as it is built; the refresh
+        # loop only fills gaps, so values are not re-sampled by a second clock.
+        self._last_send_at: float = 0.0
+        self._wake = threading.Event()
 
     @property
     def active(self) -> bool:
@@ -339,9 +403,25 @@ class DirectDmxOutput:
         sock.setblocking(False)
         return sock
 
+    def flush(self) -> None:
+        """Push the current buffers now (called right after each engine frame).
+
+        Network backends send at once unless the last send was under
+        FLUSH_MIN_GAP_SEC ago (the refresh loop then catches up). USB backends
+        wake their writer thread, which still respects the line timing.
+        """
+        if self.is_usb:
+            self._wake.set()
+            return
+        if self.backend not in NETWORK_BACKENDS:
+            return
+        if time.monotonic() - self._last_send_at >= FLUSH_MIN_GAP_SEC:
+            self.send_once()
+
     def send_once(self) -> int:
         if self.backend not in NETWORK_BACKENDS:
             return 0
+        self._last_send_at = time.monotonic()
         if self.sock is None:
             self.sock = self._open_socket()
         sent = 0
@@ -455,8 +535,14 @@ class DirectDmxOutput:
                     stop.wait(USB_RETRY_SEC)
                     continue
                 self.packets_sent += 1
+                # The line is busy with this frame; then wait for the next
+                # engine frame (flush) or the refresh interval, whichever is
+                # first, but never sooner than FLUSH_MIN_GAP_SEC.
                 elapsed = time.perf_counter() - started
-                stop.wait(max(0.001, max(interval, busy) - elapsed))
+                stop.wait(max(0.001, max(busy, FLUSH_MIN_GAP_SEC) - elapsed))
+                elapsed = time.perf_counter() - started
+                self._wake.wait(max(0.0, interval - elapsed))
+                self._wake.clear()
         finally:
             self.usb_connected = False
             if ser is not None:
@@ -486,7 +572,9 @@ class DirectDmxOutput:
             return
         try:
             while True:
-                self.send_once()
-                await asyncio.sleep(interval)
+                # Keep-alive refresh: engine frames arrive through flush().
+                if time.monotonic() - self._last_send_at >= interval * 0.9:
+                    self.send_once()
+                await asyncio.sleep(max(0.001, self._last_send_at + interval - time.monotonic()))
         finally:
             self.close()

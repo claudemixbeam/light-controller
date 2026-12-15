@@ -1,0 +1,260 @@
+"""Start the Light Controller as two processes and keep both running.
+
+    python run.py            # engine + web UI in a browser tab
+    python run.py --window   # same, but the UI opens in its own app window
+    python app.py            # old single-process mode, still works
+
+* ``app.py --engine`` is the DMX engine: audio capture, the show, QLC+ or
+  direct DMX output. It listens on ``server.engine_port`` (local only).
+* ``web.py`` serves the dashboard on ``server.port`` and relays to the engine.
+
+If either process exits (crash, or a restart from Settings), only that one is
+started again; the other keeps running. Lights keep going while the web
+server restarts, and the page stays loaded while the engine restarts.
+Ctrl+C stops both.
+
+``--window`` shows the UI in a frameless native window (pywebview, which
+uses Microsoft Edge WebView2 on Windows) instead of a browser tab; the top
+bar holds its own minimize/maximize/close buttons (appwindow.py). Closing the
+window stops the engine and web server. If pywebview is not installed, or
+the WebView2 runtime is missing on Windows, it opens the system's default
+browser instead; then close the console or press Ctrl+C to stop.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+# A process that dies this soon after starting counts as a crash loop.
+QUICK_EXIT_SEC = 5.0
+MIN_RESTART_DELAY_SEC = 0.5
+MAX_RESTART_DELAY_SEC = 10.0
+POLL_SEC = 0.2
+WINDOW_FLAGS = ("--window", "-w")
+WINDOW_TITLE = "Light Controller"
+
+
+class Child:
+    def __init__(self, name: str, args: list[str]) -> None:
+        self.name = name
+        self.args = args
+        self.proc: subprocess.Popen | None = None
+        self.started_at = 0.0
+        self.restart_at = 0.0
+        self.delay = MIN_RESTART_DELAY_SEC
+        self.starts = 0
+        self.env: dict[str, str] = {}
+
+    def start(self, extra_env: dict[str, str] | None = None) -> None:
+        extra_env = {**self.env, **(extra_env or {})}
+        env = dict(os.environ)
+        env["LC_SUPERVISED"] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
+        if self.starts:
+            # Only the very first web start may open a browser tab.
+            env["LC_NO_BROWSER"] = "1"
+        if extra_env:
+            env.update(extra_env)
+        self.proc = subprocess.Popen([sys.executable, *self.args], cwd=str(BASE_DIR), env=env)
+        self.started_at = time.monotonic()
+        self.starts += 1
+
+    def check(self, now: float) -> None:
+        """Restart the process if it has exited (with crash-loop backoff)."""
+        if self.proc is not None:
+            code = self.proc.poll()
+            if code is None:
+                if now - self.started_at > QUICK_EXIT_SEC:
+                    self.delay = MIN_RESTART_DELAY_SEC
+                return
+            ran = now - self.started_at
+            if ran < QUICK_EXIT_SEC:
+                self.delay = min(MAX_RESTART_DELAY_SEC, self.delay * 2)
+            else:
+                self.delay = MIN_RESTART_DELAY_SEC
+            print(f"[run] {self.name} exited (code {code}); restarting in {self.delay:.1f} s", flush=True)
+            self.proc = None
+            self.restart_at = now + self.delay
+            return
+        if now >= self.restart_at:
+            self.start()
+
+    def stop(self) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            return
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def build_children(argv: list[str], window: bool = False) -> list[Child]:
+    # Pass -v/--verbose and similar flags through to the engine.
+    web = Child("web", ["web.py"])
+    if window:
+        # The app window replaces the browser tab web.py would open.
+        web.env["LC_NO_BROWSER"] = "1"
+    return [Child("engine", ["app.py", "--engine", *argv]), web]
+
+
+def split_window_flag(argv: list[str]) -> tuple[list[str], bool]:
+    """Remove --window/-w from argv (the engine does not know it)."""
+    rest = [a for a in argv if a not in WINDOW_FLAGS]
+    return rest, len(rest) != len(argv)
+
+
+def dashboard_url() -> str:
+    """http://host:port of the web UI, from config/config.json `server`."""
+    host, port = "127.0.0.1", 8000
+    try:
+        raw = json.loads((BASE_DIR / "config" / "config.json").read_text(encoding="utf-8"))
+        srv = raw.get("server") or {}
+        host = str(srv.get("host") or host)
+        port = int(srv.get("port") or port)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    if host in ("0.0.0.0", "::", ""):
+        host = "127.0.0.1"
+    return f"http://{host}:{port}"
+
+
+def wait_for_web(url: str, timeout: float = 20.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1.0):
+                return True
+        except Exception:
+            time.sleep(0.25)
+    return False
+
+
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
+
+
+def open_default_browser(url: str, reason: str) -> None:
+    """Fallback when no app window can be shown: the system's default browser."""
+    print(f"[run] {reason}; opening {url} in your default browser.", flush=True)
+    webbrowser.open(url)
+
+
+def load_webview():
+    """Import pywebview, or return (None, reason) if it can't show a modern window."""
+    try:
+        import webview  # pywebview
+    except ImportError:
+        return None, "pywebview not installed (python -m pip install pywebview)"
+    if sys.platform == "win32":
+        # Without the WebView2 runtime (removed on some debloated Windows
+        # installs) pywebview silently falls back to the old IE engine,
+        # which can't run this UI. Use the default browser instead.
+        try:
+            from webview.platforms import winforms
+        except Exception as exc:  # pythonnet / .NET problems
+            return None, f"pywebview could not start ({exc})"
+        if getattr(winforms, "renderer", "") != "edgechromium":
+            return None, f"Microsoft WebView2 runtime not found (get it from {WEBVIEW2_URL})"
+    return webview, ""
+
+
+def supervise(children: list[Child], stop: threading.Event) -> None:
+    while not stop.is_set():
+        stop.wait(POLL_SEC)
+        now = time.monotonic()
+        for child in children:
+            if not stop.is_set():
+                child.check(now)
+
+
+def run_window(children: list[Child], url: str) -> None:
+    """Show the UI in a native window; the supervisor runs in a thread.
+
+    pywebview must own the main thread (a Windows/macOS GUI rule), so the
+    restart loop moves to a background thread here.
+    """
+    webview, reason = load_webview()
+    stop = threading.Event()
+    loop = threading.Thread(target=supervise, args=(children, stop), name="supervisor", daemon=True)
+    loop.start()
+    if not wait_for_web(url):
+        print(f"[run] Web server did not answer on {url} yet; opening the window anyway.", flush=True)
+    try:
+        if webview is not None:
+            try:
+                show_window(webview, url)
+                return
+            except Exception as exc:  # no GUI backend, display, etc.
+                reason = f"app window failed ({exc})"
+        open_default_browser(url, reason)
+        print("[run] Close this console or press Ctrl+C to stop.", flush=True)
+        while True:
+            time.sleep(1.0)
+    finally:
+        stop.set()
+        loop.join(timeout=2.0)
+
+
+def show_window(webview, url: str) -> None:
+    """Open the frameless app window and block until it is closed.
+
+    The page draws its own title bar buttons (see appwindow.WindowApi).
+    """
+    import appwindow
+
+    appwindow.set_app_user_model_id()
+    api = appwindow.WindowApi()
+    window = webview.create_window(
+        WINDOW_TITLE,
+        url,
+        js_api=api,
+        width=1400,
+        height=900,
+        min_size=(appwindow.MIN_WIDTH, appwindow.MIN_HEIGHT),
+        frameless=True,
+        easy_drag=False,
+        background_color="#0c0c10",
+        text_select=True,
+    )
+    api._attach(window)
+    print("[run] App window open. Closing it stops the engine and web server.", flush=True)
+    # private_mode=False keeps localStorage (UI prefs) between runs;
+    # storage_path keeps that profile inside the repo folder.
+    webview.start(
+        private_mode=False,
+        storage_path=str(BASE_DIR / ".webview"),
+        icon=appwindow.icon_path(),
+    )
+    print("[run] Window closed.", flush=True)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args, window = split_window_flag(list(sys.argv[1:] if argv is None else argv))
+    children = build_children(args, window=window)
+    for child in children:
+        child.start()
+    print("[run] Engine and web server started. Ctrl+C stops both.", flush=True)
+    try:
+        if window:
+            run_window(children, dashboard_url())
+        else:
+            stop = threading.Event()
+            supervise(children, stop)
+    except KeyboardInterrupt:
+        print("[run] Stopping...", flush=True)
+    finally:
+        for child in children:
+            child.stop()
+
+
+if __name__ == "__main__":
+    main()

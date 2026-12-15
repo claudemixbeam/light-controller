@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import app
+import webstatic
 import nodegraph
 
 # The legacy golden reference below was copied verbatim from the old
@@ -852,6 +853,50 @@ class ManualOverrideTests(unittest.TestCase):
         self.assertEqual(merged, [(1, 10), (2, 33)])
 
 
+class ReleaseManualChannelTests(unittest.TestCase):
+    """Desk double-click hands a channel back to the show."""
+
+    def setUp(self) -> None:
+        self._saved = dict(app.state.manual_channels)
+        self._audio = app.state.audio_enabled
+
+    def tearDown(self) -> None:
+        app.state.manual_channels.clear()
+        app.state.manual_channels.update(self._saved)
+        app.state.audio_enabled = self._audio
+
+    def test_engine_channel_is_released_without_zero(self) -> None:
+        app.state.audio_enabled = True
+        driven = sorted(app.state.engine_channel_keys())
+        self.assertTrue(driven)
+        universe, channel = driven[0]
+        global_ch = (universe - 1) * 512 + channel
+        app.state.set_manual_channel(global_ch, 200)
+        zeros = app.state.release_manual_channels([global_ch])
+        self.assertEqual(zeros, [])
+        self.assertNotIn((universe, channel), app.state.manual_channels)
+
+    def test_undriven_channel_is_released_to_zero(self) -> None:
+        app.state.audio_enabled = True
+        driven = app.state.engine_channel_keys()
+        free = next(ch for ch in range(1, 513) if (1, ch) not in driven)
+        app.state.set_manual_channel(free, 90)
+        self.assertEqual(app.state.release_manual_channels([free]), [(free, 0)])
+        self.assertNotIn((1, free), app.state.manual_channels)
+
+    def test_audio_off_releases_to_zero(self) -> None:
+        app.state.audio_enabled = False
+        driven = sorted(app.state.engine_channel_keys())
+        universe, channel = driven[0]
+        global_ch = (universe - 1) * 512 + channel
+        app.state.set_manual_channel(global_ch, 50)
+        self.assertEqual(app.state.release_manual_channels([global_ch]), [(global_ch, 0)])
+
+    def test_channel_without_override_is_ignored(self) -> None:
+        app.state.manual_channels.pop((1, 300), None)
+        self.assertEqual(app.state.release_manual_channels([300]), [])
+
+
 class ManualStickinessTests(unittest.IsolatedAsyncioTestCase):
     class ProbeBridge(app.QlcBridge):
         def __init__(self) -> None:
@@ -1121,8 +1166,8 @@ class StaticFileLookupTests(unittest.TestCase):
             (root / "index.html").write_text("root-index", encoding="utf-8")
             (static / "sw.js").write_text("static-sw", encoding="utf-8")
             (root / "sw.js").write_text("root-sw", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertEqual(app.dashboard_index_path(), static / "index.html")
                 self.assertEqual(app.static_file_path("sw.js"), static / "sw.js")
@@ -1141,8 +1186,8 @@ class StaticFileLookupTests(unittest.TestCase):
             static.mkdir()
             (static / "index.html").write_text("index", encoding="utf-8")
             (static / "sw.js").write_text("worker-one", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 first = app.service_worker_build_id()
                 (static / "sw.js").write_text("worker-two-longer", encoding="utf-8")
@@ -1156,8 +1201,8 @@ class StaticFileLookupTests(unittest.TestCase):
             static.mkdir()
             (root / "index.html").write_text("root-index", encoding="utf-8")
             (root / "sw.js").write_text("/* root __BUILD_ID__ */", encoding="utf-8")
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertEqual(app.dashboard_index_path(), root / "index.html")
                 self.assertEqual(app.static_file_path("sw.js"), root / "sw.js")
@@ -1174,8 +1219,8 @@ class StaticFileLookupTests(unittest.TestCase):
             root = Path(td)
             static = root / "static"
             static.mkdir()
-            with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(
-                app, "STATIC_DIR", static
+            with mock.patch.object(webstatic, "BASE_DIR", root), mock.patch.object(
+                webstatic, "STATIC_DIR", static
             ):
                 self.assertIsNone(app.dashboard_index_path())
                 self.assertIsNone(app.static_file_path("sw.js"))
@@ -1673,8 +1718,16 @@ class NodeGlueTests(unittest.TestCase):
         "min_brightness", "max_brightness", "kick_boost", "audio_mode",
         "color_floor_r", "color_floor_g", "color_floor_b", "white_channel_max",
         "mh_pan_range", "mh_tilt_range", "bass", "mid", "high", "beat", "presence",
-        "audio_enabled",
+        "audio_enabled", "fixtures",
     )
+    # The legacy reference below only knows the built-in modes, so compare on
+    # a fixed built-in rig instead of whatever config/config.json ships.
+    _LEGACY_RIG = [
+        {"id": "fx_1", "label": "Beam L", "universe": 1, "start_addr": 1, "mode": "MOVING", "x": 0.18, "y": 0.12, "audio_sync": True},
+        {"id": "fx_2", "label": "Wash L", "universe": 1, "start_addr": 8, "mode": "DRGBW", "x": 0.39, "y": 0.12, "audio_sync": True},
+        {"id": "fx_3", "label": "Wash R", "universe": 2, "start_addr": 1, "mode": "DRGBW", "x": 0.61, "y": 0.12, "audio_sync": True},
+        {"id": "fx_4", "label": "Beam R", "universe": 2, "start_addr": 6, "mode": "MOVING", "x": 0.82, "y": 0.12, "audio_sync": True},
+    ]
     _RUNTIME_ATTRS = (
         "enabled", "fault", "graph", "graph_rev", "compiled", "guard", "path",
         "raw_written",
@@ -1701,6 +1754,7 @@ class NodeGlueTests(unittest.TestCase):
         app.state.beat = 0.1
         app.state.presence = 0.9
         app.state.audio_enabled = True
+        app.state.fixtures = [dict(fx) for fx in self._LEGACY_RIG]
         app.state.nodes.enabled = False
         app.state.nodes.fault = None
         app.state.nodes.compiled = self._runtime_saved["compiled"]

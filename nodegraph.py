@@ -17,6 +17,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+import fixture_profiles  # stdlib-only, no app imports
+
 MAX_NODES = 128
 MAX_LINKS = 512
 MAX_GRAPH_BYTES = 256 * 1024
@@ -1170,7 +1172,7 @@ class _InputSpec:
 class _NodePlan:
     __slots__ = (
         "topo_idx", "node_id", "node_type", "node", "inputs", "holders",
-        "fn", "fixture_dep", "is_output", "channels",
+        "fn", "fixture_dep", "is_output", "channels", "muted", "mute_map",
     )
 
     def __init__(self, topo_idx, node, inputs, holders, fn, is_output) -> None:
@@ -1184,6 +1186,10 @@ class _NodePlan:
         self.fixture_dep = node["type"] == "input.current_look"
         self.is_output = is_output
         self.channels: tuple[int, ...] = ()
+        self.muted = bool(node.get("muted", False))
+        # Muted nodes: per output slot, (input slot to pass through or None,
+        # fallback value when nothing matches).
+        self.mute_map: tuple[tuple[int | None, Any], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -1691,15 +1697,47 @@ _EVALUATORS = {
 }
 
 
+def _eval_muted(plan, ctx, fixture_pair, args, state):
+    """Blender-style mute: pass a matching input straight through, else 0."""
+    outputs = []
+    for input_slot, fallback in plan.mute_map:
+        if input_slot is None:
+            outputs.append(copy.deepcopy(fallback))
+        else:
+            outputs.append(args[input_slot])
+    return outputs
+
+
+def _mute_map(entry: dict[str, Any]) -> tuple[tuple[int | None, Any], ...]:
+    """Pair the n-th output of a type with the n-th input of that type."""
+    inputs_by_type: dict[str, list[int]] = {}
+    for slot, input_def in enumerate(entry["inputs"]):
+        inputs_by_type.setdefault(input_def["type"], []).append(slot)
+    used: dict[str, int] = {}
+    mapping = []
+    for output_def in entry["outputs"]:
+        kind = output_def["type"]
+        candidates = inputs_by_type.get(kind, [])
+        count = used.get(kind, 0)
+        used[kind] = count + 1
+        if candidates:
+            mapping.append((candidates[min(count, len(candidates) - 1)], None))
+        elif kind == COLOR:
+            mapping.append((None, [0.0, 0.0, 0.0]))
+        else:
+            mapping.append((None, 0.0))
+    return tuple(mapping)
+
+
 def _matches_target(target: str, fx: dict[str, Any], index: int) -> bool:
     mode = fx.get("mode", "DRGBW")
     x = float(fx.get("x", 0.5))
     if target == "all":
         return True
     if target == "washes":
-        return mode != "MOVING"
+        return not fixture_profiles.is_moving(mode)
     if target == "heads":
-        return mode == "MOVING"
+        return fixture_profiles.is_moving(mode)
     if target == "left":
         return x < 0.5
     if target == "right":
@@ -1727,11 +1765,11 @@ class CompiledGraph:
         self._plans = plans
         self._by_id = by_id
         self._light_outputs = sorted(
-            (plan for plan in plans if plan.node_type == "output.light"),
+            (plan for plan in plans if plan.node_type == "output.light" and not plan.muted),
             key=lambda plan: plan.node_id,
         )
         self._dmx_outputs = sorted(
-            (plan for plan in plans if plan.node_type == "output.dmx"),
+            (plan for plan in plans if plan.node_type == "output.dmx" and not plan.muted),
             key=lambda plan: plan.node_id,
         )
         self._state: dict[tuple[int, Any], dict[str, Any]] = {}
@@ -1954,7 +1992,7 @@ class CompiledGraph:
             )
         holder.value = normalized
         plan.node["params"][key] = copy.deepcopy(normalized)
-        if new_channels is not None:
+        if new_channels is not None and not plan.muted:
             plan.channels = new_channels
         return normalized
 
@@ -2020,13 +2058,20 @@ def _normalize_node(raw: Any, catalog: dict[str, dict[str, Any]]) -> dict[str, A
                 input_def, copy.deepcopy(input_def["default"])
             )
 
-    return {
+    muted = raw.get("muted", False)
+    if not isinstance(muted, bool):
+        raise GraphError(f"node {node_id} muted must be true or false")
+
+    node = {
         "id": node_id,
         "type": node_type,
         "x": _coord(raw.get("x", 0.0)),
         "y": _coord(raw.get("y", 0.0)),
         "params": params,
     }
+    if muted:
+        node["muted"] = True
+    return node
 
 
 def _normalize_links(
@@ -2204,7 +2249,10 @@ def compile_graph(graph_json: Any, catalog: dict[str, dict[str, Any]] | None = N
         )
         if plan.fn is None and not is_output:
             raise GraphError(f"node type '{node['type']}' has no evaluator")
-        if node["type"] == "dmx.select":
+        if plan.muted and not is_output:
+            plan.fn = _eval_muted
+            plan.mute_map = _mute_map(entry)
+        if node["type"] == "dmx.select" and not plan.muted:
             try:
                 plan.channels = select_channels(
                     node["params"]["universe"],
@@ -2257,6 +2305,9 @@ def fixture_channels_from_values(fx: dict[str, Any], values: list[float]) -> lis
     offset = (int(fx["universe"]) - 1) * 512
     base = offset + int(fx["start_addr"])
     mode = fx.get("mode", "DRGBW")
+    if str(mode).upper() not in fixture_profiles.BUILTIN:
+        # Real fixtures from config/fixtures/*.R20 (BeamSD, LEDpar, ...).
+        return fixture_profiles.render(fx, values)
     dimmer, r, g, b, white, pan, tilt = values
 
     if mode == "RGB":
@@ -2605,7 +2656,6 @@ class NodeRuntime:
         live_ids = {fx.get("id", index) for index, fx in self._fixture_pairs}
         self._fixture_ids = live_ids
         protected: set[int] = set()
-        widths = {"RGB": 3, "DRGBW": 5, "MOVING": 7}
         for _index, fx in self._fixture_pairs:
             if fx.get("audio_sync", True):
                 continue
@@ -2614,7 +2664,7 @@ class NodeRuntime:
                 start = max(1, min(512, int(fx.get("start_addr", 1))))
             except (TypeError, ValueError):
                 continue
-            width = widths.get(str(fx.get("mode", "DRGBW")).upper(), 5)
+            width = fixture_profiles.width(fx.get("mode", "DRGBW"))
             base = (universe - 1) * 512 + start
             protected.update(base + offset for offset in range(width))
         self._protected_channels = protected

@@ -15,3 +15,7 @@ playwright-report/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Downloaded ML model files (PANNs weights, YAMNet cache)
+models/
+.webview/

@@ -7,9 +7,16 @@ this repository. Read `README.md` first for what the app does and how to run it.
 
 | Path | What it is | Notes |
 | --- | --- | --- |
-| `app.py` | FastAPI server, QLC+ bridge, DMX loop, audio capture | Entry point (`python app.py`). Large file: make targeted edits. |
-| `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py` | Core modules (`dmx_output.py` holds the Art-Net, sACN and USB DMX backends) | Imported flat (`import aim`). Keep them at the root. |
+| `run.py` | Launcher: starts `app.py --engine` and `web.py`, restarts whichever exits | Entry point (`python run.py`). `--window` shows the UI in a pywebview window (supervisor moves to a thread; pywebview owns the main thread) and falls back to the default browser. `Light Controller.bat` launches it on Windows. |
+| `appwindow.py`, `static/app-icon.ico/.png` | Frameless app window for `run.py --window`: `WindowApi` (minimize/maximize/close, drag, edge resize; Windows work-area maximize + taskbar AppUserModelID) and the taskbar icon | The page draws the buttons (`appWindow` script at the end of `index.html`, `body.app-window`). |
+| `app.py` | DMX engine: QLC+ bridge, DMX loop, audio capture, `/ws` + `/api` | Also runs alone (`python app.py`). Large file: make targeted edits. |
+| `web.py`, `webstatic.py` | Web server that serves the UI and relays `/ws` and `/api/*` to the engine; shared static-file helpers | Must not import `app.py`, so it stays up while the engine restarts. |
+| `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py`, `audio_ml.py`, `audio_bands.py`, `beatclock.py` | Core modules (`dmx_output.py` holds the Art-Net, sACN and USB DMX backends; `audio_ml.py` the optional BeatNet/madmom/PANNs/YAMNet analysis; `audio_bands.py` the low-latency bass/mid/high analysis; `beatclock.py` the beat clock that kick flashes run on) | Imported flat (`import aim`). Keep them at the root. `audio_ml.py` must only import ML packages inside its worker threads. |
+| `version.py` | App version (`__version__`) + short git commit, shown at the right end of the main tab bar | `webstatic.py` fills `__APP_VERSION__` in `index.html`. Bump on release. |
+| `setup_ml.py` | One-time ML setup: checks packages, `--install` runs pip, downloads model weights | User-facing command, so it lives at the root. Download logic lives in `audio_ml.fetch_panns`. |
 | `config/` | `config.json`, `presets.json`, `nodes.json` | Runtime data the app reads **and writes**. Paths are set in `app.py` (`CONFIG_DIR`). |
+| `config/fixtures/` | `.R20` fixture personalities, parsed by `fixture_profiles.py` into extra fixture modes | Read-only for the app. Use `fixture_profiles` helpers for channel offsets; don't assume pan=base, tilt=base+1. |
+| `models/` | Downloaded ML model files (PANNs in `models/panns/`, YAMNet cache in `models/tfhub/`) | Git-ignored, created on demand. Paths are set in `audio_ml.py` (`MODELS_DIR`); never write models to the home folder. |
 | `static/index.html` | The whole web UI in one file | Node tab code stays between the `NODE-UI-START` / `NODE-UI-END` markers. |
 | `static/vendor/` | Third-party code | **Never edit.** |
 | `tests/` | Python `unittest` suite | Imports the root modules; run from the repo root. |

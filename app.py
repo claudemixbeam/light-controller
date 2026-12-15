@@ -21,9 +21,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import aim
+import audio_bands
+import audio_ml
+import beatclock
 import dmx_output
+import fixture_profiles
 import nodegraph
 import spectrum
+import webstatic
 
 # `soundcard` is optional. It is missing on some installs and can raise more
 # than ImportError at import time (e.g. no audio server on Linux). Without it
@@ -49,11 +54,21 @@ CONFIG_DIR = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 PRESETS_FILE = CONFIG_DIR / "presets.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
+# Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
+FIXTURES_DIR = CONFIG_DIR / "fixtures"
+for _warning in fixture_profiles.load_directory(FIXTURES_DIR):
+    print(f"[Fixtures] {_warning}")
 
 # Off by default; set LIGHTCONTROLLER_DEBUG=1 to print once-per-second kick stats.
 DEBUG_KICK = os.environ.get("LIGHTCONTROLLER_DEBUG") == "1"
 # Off by default; set APP_PERF=1 to print once-per-second telemetry send stats.
 APP_PERF = os.environ.get("APP_PERF") == "1"
+# Set by run.py: a restart request can simply exit, the launcher starts us again.
+SUPERVISED = os.environ.get("LC_SUPERVISED") == "1"
+# True when started as `app.py --engine` (behind web.py, no browser).
+ENGINE_MODE = False
+# The running uvicorn server, so a restart request can stop it cleanly.
+ENGINE_SERVER: Any = None
 
 
 def _read_verbose_env() -> int:
@@ -133,6 +148,9 @@ AUDIO_SETTLE_SEC = 0.15
 # Absolute per-channel pacing: at most one CH write per 50 ms (20 Hz).
 # The DMX frame rate stays ~45 Hz and the latest value always wins.
 CH_SEND_MIN_INTERVAL_SEC = 0.05
+# A change this large (a kick flash) skips the pacing above. Beats come at
+# most a few times a second, so this adds little QLC+ traffic.
+AUDIO_JUMP_DELTA = 40
 
 # All White overlay level (runtime-only feature; see state.white_universes).
 ALL_WHITE_LEVEL = 255
@@ -140,7 +158,10 @@ QLC_SEND_TIMEOUT_SEC = 0.5
 DMX_FRAME_SEC = 0.022
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "server": {"host": "127.0.0.1", "port": 8000, "open_browser": True},
+    # "port" is the web UI. With run.py the DMX engine (this file) runs on
+    # its own local "engine_port" and web.py serves the UI and relays to it,
+    # so either one can restart while the other keeps working.
+    "server": {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True},
     "qlc": {
         "ws_url": "ws://127.0.0.1:9999/qlcplusWS",
         "reconnect_interval_sec": 2.0,
@@ -151,6 +172,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "audio": {
         "sample_rate": 48000,
         "block_size": 1024,
+        # Band levels update every hop (256 samples is ~5 ms at 48 kHz). The
+        # block_size window is still used for the FFT mode and the gate RMS.
+        "hop_size": audio_bands.DEFAULT_HOP,
+        # "auto" uses IIR band filters when SciPy is installed, else FFT.
+        "band_mode": "auto",
+        # Holds the lights back so they line up with sound from the speakers
+        # (loopback hears audio before speaker/Bluetooth/room delay).
+        "light_delay_ms": 0,
         "noise_gate": 0.004,
         "attack_rate": 0.32,
         "silence_hold_sec": 1.5,
@@ -163,7 +192,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "bins": 96,
             "tilt_db_per_oct": 3.0,
             "floor_db": -90.0,
+            "average_ms": 80.0,
         },
+        # Optional ML analysis (BeatNet / madmom beats, PANNs / YAMNet tags,
+        # automatic scenes). Missing packages leave the onset detector in charge.
+        "ml": copy.deepcopy(audio_ml.DEFAULT_CONFIG),
     },
     "lighting": {
         "audio_enabled": True,
@@ -195,6 +228,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_speed_deg_s": 300,
         "release_sec": 1.0,
         "follow_hold": True,
+        "target_height_m": 0.0,
+        "spread": "same",
+        # Ubali Hall room around the stage (guessed sizes; edit on the Aim tab).
+        "hall": {
+            "enabled": True,
+            "width_m": 16.0,
+            "front_m": 3.0,
+            "audience_m": 14.0,
+            "stage_height_m": 1.0,
+            "podium_x_m": -5.5,
+            "podium_z_m": 1.5,
+            "podium_height_m": 1.4,
+            "podium_radius_m": 0.6,
+            "guard_audience": False,
+        },
     },
     "fixtures": [
         {
@@ -277,6 +325,15 @@ def normalize_trusses(raw_trusses: list[Any] | None) -> list[dict[str, Any]]:
                 height_m = None
             if height_m is not None and math.isfinite(height_m):
                 truss["height_m"] = max(0.3, min(30.0, height_m))
+        raw_depth = item.get("depth_m")
+        if raw_depth is not None and not isinstance(raw_depth, bool):
+            try:
+                depth_m = float(raw_depth)
+            except (TypeError, ValueError):
+                depth_m = None
+            if depth_m is not None and math.isfinite(depth_m):
+                # Aim plan: metres from the back wall (FOH bars > stage depth).
+                truss["depth_m"] = max(0.0, min(100.0, depth_m))
         normalized.append(truss)
         if len(normalized) >= 5:
             break
@@ -322,6 +379,10 @@ def normalize_fixtures(raw_fixtures: list[Any], trusses: list[dict[str, Any]] | 
         }
         if isinstance(item.get("aim"), dict):
             fixture["aim"] = aim.normalize_calibration(item["aim"])
+        # Where the light is focused in the room (stage preview only).
+        focus = str(item.get("focus") or "").lower()
+        if focus in FIXTURE_FOCUS_TARGETS:
+            fixture["focus"] = focus
         normalized.append(fixture)
     return normalized
 
@@ -396,6 +457,49 @@ def kick_onset_ratio(sensitivity: float) -> float:
     return max(0.06, 0.36 - (s - 1.15) * 0.27)
 
 
+# The kick detector sees a kick this long after it starts (hop + filter
+# delay); clock beats are shown this much earlier to cancel it.
+BEAT_DETECT_LEAD_SEC = 0.008
+# After a kick onset, its bass peak is measured for this long (the clock
+# uses it to tell kicks from off-beat bass notes).
+BEAT_PEAK_WINDOW_SEC = 0.05
+# Light delay can go below zero only for clock (locked) beats, which are
+# predicted and can therefore be fired early.
+LIGHT_DELAY_MIN_MS = -100.0
+
+
+def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | None:
+    """Kick envelope at time ``t`` from the locked beat clock, or None.
+
+    ``clock`` is (next_beat, period, strength, tau, curve, until) published
+    by the audio thread while the clock is locked. Each grid beat is shown at
+    its grid time + ``offset``; the value decays from there, so every flash
+    has the same shape and the same timing, whenever the frame is rendered.
+    ``until`` (or None) is the last grid beat allowed to flash: after a
+    missed kick the clock holds off and the last flash just decays.
+    """
+    if clock is None:
+        return None
+    next_beat, period, strength, tau, curve, until = clock
+    x = t - offset
+    k = math.floor((x - next_beat) / period)
+    grid = next_beat + k * period
+    if until is not None and grid > until + 1e-6:
+        grid = until
+    age = max(0.0, x - grid)
+    return shape_envelope_curve(strength * math.exp(-age / max(1e-3, tau)), curve)
+
+
+def clock_next_show_time(clock: tuple | None, t: float, offset: float) -> float | None:
+    """When the next clock beat should be on stage (wall time), or None."""
+    if clock is None or clock[5] is not None:
+        return None
+    next_beat, period, *_rest = clock
+    x = t - offset
+    k = math.floor((x - next_beat) / period) + 1
+    return next_beat + k * period + offset
+
+
 def kick_release_tau(beat_decay: float) -> float:
     """Map Kick Release (0.55..0.99) to an exponential time constant (40..240 ms)."""
     d = max(0.55, min(0.99, float(beat_decay)))
@@ -417,6 +521,10 @@ def channel_key(global_ch: int) -> tuple[int, int]:
     return (ch - 1) // 512 + 1, (ch - 1) % 512 + 1
 
 
+# Focus targets a fixture can carry for the hall preview; absent = "stage".
+FIXTURE_FOCUS_TARGETS = ("stage", "front", "podium")
+
+
 def clamp_universe(universe: int) -> int:
     """Clamp a universe number to the four universes the bridge supports."""
     return max(1, min(4, int(universe)))
@@ -426,7 +534,8 @@ FIXTURE_CHANNEL_WIDTHS = {"RGB": 3, "DRGBW": 5, "MOVING": 7}
 
 
 def fixture_channel_width(mode: str) -> int:
-    return FIXTURE_CHANNEL_WIDTHS.get(str(mode).upper(), 5)
+    """Channel count of a mode: built-in layouts or a config/fixtures/*.R20 profile."""
+    return fixture_profiles.width(mode)
 
 
 def fixture_channel_keys(fixtures: list[dict[str, Any]]) -> set[tuple[int, int]]:
@@ -451,6 +560,15 @@ def finite_float(value: Any, default: float) -> float:
     except (TypeError, ValueError):
         return default
     return result if math.isfinite(result) else default
+
+
+LIGHT_DELAY_MAX_MS = 500.0
+
+
+def clamp_light_delay(value: Any) -> float:
+    """Light delay in ms, -100..500. Below 0 only moves locked clock beats
+    earlier; everything else then runs as fast as possible."""
+    return max(LIGHT_DELAY_MIN_MS, min(LIGHT_DELAY_MAX_MS, finite_float(value, 0.0)))
 
 
 def normalize_band(raw: Any, default: tuple[float, float]) -> tuple[float, float]:
@@ -896,6 +1014,10 @@ class QlcEditDetector:
                     fresh.add(global_ch)
         return fresh
 
+    def has_holds(self) -> bool:
+        """True while any universe has a tentative edit awaiting confirmation."""
+        return any(self._holds.values())
+
     def is_held(self, global_ch: int, now: float, max_age: float) -> bool:
         """Per-channel check for a send that is already in flight."""
         for candidates in self._holds.values():
@@ -1031,6 +1153,11 @@ class RigState:
         self.spectrum_wanted: bool = False
         self.spectrum_bins: tuple[int, ...] = ()
 
+        # Bumped whenever audio.ml changes; ml_scene_loop hands the new
+        # settings to the analyzer. active_scene names the automatic look.
+        self.ml_config_version: int = 0
+        self.active_scene: str | None = None
+
         self.apply_config_dict(self.config, initial=True)
 
         # Aim is runtime-only: a server restart always starts Off.
@@ -1050,6 +1177,12 @@ class RigState:
         self.high: float = 0.0
         self.beat: float = 0.0
         self.beat_count: int = 0
+        # Locked beat clock for the engine: (next_beat, period, strength,
+        # tau, curve), or None while it is not locked. Replaced atomically.
+        self.beat_clock: tuple | None = None
+        self.beat_bpm: float | None = None
+        # "locked" (flashes on the grid), "hold" (breakdown, grid kept) or "".
+        self.beat_lock: str = ""
         self.presence: float = 0.0
 
         self.functions: list[dict[str, Any]] = []
@@ -1062,6 +1195,23 @@ class RigState:
 
     def set_manual_channel(self, global_ch: int, value: int) -> None:
         self.manual_channels[channel_key(global_ch)] = max(0, min(255, int(value)))
+
+    def release_manual_channels(self, channels: list[int]) -> list[tuple[int, int]]:
+        """Drop desk overrides so the show drives these channels again.
+
+        Returns zeroes for released channels that nothing else drives, so a
+        channel with no engine owner goes dark instead of keeping the last
+        desk value.
+        """
+        driven = self.engine_channel_keys() if self.audio_enabled else set()
+        zeros: list[tuple[int, int]] = []
+        for global_ch in channels:
+            key = channel_key(global_ch)
+            if self.manual_channels.pop(key, None) is None:
+                continue
+            if key not in driven:
+                zeros.append(((key[0] - 1) * 512 + key[1], 0))
+        return zeros
 
     def clear_white_universe(self, universe: int) -> None:
         """Blackout for one universe also releases that universe's white."""
@@ -1177,6 +1327,11 @@ class RigState:
 
         self.sample_rate: int = int(finite_float(audio.get("sample_rate", 48000), 48000))
         self.block_size: int = int(finite_float(audio.get("block_size", 1024), 1024))
+        self.hop_size: int = audio_bands.normalize_hop(
+            audio.get("hop_size", audio_bands.DEFAULT_HOP), max(1024, self.block_size)
+        )
+        self.band_mode_setting: str = str(audio.get("band_mode", "auto"))
+        self.light_delay_ms: float = clamp_light_delay(audio.get("light_delay_ms", 0))
         self.noise_gate: float = finite_float(audio.get("noise_gate", 0.004), 0.004)
         self.silence_hold_sec: float = finite_float(audio.get("silence_hold_sec", 1.5), 1.5)
 
@@ -1188,6 +1343,10 @@ class RigState:
         self.spectrum_config: dict[str, Any] = spectrum.normalize_config(audio.get("spectrum"))
         self.config["audio"]["spectrum"] = copy.deepcopy(self.spectrum_config)
         self.spectrum_bins = tuple([0] * self.spectrum_config["bins"])
+
+        self.ml_config: dict[str, Any] = audio_ml.normalize_config(audio.get("ml"))
+        self.config["audio"]["ml"] = copy.deepcopy(self.ml_config)
+        self.ml_config_version += 1
 
         audio_enabled = bool(lighting.get("audio_enabled", True))
         self.audio_mode: str = str(lighting.get("audio_mode", "full"))
@@ -1217,6 +1376,10 @@ class RigState:
         self.mh_pan_range: float = finite_float(mh.get("pan_range", 75), 75.0)
         self.mh_tilt_range: float = finite_float(mh.get("tilt_range", 52), 52.0)
         self.mh_sweep_speed: float = finite_float(mh.get("sweep_speed", 1.2), 1.2)
+        # Slow copies of the audio envelopes that steer pan/tilt (see
+        # update_motion_envelopes). None = not running yet: use the raw ones.
+        self.mh_energy: float | None = None
+        self.mh_bass: float | None = None
 
         self.trusses: list[dict[str, Any]] = normalize_trusses(cfg.get("trusses"))
         self.config["trusses"] = copy.deepcopy(self.trusses)
@@ -1269,6 +1432,8 @@ class RigState:
     def persist_runtime_to_config(self, write_to_disk: bool = True) -> None:
         self.config["audio"]["noise_gate"] = round(self.noise_gate, 4)
         self.config["audio"]["attack_rate"] = round(self.attack_rate, 3)
+        self.config["audio"]["band_mode"] = self.band_mode_setting
+        self.config["audio"]["light_delay_ms"] = int(round(self.light_delay_ms))
         # Keep the user's choice on disk even while audio is held off.
         self.config["lighting"]["audio_enabled"] = self.audio_enabled or self.audio_resume_pending
         self.config["lighting"]["audio_mode"] = self.audio_mode
@@ -1285,6 +1450,7 @@ class RigState:
         self.config["trusses"] = copy.deepcopy(self.trusses)
         self.config["fixtures"] = copy.deepcopy(self.fixtures)
         self.config["aim"] = copy.deepcopy(self.aim_config)
+        self.config["audio"]["ml"] = copy.deepcopy(self.ml_config)
         self.config.setdefault("output", {})["protected_channels"] = copy.deepcopy(
             self.protected_channels
         )
@@ -1296,6 +1462,8 @@ class RigState:
 
 
 state = RigState()
+# Worker threads start in lifespan; until then (and in tests) it is inert.
+music = audio_ml.MusicAnalyzer(state.ml_config)
 
 
 class QlcBridge:
@@ -1538,6 +1706,9 @@ class QlcBridge:
                 due = (
                     force
                     or previous is None
+                    # A beat flash (big jump) goes out now, not up to 50 ms
+                    # later: pacing jitter made flashes land unevenly.
+                    or delta >= AUDIO_JUMP_DELTA
                     or (now - self._last_send_at.get(clamped_ch, 0.0))
                     >= CH_SEND_MIN_INTERVAL_SEC
                 )
@@ -1612,11 +1783,19 @@ class QlcBridge:
 
     def held_channels(self, now: float | None = None) -> set[int]:
         """Channels a pending QLC+ edit has temporarily removed from our output."""
+        # Fast path: with no pending edit there is nothing to hold, and the
+        # max-age lookup (env + fixture scan) would run every DMX frame.
+        if not self._detector.has_holds():
+            return set()
         if now is None:
             now = time.monotonic()
         return self._detector.held(now, self._hold_max_age())
 
     def is_held(self, global_ch: int, now: float | None = None) -> bool:
+        # Called once per channel per frame from set_channels; skip the
+        # max-age lookup entirely in the common no-hold case.
+        if not self._detector.has_holds():
+            return False
         if now is None:
             now = time.monotonic()
         return self._detector.is_held(global_ch, now, self._hold_max_age())
@@ -2098,10 +2277,15 @@ def step_band_envelope(
     curve: str,
     hold_until: float,
     now: float,
+    dt: float = audio_bands.REF_STEP_SEC,
 ) -> tuple[float, float]:
-    """Asymmetric attack / hold / release step with linear or exponential decay."""
+    """Asymmetric attack / hold / release step with linear or exponential decay.
+
+    ``attack`` and ``decay`` are per 1024-sample step at 48 kHz; ``dt`` is the
+    real step length, so the feel is the same at any hop size.
+    """
     if target >= current:
-        next_val = current + (target - current) * attack
+        next_val = current + (target - current) * audio_bands.per_ref_step(attack, dt)
         new_hold = now + (state.peak_hold_ms / 1000.0)
         return next_val, new_hold
 
@@ -2110,10 +2294,10 @@ def step_band_envelope(
 
     if curve == "linear":
         # Linear drop speed derived from release factor
-        drop_step = max(0.002, (1.0 - decay) * 0.65)
+        drop_step = max(0.002, (1.0 - decay) * 0.65) * (dt / audio_bands.REF_STEP_SEC)
         next_val = max(target, current - drop_step)
     else:
-        release_alpha = 1.0 - decay
+        release_alpha = audio_bands.per_ref_step(1.0 - decay, dt)
         next_val = current + (target - current) * release_alpha
 
     return next_val, hold_until
@@ -2137,8 +2321,18 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     # Onset-driven kick envelope (time-based) so sustained bass cannot saturate it.
     kick_baseline = 0.01
     kick_env = 0.0
+    # Kick envelope driven by ML beats (BeatNet / madmom) when they own it.
+    ml_env = 0.0
     last_kick_time = 0.0
-    prev_raw_bass = 0.0
+    # Bass levels over the last ~1024 samples: the kick rising edge compares
+    # against the level one reference step ago, as it did with whole blocks,
+    # so small hop-to-hop wiggles on a held bass note cannot retrigger it.
+    bass_history: list[float] = []
+    # Kick onsets come from a steep sub-bass band, with snares filtered out
+    # (audio_bands.KickDetector); ``kick_wait`` holds a cracking hit while
+    # its sub bass is measured: (clock time, pulse).
+    kicks: audio_bands.KickDetector | None = None
+    kick_wait: tuple[float, float] | None = None
     last_audio_time = 0.0
     presence = 0.0
     last_sound_time = 0.0
@@ -2151,6 +2345,15 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     dbg_last = 0.0
     last_logged_audio_status: str | None = None
     last_logged_audio_device: str | None = None
+    # Beats are counted here and published through the Light delay line.
+    beat_total = state.beat_count
+    delay_line = audio_bands.DelayLine()
+    # Beat clock (PLL): onsets and ML beats only steer it; once locked, the
+    # kick flash comes from the grid so its timing is the same every beat.
+    tracker = beatclock.BeatTracker()
+    clock_strength = 0.85
+    # Evenly spaced hop times (WASAPI hands over hops in bursts).
+    audio_clock: float | None = None
 
     while not stop_event.is_set():
         try:
@@ -2168,21 +2371,26 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
         rates_to_try = [state.sample_rate] + ([44100] if state.sample_rate != 44100 else [48000])
         block_size = max(1024, state.block_size)
-        window = np.hanning(block_size)
+        # Read short hops; the analysis window stays block_size long.
+        hop = min(state.hop_size, block_size)
 
         stream_ok = False
         last_open_error: Exception | None = None
         for active_rate in rates_to_try:
             if stop_event.is_set():
                 break
-            freqs = np.fft.rfftfreq(block_size, d=1.0 / active_rate)
             cached_version = -1
-            bass_mask = mid_mask = high_mask = None
+            band_mode = ""
+            bands: audio_bands.BandAnalyzer | None = None
+            hop_dt = hop / float(active_rate)
+            peak_fall = audio_bands.per_ref_factor(0.992, hop_dt)
+            last_spectrum_at = 0.0
             # Longer rolling window for the EQ analyzer; the 1024-sample band
             # analysis above is deliberately left untouched. Reset it when the
             # capture rate changes so old samples never cross rates.
             spectrum_ring = np.zeros(spectrum.WINDOW_SAMPLES, dtype=np.float64)
             spectrum_pos = 0
+            spectrum_analyzer = spectrum.SpectrumAnalyzer()
 
             try:
                 with loopback.recorder(samplerate=active_rate, channels=2, blocksize=block_size * 2) as mic:
@@ -2197,18 +2405,32 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         last_logged_audio_status = "capturing"
                         last_logged_audio_device = device_name
                     while not stop_event.is_set():
-                        if cached_version != state.config_version:
+                        wanted_mode = audio_bands.normalize_mode(state.band_mode_setting)
+                        if (
+                            bands is None
+                            or cached_version != state.config_version
+                            or band_mode != wanted_mode
+                        ):
                             cached_version = state.config_version
-                            bass_mask = (freqs >= state.bass_hz[0]) & (freqs <= state.bass_hz[1])
-                            mid_mask = (freqs > state.mid_hz[0]) & (freqs <= state.mid_hz[1])
-                            high_mask = (freqs > state.high_hz[0]) & (freqs <= state.high_hz[1])
+                            band_mode = wanted_mode
+                            bands = audio_bands.BandAnalyzer(
+                                active_rate,
+                                block_size,
+                                (state.bass_hz, state.mid_hz, state.high_hz),
+                                band_mode,
+                            )
+                            kicks = audio_bands.KickDetector(active_rate, block_size, band_mode)
+                            kick_wait = None
 
-                        data = mic.record(numframes=block_size)
-                        if data is None or len(data) != block_size:
+                        data = mic.record(numframes=hop)
+                        if data is None or len(data) != hop:
                             continue
 
                         mono = np.mean(data, axis=1)
-                        rms = float(np.sqrt(np.mean(mono ** 2)))
+                        # Raw band levels and the gate RMS over the last
+                        # block_size samples, refreshed every hop.
+                        raw_bass, raw_mid, raw_high, rms = bands.process(mono)
+                        raw_sub = kicks.process(mono)  # sub-bass level, for the snare test
 
                         chunk = mono[-spectrum_ring.size:]
                         n_new = chunk.size
@@ -2221,67 +2443,85 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                             spectrum_ring[: end - spectrum_ring.size] = chunk[first:]
                         spectrum_pos = end % spectrum_ring.size
 
-                        if state.spectrum_wanted:
+                        spectrum_now = time.monotonic()
+                        spectrum_dt = spectrum_now - last_spectrum_at
+                        # The spectrum is UI only: refresh it about once per
+                        # 1024 samples, not every hop.
+                        spectrum_due = spectrum_dt >= audio_bands.REF_STEP_SEC * 0.9
+                        if spectrum_due:
+                            last_spectrum_at = spectrum_now
+                            spectrum_dt = min(spectrum_dt, 0.25)
+                        if state.spectrum_wanted and not spectrum_due:
+                            pass  # between refreshes: keep the last bins
+                        elif state.spectrum_wanted:
                             if rms < state.noise_gate:
                                 bins = (0,) * int(state.spectrum_config["bins"])
+                                spectrum_analyzer.reset()
                             else:
                                 ordered = np.concatenate(
                                     (spectrum_ring[spectrum_pos:], spectrum_ring[:spectrum_pos])
                                 )
                                 bins = tuple(
-                                    spectrum.compute_spectrum_bins(
+                                    spectrum_analyzer.process(
                                         ordered,
                                         active_rate,
+                                        spectrum_dt,
                                         n_bins=int(state.spectrum_config["bins"]),
                                         floor_db=float(state.spectrum_config["floor_db"]),
                                         tilt_db_per_oct=float(
                                             state.spectrum_config["tilt_db_per_oct"]
                                         ),
+                                        average_ms=float(state.spectrum_config["average_ms"]),
                                     )
                                 )
                             # One atomic replacement with an immutable tuple.
                             state.spectrum_bins = bins
+                        else:
+                            spectrum_analyzer.reset()
 
                         decay = max(0.50, min(0.995, state.decay))
                         beat_decay = max(0.50, min(0.995, state.beat_decay))
                         attack = max(0.05, min(1.0, state.attack_rate))
                         curve = state.decay_curve
                         now = time.monotonic()
-                        dt = now - last_audio_time
                         last_audio_time = now
-                        if dt <= 0.0 or dt > 0.25:
-                            dt = 0.05
+                        if audio_clock is None or abs(now - audio_clock) > 0.25:
+                            audio_clock = now
+                        else:
+                            audio_clock += hop_dt
+                            audio_clock += 0.02 * (now - audio_clock)
+                        # Hops arrive in bursts (one WASAPI packet holds
+                        # several), so step envelopes by sample time.
+                        dt = hop_dt
                         # Peak Hold lengthens the kick tail instead of flat-holding it.
                         kick_tau = kick_release_tau(beat_decay) * (1.0 + state.peak_hold_ms / 1000.0)
+                        music.feed(mono, active_rate, now)
+                        ml_driving = music.drives_beat(now)
 
                         if rms < state.noise_gate:
                             smooth_bass, hold_bass = step_band_envelope(
-                                smooth_bass, 0.0, attack, decay, curve, hold_bass, now
+                                smooth_bass, 0.0, attack, decay, curve, hold_bass, now, dt
                             )
                             smooth_mid, hold_mid = step_band_envelope(
-                                smooth_mid, 0.0, attack, decay, curve, hold_mid, now
+                                smooth_mid, 0.0, attack, decay, curve, hold_mid, now, dt
                             )
                             smooth_high, hold_high = step_band_envelope(
-                                smooth_high, 0.0, attack, decay, curve, hold_high, now
+                                smooth_high, 0.0, attack, decay, curve, hold_high, now, dt
                             )
                             kick_env *= math.exp(-dt / kick_tau)
                             kick_baseline += (0.0 - kick_baseline) * (1.0 - math.exp(-dt / 2.0))
-                            prev_raw_bass = 0.0
+                            bass_history.clear()
                             if now - last_sound_time > state.silence_hold_sec:
-                                presence = max(0.0, presence - 0.025)
+                                presence = max(
+                                    0.0, presence - 0.025 * dt / audio_bands.REF_STEP_SEC
+                                )
                         else:
                             last_sound_time = now
-                            presence = min(1.0, presence + 0.08)
+                            presence = min(1.0, presence + 0.08 * dt / audio_bands.REF_STEP_SEC)
 
-                            block_spectrum = np.abs(np.fft.rfft(mono * window))
-
-                            raw_bass = float(np.mean(block_spectrum[bass_mask]))
-                            raw_mid = float(np.mean(block_spectrum[mid_mask]))
-                            raw_high = float(np.mean(block_spectrum[high_mask]))
-
-                            peak_bass = max(raw_bass, peak_bass * 0.992)
-                            peak_mid = max(raw_mid, peak_mid * 0.992)
-                            peak_high = max(raw_high, peak_high * 0.992)
+                            peak_bass = max(raw_bass, peak_bass * peak_fall)
+                            peak_mid = max(raw_mid, peak_mid * peak_fall)
+                            peak_high = max(raw_high, peak_high * peak_fall)
 
                             norm_bass = min(1.0, raw_bass / (peak_bass + 1e-6))
                             norm_mid = min(1.0, raw_mid / (peak_mid + 1e-6))
@@ -2289,41 +2529,147 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
                             kick_baseline += (raw_bass - kick_baseline) * (1.0 - math.exp(-dt / 1.2))
                             ratio = kick_onset_ratio(state.beat_sensitivity)
+                            steps_back = max(1, int(round(audio_bands.REF_STEP_SEC / dt)))
+                            prev_raw_bass = (
+                                bass_history[-steps_back] if len(bass_history) >= steps_back else 0.0
+                            )
+                            # Rise over the lowest level around one reference
+                            # step back: a new bass note over a sounding one
+                            # rises only a few dB, a kick much more.
+                            before = bass_history[-steps_back - 2:-steps_back + 1 or None]
+                            bass_rise_db = 20.0 * math.log10(
+                                (raw_bass + 1e-9) / ((min(before) if before else 0.0) + 1e-9)
+                            )
                             onset = False
+                            # A kick to act on this hop: (clock time, pulse).
+                            kick_hit: tuple[float, float] | None = None
                             if (
                                 raw_bass > kick_baseline * (1.0 + ratio)
                                 and raw_bass > prev_raw_bass * 1.03  # rising edge: no drone retriggers
                                 and norm_bass > 0.15
                                 and (now - last_kick_time) > 0.12
+                                and bass_rise_db >= audio_bands.KICK_MIN_RISE_DB
                             ):
                                 last_kick_time = now
                                 threshold = kick_baseline * (1.0 + ratio)
                                 strength = (raw_bass - threshold) / (kick_baseline * ratio + 1e-6)
                                 pulse = min(0.98, 1.0 - math.exp(-max(0.0, strength)))
-                                if pulse > kick_env:
-                                    kick_env = pulse
                                 onset = True
-                                state.beat_count += 1
+                                if kicks.onset(steps_back, raw_bass) == "kick":
+                                    kick_hit = (audio_clock, pulse)
+                                else:
+                                    # Snare or clap crack: a kick only if its sub
+                                    # bass gets as strong as the kicks' (kick +
+                                    # clap), decided KICK_CONFIRM_SEC later.
+                                    kick_wait = (audio_clock, pulse)
+                            elif now - last_kick_time < BEAT_PEAK_WINDOW_SEC:
+                                # Onset size for the clock = its bass peak
+                                # (kicks peak well above off-beat bass notes).
+                                tracker.raise_strength(raw_bass)
+                            verdict = kicks.poll()
+                            if verdict is not None and kick_wait is not None:
+                                # A cracking hit right on a running kick grid
+                                # is kick + clap (four on the floor), even
+                                # when that kick is softer than most.
+                                if verdict == "kick" or (
+                                    tracker.driving and tracker.on_grid(kick_wait[0])
+                                ):
+                                    kick_hit = kick_wait
+                                kick_wait = None
+                            if kick_hit is not None:
+                                hit_at, pulse = kick_hit
+                                was_locked = tracker.locked
+                                holding = tracker.holding
+                                matched = tracker.observe(hit_at, 1.0, raw_bass)
+                                if matched:
+                                    clock_strength += 0.3 * (pulse - clock_strength)
+                                # Locked: the clock flashes on the grid instead.
+                                # (The beat that completes the lock still
+                                # flashes here; the clock takes the next one.)
+                                # Holding a grid through a breakdown: only
+                                # onsets on that grid flash (not its bass line).
+                                if not was_locked and (matched or not holding):
+                                    if pulse > kick_env:
+                                        kick_env = pulse
+                                    if not ml_driving:
+                                        beat_total += 1
                                 if DEBUG_KICK:
                                     dbg_onsets += 1
-                            if not onset:
+                            if not onset and kick_hit is None:
                                 kick_env *= math.exp(-dt / kick_tau)
-                            prev_raw_bass = raw_bass
+                            bass_history.append(raw_bass)
+                            if len(bass_history) > 16:
+                                del bass_history[:-16]
 
                             smooth_bass, hold_bass = step_band_envelope(
-                                smooth_bass, norm_bass, attack, decay, curve, hold_bass, now
+                                smooth_bass, norm_bass, attack, decay, curve, hold_bass, now, dt
                             )
                             smooth_mid, hold_mid = step_band_envelope(
-                                smooth_mid, norm_mid, attack, decay, curve, hold_mid, now
+                                smooth_mid, norm_mid, attack, decay, curve, hold_mid, now, dt
                             )
                             smooth_high, hold_high = step_band_envelope(
-                                smooth_high, norm_high, attack, decay, curve, hold_high, now
+                                smooth_high, norm_high, attack, decay, curve, hold_high, now, dt
                             )
 
-                        state.bass = shape_envelope_curve(smooth_bass, curve)
-                        state.mid = shape_envelope_curve(smooth_mid, curve)
-                        state.high = shape_envelope_curve(smooth_high, curve)
-                        state.beat = shape_envelope_curve(kick_env, curve)
+                        # ML beats are always drained; they drive the Kick
+                        # envelope (and node beat hits) only when Kick from
+                        # is "ML beats": a beat tracker pulses every beat,
+                        # snare beats and empty ones included, so it is not
+                        # fed to the kick clock either.
+                        ml_env *= math.exp(-dt / kick_tau)
+                        for strength in music.take_beats(now):
+                            if ml_driving:
+                                ml_env = max(ml_env, strength)
+                                beat_total += 1
+                        tracker.retempo(now)
+                        for _due in tracker.advance(now):
+                            if not ml_driving:
+                                beat_total += 1
+                        if rms < state.noise_gate and now - last_sound_time > 1.0:
+                            tracker.reset()
+                        if tracker.locked and tracker.period is not None and not ml_driving:
+                            # A missed kick (breakdown, drop) stops the grid
+                            # flashes until a kick lands on the grid again.
+                            state.beat_clock = (
+                                tracker.next_beat,
+                                tracker.period,
+                                clock_strength,
+                                kick_tau,
+                                curve,
+                                None if tracker.driving else tracker.last_flashed,
+                            )
+                        else:
+                            state.beat_clock = None
+                        state.beat_bpm = tracker.bpm
+                        state.beat_lock = (
+                            "locked" if tracker.locked else "hold" if tracker.holding else ""
+                        )
+                        # The delay line below adds any positive Light delay,
+                        # so only the negative part (and the detector lead)
+                        # is applied here. dmx_loop recomputes it per frame.
+                        offset = min(0.0, state.light_delay_ms) / 1000.0 - BEAT_DETECT_LEAD_SEC
+                        clock_value = clock_beat_value(state.beat_clock, now, offset)
+                        published = delay_line.push(
+                            now,
+                            (
+                                shape_envelope_curve(smooth_bass, curve),
+                                shape_envelope_curve(smooth_mid, curve),
+                                shape_envelope_curve(smooth_high, curve),
+                                clock_value
+                                if clock_value is not None
+                                else shape_envelope_curve(ml_env if ml_driving else kick_env, curve),
+                                beat_total,
+                            ),
+                            max(0.0, state.light_delay_ms) / 1000.0,
+                        )
+                        if published is not None:
+                            (
+                                state.bass,
+                                state.mid,
+                                state.high,
+                                state.beat,
+                                state.beat_count,
+                            ) = published
                         state.presence = presence
                         if DEBUG_KICK:
                             dbg_frames += 1
@@ -2433,13 +2779,25 @@ def current_look_values(
 
     pan_byte = 128
     tilt_byte = 128
-    if mode == "MOVING":
-        energy = max(0.10, state.mid * 0.55 + state.bass * 0.25)
+    profile = fixture_profiles.get(mode)
+    if profile.moving:
+        # Pan/tilt follow the smoothed envelopes: the raw ones jump every
+        # kick, which made the heads jerk instead of sweep.
+        energy = state.mh_energy
+        if energy is None:
+            energy = mh_raw_energy()
+        bass = state.bass if state.mh_bass is None else state.mh_bass
         direction = 1 if index % 2 == 0 else -1
         pan = int(128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1))
-        tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - state.bass * 20)
+        tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20)
         pan_byte = max(0, min(255, pan))
         tilt_byte = max(0, min(255, tilt))
+        if "pan_fine" in profile.roles or "tilt_fine" in profile.roles:
+            # 16-bit heads: keep the fraction so the fine channel moves too.
+            pan_f = 128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1)
+            tilt_f = 140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20
+            pan_byte = max(0.0, min(255.0, pan_f))
+            tilt_byte = max(0.0, min(255.0, tilt_f))
 
     return (
         dim / 255.0,
@@ -2450,6 +2808,49 @@ def current_look_values(
         pan_byte / 255.0,
         tilt_byte / 255.0,
     )
+
+
+# Moving-head motion smoothing. A real head is a motor with inertia: feeding it
+# envelopes that jump on every kick (energy scales the sweep width, bass dips
+# the tilt by up to 20 bytes in one frame) makes it lurch and stutter. These
+# time constants keep the music feel but give the motors a path they can track.
+MH_ENERGY_RISE_SEC = 0.35
+MH_ENERGY_FALL_SEC = 1.2
+MH_BASS_TAU_SEC = 0.15
+
+
+def mh_raw_energy() -> float:
+    return max(0.10, state.mid * 0.55 + state.bass * 0.25)
+
+
+def _ease(current: float | None, target: float, dt: float, tau: float) -> float:
+    if current is None or not math.isfinite(current):
+        return target
+    if dt <= 0.0:
+        return current
+    return current + (target - current) * (1.0 - math.exp(-dt / tau))
+
+
+def update_motion_envelopes(dt: float) -> None:
+    """Advance the smoothed pan/tilt envelopes by one DMX frame."""
+    raw = mh_raw_energy()
+    current = state.mh_energy
+    tau = MH_ENERGY_RISE_SEC if current is None or raw > current else MH_ENERGY_FALL_SEC
+    state.mh_energy = _ease(current, raw, dt, tau)
+    state.mh_bass = _ease(state.mh_bass, state.bass, dt, MH_BASS_TAU_SEC)
+
+
+def moving_head_motion_channels(fixtures: list[dict[str, Any]]) -> set[int]:
+    """Global pan/tilt channel numbers of every MOVING fixture."""
+    channels: set[int] = set()
+    for fixture in fixtures:
+        if not fixture_profiles.is_moving(fixture.get("mode")):
+            continue
+        try:
+            channels.update(fixture_profiles.motion_channels(fixture))
+        except (TypeError, ValueError):
+            continue
+    return channels
 
 
 def compute_fixture_channels(fx: dict[str, Any], index: int, phase: float) -> list[tuple[int, int]]:
@@ -2464,6 +2865,9 @@ def all_white_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
     """
     base = (int(fixture.get("universe", 1)) - 1) * 512 + int(fixture.get("start_addr", 1))
     mode = str(fixture.get("mode", "")).upper()
+    if mode not in fixture_profiles.BUILTIN:
+        roles = fixture_profiles.get(mode).roles
+        return tuple(base + roles[role] for role in ("dimmer", "r", "g", "b", "w") if role in roles)
     if mode == "RGB":
         return (base, base + 1, base + 2)
     if mode == "MOVING":
@@ -2489,7 +2893,21 @@ def all_white_frame(
                 continue
             seen.add(channel)
             frame.append((channel, level))
+        for channel, value in fixture_hold_channels(fixture):
+            if channel in seen:
+                continue
+            seen.add(channel)
+            frame.append((channel, value))
     return frame
+
+
+def fixture_hold_channels(fixture: dict[str, Any]) -> list[tuple[int, int]]:
+    """Fixed channels of an R20 fixture (shutter open, wheels home) so white shows."""
+    profile = fixture_profiles.get(fixture.get("mode"))
+    if not profile.defaults:
+        return []
+    base = fixture_profiles.base_channel(fixture)
+    return [(base + offset, value) for offset, value in profile.defaults]
 
 
 def all_white_release_frame(
@@ -2541,6 +2959,8 @@ def apply_all_white(
             continue
         for channel in all_white_channels_for_fixture(fixture):
             values[channel] = ALL_WHITE_LEVEL
+        for channel, value in fixture_hold_channels(fixture):
+            values.setdefault(channel, value)
     return list(values.items())
 
 
@@ -2551,14 +2971,18 @@ def apply_manual_channels(
     """Overlay manual per-channel values on an audio frame, in place."""
     if not manual:
         return updates
+    # Index the frame once so each override is O(1) instead of a scan of the
+    # whole frame (a full desk of faders made this O(manual * frame)).
+    positions: dict[int, list[int]] = {}
+    for i, (ch, _old) in enumerate(updates):
+        positions.setdefault(ch, []).append(i)
     for (universe, channel), value in manual.items():
         global_ch = (universe - 1) * 512 + channel
-        replaced = False
-        for i, (ch, _old) in enumerate(updates):
-            if ch == global_ch:
-                updates[i] = (ch, value)
-                replaced = True
-        if not replaced:
+        found = positions.get(global_ch)
+        if found:
+            for i in found:
+                updates[i] = (updates[i][0], value)
+        else:
             updates.append((global_ch, value))
     return updates
 
@@ -2595,20 +3019,20 @@ def aim_head_statuses(
     """Per moving-head Aim status: ok / manual / held / audio_sync_off / blackout."""
     statuses: dict[str, str] = {}
     for fixture in fixtures:
-        if str(fixture.get("mode", "")).upper() != "MOVING":
+        if not fixture_profiles.is_moving(fixture.get("mode")):
             continue
+        if not aim.normalize_calibration(fixture.get("aim"))["enabled"]:
+            continue  # left out of Aim on purpose
         name = str(fixture.get("id", "?"))
         if blackout:
             statuses[name] = "blackout"
         elif not fixture.get("audio_sync", True):
             statuses[name] = "audio_sync_off"
         else:
-            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
-                fixture.get("start_addr", 1)
-            )
-            if channel_key(base) in manual_channels or channel_key(base + 1) in manual_channels:
+            pan_ch, tilt_ch = aim.pan_tilt_channels(fixture)
+            if channel_key(pan_ch) in manual_channels or channel_key(tilt_ch) in manual_channels:
                 statuses[name] = "manual"
-            elif base in held or base + 1 in held:
+            elif pan_ch in held or tilt_ch in held:
                 statuses[name] = "held"
             else:
                 statuses[name] = "ok"
@@ -2653,19 +3077,37 @@ def log_aim_head_status(
             vlog(1, f"[Aim] head {name}: {old} -> {status}", f"aim_head_{name}")
 
 
+# A frame moved onto a beat must be at least this far after the previous one.
+BEAT_FRAME_MIN_GAP_SEC = 0.01
+
+
+def beat_clock_offset() -> float:
+    """Where clock beats land relative to the grid: Light delay - detector lead."""
+    return state.light_delay_ms / 1000.0 - BEAT_DETECT_LEAD_SEC
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
     start_time = time.monotonic()
     next_frame = start_time
     last_aim_at = start_time
+    phase = 0.0
 
     while True:
         next_frame += DMX_FRAME_SEC
         qlc.note_audio_state()
         now = time.monotonic()
-        phase = (now - start_time) * state.mh_sweep_speed
+        # Locked beat clock: the Kick value comes from the grid at this exact
+        # frame time (the audio thread only updates it every hop).
+        clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
+        if clock_value is not None:
+            state.beat = clock_value
         aim_dt = max(0.0, min(0.25, now - last_aim_at))
         last_aim_at = now
+        # Integrate the sweep: phase = elapsed * speed jumped the heads to a
+        # new spot whenever the speed slider moved.
+        phase += aim_dt * state.mh_sweep_speed
+        update_motion_envelopes(aim_dt)
 
         # One frame at a time: building, merging and sending under the frame
         # lock means a blackout cannot be overtaken by an in-flight frame.
@@ -2704,10 +3146,29 @@ async def dmx_loop() -> None:
             if updates:
                 if VERBOSE >= 1:
                     phase0_stats.note_dmx_frame(time.monotonic())
+                # Every pan/tilt (Aim or engine sweep) skips the QLC+ dead-band:
+                # dropping 1-2 byte steps made slow sweeps move in 3-byte
+                # (~6 degree) jumps.
                 await qlc.set_channels(
-                    updates, aim_channels=state.aim_layer.last_channels
+                    updates,
+                    aim_channels=state.aim_layer.last_channels
+                    | moving_head_motion_channels(state.fixtures),
                 )
+                # Direct outputs send this frame now instead of waiting for
+                # their own refresh tick (one sampling delay less).
+                if direct_output.active:
+                    direct_output.flush()
 
+        # Put a frame exactly on the next clock beat, so the flash timing
+        # does not depend on where the beat falls between two frames.
+        beat_at = clock_next_show_time(state.beat_clock, now, beat_clock_offset())
+        # A beat just after the next regular frame stretches this wait a
+        # little instead (frames never come closer than the minimum gap).
+        if (
+            beat_at is not None
+            and now + BEAT_FRAME_MIN_GAP_SEC <= beat_at < next_frame + BEAT_FRAME_MIN_GAP_SEC
+        ):
+            next_frame = beat_at
         delay = next_frame - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
@@ -2732,6 +3193,7 @@ async def telemetry_loop() -> None:
     # change, which keeps the 30 Hz payload small and avoids re-serializing it.
     last_functions_version = state.functions_version
     last_spectrum: tuple[int, ...] | None = None
+    last_ml: dict[str, Any] | None = None
 
     while True:
         next_push += interval
@@ -2765,6 +3227,14 @@ async def telemetry_loop() -> None:
             "mid": round(state.mid, 3) if state.audio_enabled else 0.0,
             "high": round(state.high, 3) if state.audio_enabled else 0.0,
             "beat": round(state.beat, 3) if state.audio_enabled else 0.0,
+            # Lets the Audio tab plot the wash dimmer with the same fade-out
+            # the fixtures get when the music stops.
+            "presence": round(state.presence, 3) if state.audio_enabled else 0.0,
+            # Beat clock: BPM shows only while it is locked or holding.
+            "beat_lock": state.beat_lock if state.audio_enabled else "",
+            "bpm": round(state.beat_bpm, 1)
+            if state.audio_enabled and state.beat_lock and state.beat_bpm
+            else None,
             "nodes_enabled": state.nodes.enabled,
             "nodes_fault": state.nodes.fault,
             "nodes_guard": state.nodes.guard_active,
@@ -2788,10 +3258,51 @@ async def telemetry_loop() -> None:
         if spectrum_active and spectrum_bins and spectrum_bins != last_spectrum:
             payload["spectrum"] = list(spectrum_bins)
             last_spectrum = spectrum_bins
+        # ML status changes a few times per second at most; send on change.
+        ml_status = ml_status_payload(now)
+        if ml_status != last_ml:
+            payload["ml"] = ml_status
+            last_ml = ml_status
         await ui_hub.broadcast(payload)
         delay = next_push - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
+
+
+def ml_status_payload(now: float | None = None) -> dict[str, Any]:
+    """Analyzer status plus the automatic scene the server applied last."""
+    status = music.status(time.monotonic() if now is None else now)
+    status["scene"]["applied"] = state.active_scene
+    return status
+
+
+def public_output_config() -> dict[str, Any]:
+    out = state.config.get("output") or {}
+    return {
+        "backend": dmx_output.normalize_backend(out.get("backend")),
+        "refresh_hz": out.get("refresh_hz", 40.0),
+        "artnet": {"target_ip": (out.get("artnet") or {}).get("target_ip", "")},
+        "sacn": {"unicast_ip": (out.get("sacn") or {}).get("unicast_ip", "")},
+        "usb": {
+            "port": (out.get("usb") or {}).get("port", ""),
+            "universe": (out.get("usb") or {}).get("universe", 1),
+        },
+    }
+
+
+def request_engine_restart(delay: float = 0.3) -> bool:
+    """Stop the engine so run.py starts it again. False when unsupervised."""
+    if not SUPERVISED or ENGINE_SERVER is None:
+        return False
+    server = ENGINE_SERVER
+
+    def stop() -> None:
+        print("[Engine] Restarting on request")
+        server.should_exit = True
+
+    # Give the reply a moment to reach the browser first.
+    threading.Timer(delay, stop).start()
+    return True
 
 
 def get_full_snapshot() -> dict[str, Any]:
@@ -2799,6 +3310,9 @@ def get_full_snapshot() -> dict[str, Any]:
         "type": "snapshot",
         "qlc_connected": state.qlc_connected,
         "output_backend": direct_output.backend if direct_output.active else "qlc",
+        # Saved output settings (take effect when the engine restarts).
+        "output_cfg": public_output_config(),
+        "supervised": SUPERVISED,
         "config_version": state.config_version,
         "config_source": state.config_source,
         "config_error": state.config_error,
@@ -2824,12 +3338,19 @@ def get_full_snapshot() -> dict[str, Any]:
             "high_hz": list(state.high_hz),
         },
         "spectrum_cfg": spectrum.public_config(state.spectrum_config),
+        "ml": ml_status_payload(),
+        "ml_cfg": audio_ml.public_config(state.ml_config),
         "noise_gate": state.noise_gate,
+        "band_mode": state.band_mode_setting,
+        "band_mode_active": audio_bands.normalize_mode(state.band_mode_setting),
+        "iir_available": audio_bands.SCIPY_AVAILABLE,
+        "light_delay_ms": state.light_delay_ms,
         "audio_device": state.audio_device_name,
         "audio_error": state.audio_error,
         "audio_available": state.audio_available,
         "trusses": state.trusses,
         "fixtures": state.fixtures,
+        "fixture_profiles": [profile.to_json() for profile in fixture_profiles.all_profiles()],
         "aim": state.aim.snapshot(),
         "aim_cfg": state.aim_config,
         "presets": list(state.presets.keys()),
@@ -2857,7 +3378,7 @@ def aim_calibrate_reply(msg: dict[str, Any]) -> dict[str, Any]:
         if str(item.get("id")) == str(fixture_id):
             fixture = item
             break
-    if fixture is None or str(fixture.get("mode", "")).upper() != "MOVING":
+    if fixture is None or not fixture_profiles.is_moving(fixture.get("mode")):
         return {
             "type": "aim_calibrate_result",
             "ok": False,
@@ -2887,11 +3408,83 @@ def aim_calibrate_reply(msg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def apply_look_params(look: dict[str, Any]) -> None:
+    """Apply look settings only (never trusses or fixtures)."""
+    state.audio_mode = look.get("audio_mode", state.audio_mode)
+    state.beat_sensitivity = finite_float(look.get("beat_sensitivity"), state.beat_sensitivity)
+    state.attack_rate = finite_float(look.get("attack_rate"), state.attack_rate)
+    state.decay = finite_float(look.get("decay"), state.decay)
+    state.beat_decay = finite_float(look.get("beat_decay"), state.beat_decay)
+    state.peak_hold_ms = int(finite_float(look.get("peak_hold_ms"), state.peak_hold_ms))
+    state.decay_curve = str(look.get("decay_curve", state.decay_curve))
+    state.min_brightness = finite_float(look.get("min_brightness"), state.min_brightness)
+    state.max_brightness = finite_float(look.get("max_brightness"), state.max_brightness)
+    state.kick_boost = finite_float(look.get("kick_boost"), state.kick_boost)
+    state.beam_spread = int(finite_float(look.get("beam_spread"), state.beam_spread))
+
+
+def apply_scene(rule: dict[str, Any]) -> bool:
+    """Apply an automatic scene: its inline look, or a saved preset's look."""
+    look = dict(rule.get("look") or {})
+    preset_name = rule.get("preset")
+    if preset_name:
+        preset = state.presets.get(preset_name)
+        if not preset:
+            print(f"[ML] Scene {rule.get('name')!r}: preset {preset_name!r} not found")
+            return False
+        # A preset's look keys first, the rule's own look on top.
+        look = {**audio_ml.normalize_look(preset), **look}
+    if not look:
+        return False
+    apply_look_params(look)
+    state.active_scene = str(rule.get("name"))
+    print(f"[ML] Scene -> {state.active_scene}")
+    return True
+
+
+async def ml_scene_loop() -> None:
+    """Hands config changes to the analyzer and applies automatic scenes."""
+    seen_version = state.ml_config_version
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            if state.ml_config_version != seen_version:
+                seen_version = state.ml_config_version
+                music.reconfigure(state.ml_config)
+                if not state.ml_config["scenes"]["enabled"]:
+                    state.active_scene = None
+            if not state.audio_enabled:
+                continue
+            rule = music.poll_scene(time.monotonic())
+            if rule is not None and apply_scene(rule):
+                await ui_hub.broadcast(get_full_snapshot())
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - never let scenes stop the server
+            print(f"[ML] Scene loop error ({type(exc).__name__}: {exc})")
+
+
+def apply_ml_settings(msg: dict[str, Any]) -> None:
+    """UI changes to audio.ml; invalid values fall back via normalize_config."""
+    merged = copy.deepcopy(state.ml_config)
+    for key in ("beat_tracker", "beat_source", "classifier"):
+        if isinstance(msg.get(key), str):
+            merged[key] = msg[key]
+    if isinstance(msg.get("scenes_enabled"), bool):
+        merged["scenes"]["enabled"] = msg["scenes_enabled"]
+    state.ml_config = audio_ml.normalize_config(merged)
+    state.config["audio"]["ml"] = copy.deepcopy(state.ml_config)
+    state.ml_config_version += 1
+
+
 def apply_preset(name: str) -> bool:
     preset = state.presets.get(name)
     if not preset:
         return False
     state.active_preset = name
+    state.active_scene = None
+    # A manual look wins over automatic scenes for one hold period.
+    music.hold_scene(time.monotonic())
     state.audio_mode = preset.get("audio_mode", state.audio_mode)
     state.beat_sensitivity = finite_float(preset.get("beat_sensitivity"), state.beat_sensitivity)
     state.attack_rate = finite_float(preset.get("attack_rate"), state.attack_rate)
@@ -2923,7 +3516,10 @@ def start_audio_capture(stop_event: threading.Event) -> threading.Thread | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = threading.Event()
-    start_audio_capture(stop_event)
+    if start_audio_capture(stop_event) is not None:
+        # ML workers only make sense with captured audio; each one loads its
+        # package lazily and reports "unavailable" when it is not installed.
+        music.start()
 
     # The backend is read once at startup; changing it needs a restart.
     direct_output.configure(state.config.get("output"))
@@ -2951,15 +3547,18 @@ async def lifespan(app: FastAPI):
     dmx_task = asyncio.create_task(dmx_loop())
     telemetry_task = asyncio.create_task(telemetry_loop())
     stats_task = asyncio.create_task(phase0_stats_loop())
+    scene_task = asyncio.create_task(ml_scene_loop())
 
     srv = state.config["server"]
-    if srv.get("open_browser", True):
+    if srv.get("open_browser", True) and not ENGINE_MODE:
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{srv['host']}:{srv['port']}")).start()
 
     yield
 
     state.nodes.flush()
     stop_event.set()
+    music.stop()
+    scene_task.cancel()
     qlc_task.cancel()
     poll_task.cancel()
     dmx_task.cancel()
@@ -2970,80 +3569,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="QLC+ 5 Stage Visualizer & DMX Studio", lifespan=lifespan)
 
 
-def static_file_path(name: str) -> Path | None:
-    """Look up a static file in static/ first, then the project root."""
-    for base in (STATIC_DIR, BASE_DIR):
-        candidate = base / name
-        if candidate.exists():
-            return candidate
-    return None
-
-
-def dashboard_index_path() -> Path | None:
-    return static_file_path("index.html")
-
-
-def service_worker_build_id() -> str:
-    """Cache-busting id for the offline shell.
-
-    Covers both the dashboard and the worker itself so editing either file
-    produces a new service-worker cache name.
-    """
-    parts: list[str] = []
-    for name in ("index.html", "sw.js"):
-        path = static_file_path(name)
-        if path is None:
-            continue
-        try:
-            st = path.stat()
-        except OSError:
-            continue
-        parts.append(f"{st.st_mtime_ns}-{st.st_size}")
-    return "_".join(parts) if parts else "dev"
+# Static UI files live in webstatic.py so web.py can serve them too.
+static_file_path = webstatic.static_file_path
+dashboard_index_path = webstatic.dashboard_index_path
+service_worker_build_id = webstatic.service_worker_build_id
+VENDOR_FILES = webstatic.VENDOR_FILES
 
 
 @app.get("/sw.js")
 async def serve_service_worker():
-    sw_path = static_file_path("sw.js")
-    if sw_path is None:
-        return Response("/* sw.js missing */", status_code=404, media_type="application/javascript")
-    try:
-        content = sw_path.read_text(encoding="utf-8").replace("__BUILD_ID__", service_worker_build_id())
-    except OSError:
-        return Response("/* sw.js unavailable */", status_code=500, media_type="application/javascript")
-    return Response(
-        content,
-        media_type="application/javascript",
-        headers={
-            "Cache-Control": "no-cache",
-            "Service-Worker-Allowed": "/",
-        },
-    )
-
-
-VENDOR_FILES = {
-    "litegraph.min.js": "text/javascript",
-    "litegraph.css": "text/css",
-}
+    return webstatic.service_worker_response()
 
 
 @app.get("/vendor/{name}")
 async def serve_vendor(name: str):
-    media_type = VENDOR_FILES.get(name)
-    if media_type is None:
-        return Response("", status_code=404)
-    path = STATIC_DIR / "vendor" / name
-    if not path.exists():
-        return Response("", status_code=404)
-    return FileResponse(path, media_type=media_type)
+    return webstatic.vendor_response(name)
 
 
 @app.get("/")
 async def serve_dashboard():
-    index = dashboard_index_path()
-    if index is not None:
-        return FileResponse(index)
-    return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
+    return webstatic.dashboard_response()
 
 
 @app.get("/api/state")
@@ -3263,10 +3808,25 @@ async def dashboard_ws(ws: WebSocket):
                 for ch, val in pairs:
                     state.set_manual_channel(ch, val)
 
+            elif mtype == "release_channels":
+                try:
+                    channels = [int(ch) for ch in msg.get("channels", [])]
+                except (TypeError, ValueError):
+                    channels = []
+                zeros = state.release_manual_channels(channels)
+                if zeros:
+                    async with qlc.frame_lock:
+                        await qlc.set_channels(zeros)
+
             elif mtype == "set_aim":
                 # Validation lives in AimState: bad input is ignored, never fatal.
                 before_aim = state.aim.snapshot()
-                if state.aim.set(msg.get("mode"), msg.get("u"), msg.get("v")):
+                if state.aim.set(
+                    msg.get("mode"),
+                    msg.get("u"),
+                    msg.get("v"),
+                    aim.target_bounds(state.aim_config),
+                ):
                     after_aim = state.aim.snapshot()
                     if after_aim["mode"] != before_aim["mode"]:
                         vlog(
@@ -3297,6 +3857,10 @@ async def dashboard_ws(ws: WebSocket):
                 enabled = msg.get("enabled")
                 if isinstance(enabled, bool):
                     ui_hub.set_spectrum(ws, enabled)
+
+            elif mtype == "set_ml":
+                apply_ml_settings(msg)
+                await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "set_node_graph":
                 try:
@@ -3481,6 +4045,12 @@ async def dashboard_ws(ws: WebSocket):
                     state.decay_curve = str(msg["decay_curve"])
                 if "noise_gate" in msg:
                     state.noise_gate = finite_float(msg["noise_gate"], state.noise_gate)
+                if "band_mode" in msg:
+                    mode = str(msg["band_mode"]).strip().lower()
+                    if mode in ("auto",) + audio_bands.BAND_MODES:
+                        state.band_mode_setting = mode
+                if "light_delay_ms" in msg:
+                    state.light_delay_ms = clamp_light_delay(msg["light_delay_ms"])
                 if "min_brightness" in msg:
                     state.min_brightness = finite_float(msg["min_brightness"], state.min_brightness)
                 if "max_brightness" in msg:
@@ -3495,10 +4065,51 @@ async def dashboard_ws(ws: WebSocket):
                     state.replace_fixtures(normalize_fixtures(msg["fixtures"], state.trusses))
                 if isinstance(msg.get("aim"), dict):
                     merged = dict(state.aim_config)
-                    merged.update(msg["aim"])
+                    patch = dict(msg["aim"])
+                    if isinstance(patch.get("hall"), dict):
+                        # Partial hall edits keep the other room sizes.
+                        patch["hall"] = {**state.aim_config.get("hall", {}), **patch["hall"]}
+                    merged.update(patch)
                     state.aim_config = aim.normalize_config(merged)
                     state.config["aim"] = copy.deepcopy(state.aim_config)
+                    # A smaller room / audience guard pulls the target in.
+                    state.aim.u, state.aim.v = aim.clamp_target(
+                        state.aim_config, state.aim.u, state.aim.v
+                    )
                 await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "set_output":
+                try:
+                    new_output = dmx_output.apply_output_settings(
+                        state.config.get("output"), msg.get("output") or {}
+                    )
+                except ValueError as exc:
+                    await ws.send_text(json.dumps({
+                        "type": "output_result", "ok": False, "error": str(exc),
+                    }))
+                    continue
+                new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                state.config["output"] = new_output
+                state.persist_runtime_to_config()
+                restarting = bool(msg.get("restart")) and request_engine_restart()
+                await ws.send_text(json.dumps({
+                    "type": "output_result",
+                    "ok": True,
+                    "error": None,
+                    "restarting": restarting,
+                    "supervised": SUPERVISED,
+                }))
+                await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "restart_engine":
+                restarting = request_engine_restart()
+                await ws.send_text(json.dumps({
+                    "type": "output_result",
+                    "ok": restarting,
+                    "error": None if restarting else "Start the app with run.py to restart the engine from here.",
+                    "restarting": restarting,
+                    "supervised": SUPERVISED,
+                }))
 
             elif mtype == "save_preset":
                 name = str(msg.get("name", "")).strip()
@@ -3548,13 +4159,32 @@ async def dashboard_ws(ws: WebSocket):
             state.nodes.buttons.clear()
 
 
-if __name__ == "__main__":
+def parse_engine_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--engine", action="store_true")
+    parser.add_argument("--port", type=int, default=None)
+    args, _unknown = parser.parse_known_args(argv)
+    return args
+
+
+def main() -> None:
+    global ENGINE_MODE, ENGINE_SERVER
     configure_verbose_from_argv()
+    args = parse_engine_args()
+    ENGINE_MODE = bool(args.engine)
     srv_cfg = state.config["server"]
-    uvicorn.run(
+    if ENGINE_MODE:
+        # Behind web.py: local only, the web server owns the public port.
+        host = "127.0.0.1"
+        port = int(args.port or srv_cfg.get("engine_port", 8001))
+        print(f"[Engine] DMX engine on http://{host}:{port} (UI via web.py)")
+    else:
+        host = srv_cfg["host"]
+        port = int(args.port or srv_cfg["port"])
+    config = uvicorn.Config(
         app,
-        host=srv_cfg["host"],
-        port=int(srv_cfg["port"]),
+        host=host,
+        port=port,
         log_level="warning",
         # Browser dashboard sockets can sleep/close without a close frame.
         # Uvicorn's keepalive pings then time out and log a noisy
@@ -3562,4 +4192,11 @@ if __name__ == "__main__":
         # dead clients, so disable server-side WebSocket pings.
         ws_ping_interval=None,
         ws_ping_timeout=None,
+        timeout_graceful_shutdown=2,
     )
+    ENGINE_SERVER = uvicorn.Server(config)
+    ENGINE_SERVER.run()
+
+
+if __name__ == "__main__":
+    main()

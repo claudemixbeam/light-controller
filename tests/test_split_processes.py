@@ -12,8 +12,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -98,6 +100,59 @@ class WebConfigTests(unittest.TestCase):
             self.assertEqual(cfg["port"], 9000)
             self.assertEqual(cfg["engine_port"], 8001)
             self.assertNotIn("junk", cfg)
+
+
+class EngineRelayTests(unittest.TestCase):
+    """web.py's HTTP relay to the engine, against a stand-in engine."""
+
+    def setUp(self) -> None:
+        import http.server
+
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _reply(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                seen.append((self.command, self.path, self.rfile.read(length)))
+                status = 404 if self.path.startswith("/api/missing") else 200
+                payload = json.dumps({"path": self.path}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = _reply
+
+            def log_message(self, *_args) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        patch = mock.patch.object(web, "ENGINE_PORT", self.server.server_address[1])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def test_relays_status_body_and_type(self) -> None:
+        status, body, ctype = web._engine_request("GET", "/api/state?x=1", None, {})
+        self.assertEqual((status, json.loads(body), ctype), (200, {"path": "/api/state?x=1"}, "application/json"))
+        self.assertEqual(web._engine_request("GET", "/api/missing", None, {})[0], 404)
+        web._engine_request("POST", "/api/save", b'{"a": 1}', {"Content-Type": "application/json"})
+        self.assertEqual(self.seen[-1], ("POST", "/api/save", b'{"a": 1}'))
+
+    def test_engine_listening(self) -> None:
+        self.assertTrue(asyncio.run(web.engine_listening()))
+
+    def test_engine_down_is_reported_quickly(self) -> None:
+        # Windows takes about 2 s to refuse a connection to a closed local port.
+        with mock.patch.object(web, "ENGINE_PORT", free_port()):
+            start = time.monotonic()
+            with self.assertRaises(OSError):
+                web._engine_request("GET", "/api/state", None, {})
+            self.assertFalse(asyncio.run(web.engine_listening()))
+            self.assertLess(time.monotonic() - start, 1.8)
 
 
 class SupervisorTests(unittest.TestCase):

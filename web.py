@@ -16,12 +16,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections
+import http.client
 import json
 import os
 import threading
 import time
-import urllib.error
-import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -43,6 +42,12 @@ ENGINE_RETRY_SEC = 0.5
 PENDING_MAX_AGE_SEC = 2.0
 PENDING_MAX = 200
 ENGINE_HTTP_TIMEOUT_SEC = 10.0
+# The engine runs on this machine, so while it is listening a connection is
+# accepted at once. While it is down the connection is refused, but Windows
+# reports that only after about 2 s (Linux at once). Giving up on the connect
+# step this soon keeps the API's "restarting" answer and the page's reconnect
+# to a restarted engine quick.
+ENGINE_CONNECT_TIMEOUT_SEC = 0.5
 SERVER_DEFAULTS = {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True}
 
 ENGINE_PORT = SERVER_DEFAULTS["engine_port"]
@@ -60,10 +65,6 @@ def read_server_config(path: Path = CONFIG_FILE) -> dict[str, Any]:
     except (OSError, ValueError):
         pass
     return cfg
-
-
-def engine_http_url(path: str) -> str:
-    return f"http://127.0.0.1:{ENGINE_PORT}{path}"
 
 
 def engine_ws_url() -> str:
@@ -97,7 +98,7 @@ async def web_status():
     try:
         await asyncio.to_thread(_engine_request, "GET", "/api/state", None, {})
         engine = True
-    except (OSError, urllib.error.URLError):
+    except (OSError, http.client.HTTPException):
         engine = False
     return JSONResponse({"web": True, "engine": engine, "supervised": SUPERVISED})
 
@@ -123,12 +124,31 @@ async def web_restart():
 def _engine_request(
     method: str, path: str, body: bytes | None, headers: dict[str, str]
 ) -> tuple[int, bytes, str]:
-    req = urllib.request.Request(engine_http_url(path), data=body, method=method, headers=headers)
+    conn = http.client.HTTPConnection("127.0.0.1", ENGINE_PORT, timeout=ENGINE_CONNECT_TIMEOUT_SEC)
     try:
-        with urllib.request.urlopen(req, timeout=ENGINE_HTTP_TIMEOUT_SEC) as resp:
-            return resp.status, resp.read(), resp.headers.get("content-type", "application/json")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(), exc.headers.get("content-type", "application/json")
+        conn.connect()
+        conn.sock.settimeout(ENGINE_HTTP_TIMEOUT_SEC)
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.read(), resp.getheader("content-type", "application/json")
+    finally:
+        conn.close()
+
+
+async def engine_listening() -> bool:
+    """True when the engine accepts a connection (see ENGINE_CONNECT_TIMEOUT_SEC)."""
+    try:
+        _reader, writer = await asyncio.wait_for(
+            asyncio.open_connection("127.0.0.1", ENGINE_PORT), ENGINE_CONNECT_TIMEOUT_SEC
+        )
+    except (OSError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except OSError:
+        pass
+    return True
 
 
 @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
@@ -144,7 +164,7 @@ async def proxy_api(rest: str, request: Request):
         status, data, ctype = await asyncio.to_thread(
             _engine_request, request.method, path, body or None, headers
         )
-    except (OSError, urllib.error.URLError):
+    except (OSError, http.client.HTTPException):
         return JSONResponse(
             {"ok": False, "error": "DMX engine is restarting; try again in a moment."},
             status_code=503,
@@ -190,6 +210,8 @@ async def proxy_ws(ws: WebSocket) -> None:
     try:
         while not closed.is_set():
             try:
+                if not await engine_listening():
+                    raise ConnectionRefusedError("engine is not listening")
                 upstream = await websockets.connect(
                     engine_ws_url(), max_size=None, ping_interval=None, open_timeout=3
                 )

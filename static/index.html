@@ -2586,7 +2586,7 @@
             <section class="aud-sec">
               <div class="aud-sec-head"><h3>Envelope</h3></div>
               <div class="aud-ctl" title="How fast the light rises to the music. Double-click to reset.">
-                <label for="rngAttack"><span>Attack</span><span id="lblAttack" class="mono">0.32</span></label>
+                <label for="rngAttack"><span>Attack</span><span id="lblAttack" class="mono">55 ms</span></label>
                 <input id="rngAttack" type="range" min="0.06" max="1.00" step="0.02" value="0.32" data-default="0.32" oninput="pushAudioConfig()" />
               </div>
               <div class="aud-ctl" title="How long the light takes to fall back. Double-click to reset.">
@@ -2604,6 +2604,22 @@
                   <option value="cubic">Cubic (velvet fade)</option>
                   <option value="log">Logarithmic (punch hold)</option>
                   <option value="linear">Linear (constant drop)</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="aud-sec">
+              <div class="aud-sec-head"><h3>Timing</h3></div>
+              <div class="aud-ctl" title="Holds the lights back to match the sound you hear (speaker, Bluetooth or room delay). 0 is fastest. Double-click to reset.">
+                <label for="rngLightDelay"><span>Light delay</span><span id="lblLightDelay" class="mono">0 ms</span></label>
+                <input id="rngLightDelay" type="range" min="0" max="300" step="5" value="0" data-default="0" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selBandMode"><span>Bands</span></label>
+                <select id="selBandMode" onchange="pushAudioConfig()">
+                  <option value="auto">Auto</option>
+                  <option value="iir">Filters (fastest)</option>
+                  <option value="fft">FFT (classic)</option>
                 </select>
               </div>
             </section>
@@ -4360,7 +4376,10 @@
       document.getElementById("selDecayCurve").value = state.decay_curve || "exp";
 
       document.getElementById("rngAttack").value = state.attack_rate ?? 0.32;
-      document.getElementById("lblAttack").textContent = Number(state.attack_rate ?? 0.32).toFixed(2);
+      document.getElementById("lblAttack").textContent = attackLabel(state.attack_rate ?? 0.32);
+      document.getElementById("rngLightDelay").value = state.light_delay_ms ?? 0;
+      document.getElementById("lblLightDelay").textContent = `${Math.round(state.light_delay_ms ?? 0)} ms`;
+      syncBandModeSelect();
 
       document.getElementById("rngDecay").value = state.decay ?? 0.88;
       document.getElementById("lblDecay").textContent = Number(state.decay ?? 0.88).toFixed(2);
@@ -4424,6 +4443,24 @@
       state.beam_spread = Math.max(35, Math.min(110, Number(input.value) || 68));
     }
 
+    // Attack is a per-step rate (one step = 1024 samples at 48 kHz); show it
+    // as the time constant it gives, which is what the ear notices.
+    function attackLabel(rate) {
+      const r = Math.max(0, Math.min(1, Number(rate) || 0));
+      if (r >= 0.995) return "instant";
+      const ms = (-1024 / 48 / Math.log(1 - r));
+      return `${Math.round(ms)} ms`;
+    }
+
+    function syncBandModeSelect() {
+      const sel = document.getElementById("selBandMode");
+      if (!sel) return;
+      sel.value = state.band_mode || "auto";
+      const iirOpt = sel.querySelector('option[value="iir"]');
+      // Filters need SciPy; without it the server falls back to FFT.
+      if (iirOpt) iirOpt.disabled = state.iir_available === false;
+    }
+
     function pushAudioConfig() {
       state.audio_mode = document.getElementById("selAudioMode").value;
       state.decay_curve = document.getElementById("selDecayCurve").value;
@@ -4437,7 +4474,10 @@
       state.beat_sensitivity = parseFloat(document.getElementById("rngSens").value);
       state.beam_spread = parseInt(document.getElementById("rngBeamSpread").value, 10) || 68;
 
-      document.getElementById("lblAttack").textContent = state.attack_rate.toFixed(2);
+      document.getElementById("lblAttack").textContent = attackLabel(state.attack_rate);
+      state.light_delay_ms = parseInt(document.getElementById("rngLightDelay").value, 10) || 0;
+      document.getElementById("lblLightDelay").textContent = `${state.light_delay_ms} ms`;
+      state.band_mode = document.getElementById("selBandMode").value || "auto";
       document.getElementById("lblDecay").textContent = state.decay.toFixed(2);
       document.getElementById("lblBeatDecay").textContent = state.beat_decay.toFixed(2);
       document.getElementById("lblPeakHold").textContent = `${state.peak_hold_ms} ms`;
@@ -4459,6 +4499,8 @@
         kick_boost: state.kick_boost,
         beat_sensitivity: state.beat_sensitivity,
         beam_spread: state.beam_spread,
+        light_delay_ms: state.light_delay_ms,
+        band_mode: state.band_mode,
         trusses: state.trusses,
         fixtures: state.fixtures
       });

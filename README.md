@@ -226,6 +226,7 @@ node tests/js/test_client_aim.js
 node tests/js/test_client_all_white.js
 node tests/js/test_client_node_value.js
 node tests/js/test_client_protected_channels.js
+node tests/js/test_client_help_tips.js
 ```
 
 `tests/js/test_playwright_node_value.cjs` is an optional browser check that needs a

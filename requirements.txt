@@ -7,3 +7,6 @@ soundcard
 pydantic
 # USB DMX dongles only (output.backend enttec_pro or open_dmx)
 pyserial
+# Lowest-latency band filters (audio.band_mode auto/iir); without it the app
+# falls back to FFT band analysis
+scipy

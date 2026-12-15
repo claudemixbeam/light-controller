@@ -43,6 +43,9 @@ OPEN_DMX_BREAK_SEC = 0.0002  # spec minimum is 88 us
 OPEN_DMX_MAB_SEC = 0.00002  # spec minimum is 8 us
 FTDI_VENDOR_ID = 0x0403  # ENTTEC Open DMX and DMX USB Pro use FTDI chips
 USB_RETRY_SEC = 2.0
+# Shortest gap between two frames pushed by flush(): 50 Hz, just above the
+# engine's ~45 Hz, so every engine frame goes out without flooding nodes.
+FLUSH_MIN_GAP_SEC = 0.02
 
 _BACKEND_ALIASES = {
     "e131": "sacn",
@@ -246,6 +249,10 @@ class DirectDmxOutput:
         self.last_error: str | None = None
         self.usb_port: str | None = None
         self.usb_connected: bool = False
+        # flush() sends an engine frame as soon as it is built; the refresh
+        # loop only fills gaps, so values are not re-sampled by a second clock.
+        self._last_send_at: float = 0.0
+        self._wake = threading.Event()
 
     @property
     def active(self) -> bool:
@@ -339,9 +346,25 @@ class DirectDmxOutput:
         sock.setblocking(False)
         return sock
 
+    def flush(self) -> None:
+        """Push the current buffers now (called right after each engine frame).
+
+        Network backends send at once unless the last send was under
+        FLUSH_MIN_GAP_SEC ago (the refresh loop then catches up). USB backends
+        wake their writer thread, which still respects the line timing.
+        """
+        if self.is_usb:
+            self._wake.set()
+            return
+        if self.backend not in NETWORK_BACKENDS:
+            return
+        if time.monotonic() - self._last_send_at >= FLUSH_MIN_GAP_SEC:
+            self.send_once()
+
     def send_once(self) -> int:
         if self.backend not in NETWORK_BACKENDS:
             return 0
+        self._last_send_at = time.monotonic()
         if self.sock is None:
             self.sock = self._open_socket()
         sent = 0
@@ -455,8 +478,14 @@ class DirectDmxOutput:
                     stop.wait(USB_RETRY_SEC)
                     continue
                 self.packets_sent += 1
+                # The line is busy with this frame; then wait for the next
+                # engine frame (flush) or the refresh interval, whichever is
+                # first, but never sooner than FLUSH_MIN_GAP_SEC.
                 elapsed = time.perf_counter() - started
-                stop.wait(max(0.001, max(interval, busy) - elapsed))
+                stop.wait(max(0.001, max(busy, FLUSH_MIN_GAP_SEC) - elapsed))
+                elapsed = time.perf_counter() - started
+                self._wake.wait(max(0.0, interval - elapsed))
+                self._wake.clear()
         finally:
             self.usb_connected = False
             if ser is not None:
@@ -486,7 +515,9 @@ class DirectDmxOutput:
             return
         try:
             while True:
-                self.send_once()
-                await asyncio.sleep(interval)
+                # Keep-alive refresh: engine frames arrive through flush().
+                if time.monotonic() - self._last_send_at >= interval * 0.9:
+                    self.send_once()
+                await asyncio.sleep(max(0.001, self._last_send_at + interval - time.monotonic()))
         finally:
             self.close()

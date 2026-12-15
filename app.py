@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import aim
+import audio_bands
 import audio_ml
 import dmx_output
 import nodegraph
@@ -152,6 +153,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "audio": {
         "sample_rate": 48000,
         "block_size": 1024,
+        # Band levels update every hop (256 samples is ~5 ms at 48 kHz). The
+        # block_size window is still used for the FFT mode and the gate RMS.
+        "hop_size": audio_bands.DEFAULT_HOP,
+        # "auto" uses IIR band filters when SciPy is installed, else FFT.
+        "band_mode": "auto",
+        # Holds the lights back so they line up with sound from the speakers
+        # (loopback hears audio before speaker/Bluetooth/room delay).
+        "light_delay_ms": 0,
         "noise_gate": 0.004,
         "attack_rate": 0.32,
         "silence_hold_sec": 1.5,
@@ -456,6 +465,14 @@ def finite_float(value: Any, default: float) -> float:
     except (TypeError, ValueError):
         return default
     return result if math.isfinite(result) else default
+
+
+LIGHT_DELAY_MAX_MS = 500.0
+
+
+def clamp_light_delay(value: Any) -> float:
+    """Light delay in ms, 0..500 (0 = lights as fast as possible)."""
+    return max(0.0, min(LIGHT_DELAY_MAX_MS, finite_float(value, 0.0)))
 
 
 def normalize_band(raw: Any, default: tuple[float, float]) -> tuple[float, float]:
@@ -1191,6 +1208,11 @@ class RigState:
 
         self.sample_rate: int = int(finite_float(audio.get("sample_rate", 48000), 48000))
         self.block_size: int = int(finite_float(audio.get("block_size", 1024), 1024))
+        self.hop_size: int = audio_bands.normalize_hop(
+            audio.get("hop_size", audio_bands.DEFAULT_HOP), max(1024, self.block_size)
+        )
+        self.band_mode_setting: str = str(audio.get("band_mode", "auto"))
+        self.light_delay_ms: float = clamp_light_delay(audio.get("light_delay_ms", 0))
         self.noise_gate: float = finite_float(audio.get("noise_gate", 0.004), 0.004)
         self.silence_hold_sec: float = finite_float(audio.get("silence_hold_sec", 1.5), 1.5)
 
@@ -1287,6 +1309,8 @@ class RigState:
     def persist_runtime_to_config(self, write_to_disk: bool = True) -> None:
         self.config["audio"]["noise_gate"] = round(self.noise_gate, 4)
         self.config["audio"]["attack_rate"] = round(self.attack_rate, 3)
+        self.config["audio"]["band_mode"] = self.band_mode_setting
+        self.config["audio"]["light_delay_ms"] = int(round(self.light_delay_ms))
         # Keep the user's choice on disk even while audio is held off.
         self.config["lighting"]["audio_enabled"] = self.audio_enabled or self.audio_resume_pending
         self.config["lighting"]["audio_mode"] = self.audio_mode
@@ -2127,10 +2151,15 @@ def step_band_envelope(
     curve: str,
     hold_until: float,
     now: float,
+    dt: float = audio_bands.REF_STEP_SEC,
 ) -> tuple[float, float]:
-    """Asymmetric attack / hold / release step with linear or exponential decay."""
+    """Asymmetric attack / hold / release step with linear or exponential decay.
+
+    ``attack`` and ``decay`` are per 1024-sample step at 48 kHz; ``dt`` is the
+    real step length, so the feel is the same at any hop size.
+    """
     if target >= current:
-        next_val = current + (target - current) * attack
+        next_val = current + (target - current) * audio_bands.per_ref_step(attack, dt)
         new_hold = now + (state.peak_hold_ms / 1000.0)
         return next_val, new_hold
 
@@ -2139,10 +2168,10 @@ def step_band_envelope(
 
     if curve == "linear":
         # Linear drop speed derived from release factor
-        drop_step = max(0.002, (1.0 - decay) * 0.65)
+        drop_step = max(0.002, (1.0 - decay) * 0.65) * (dt / audio_bands.REF_STEP_SEC)
         next_val = max(target, current - drop_step)
     else:
-        release_alpha = 1.0 - decay
+        release_alpha = audio_bands.per_ref_step(1.0 - decay, dt)
         next_val = current + (target - current) * release_alpha
 
     return next_val, hold_until
@@ -2169,7 +2198,10 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     # Kick envelope driven by ML beats (BeatNet / madmom) when they own it.
     ml_env = 0.0
     last_kick_time = 0.0
-    prev_raw_bass = 0.0
+    # Bass levels over the last ~1024 samples: the kick rising edge compares
+    # against the level one reference step ago, as it did with whole blocks,
+    # so small hop-to-hop wiggles on a held bass note cannot retrigger it.
+    bass_history: list[float] = []
     last_audio_time = 0.0
     presence = 0.0
     last_sound_time = 0.0
@@ -2182,6 +2214,9 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     dbg_last = 0.0
     last_logged_audio_status: str | None = None
     last_logged_audio_device: str | None = None
+    # Beats are counted here and published through the Light delay line.
+    beat_total = state.beat_count
+    delay_line = audio_bands.DelayLine()
 
     while not stop_event.is_set():
         try:
@@ -2199,16 +2234,20 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
         rates_to_try = [state.sample_rate] + ([44100] if state.sample_rate != 44100 else [48000])
         block_size = max(1024, state.block_size)
-        window = np.hanning(block_size)
+        # Read short hops; the analysis window stays block_size long.
+        hop = min(state.hop_size, block_size)
 
         stream_ok = False
         last_open_error: Exception | None = None
         for active_rate in rates_to_try:
             if stop_event.is_set():
                 break
-            freqs = np.fft.rfftfreq(block_size, d=1.0 / active_rate)
             cached_version = -1
-            bass_mask = mid_mask = high_mask = None
+            band_mode = ""
+            bands: audio_bands.BandAnalyzer | None = None
+            hop_dt = hop / float(active_rate)
+            peak_fall = audio_bands.per_ref_factor(0.992, hop_dt)
+            last_spectrum_at = 0.0
             # Longer rolling window for the EQ analyzer; the 1024-sample band
             # analysis above is deliberately left untouched. Reset it when the
             # capture rate changes so old samples never cross rates.
@@ -2229,18 +2268,29 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         last_logged_audio_status = "capturing"
                         last_logged_audio_device = device_name
                     while not stop_event.is_set():
-                        if cached_version != state.config_version:
+                        wanted_mode = audio_bands.normalize_mode(state.band_mode_setting)
+                        if (
+                            bands is None
+                            or cached_version != state.config_version
+                            or band_mode != wanted_mode
+                        ):
                             cached_version = state.config_version
-                            bass_mask = (freqs >= state.bass_hz[0]) & (freqs <= state.bass_hz[1])
-                            mid_mask = (freqs > state.mid_hz[0]) & (freqs <= state.mid_hz[1])
-                            high_mask = (freqs > state.high_hz[0]) & (freqs <= state.high_hz[1])
+                            band_mode = wanted_mode
+                            bands = audio_bands.BandAnalyzer(
+                                active_rate,
+                                block_size,
+                                (state.bass_hz, state.mid_hz, state.high_hz),
+                                band_mode,
+                            )
 
-                        data = mic.record(numframes=block_size)
-                        if data is None or len(data) != block_size:
+                        data = mic.record(numframes=hop)
+                        if data is None or len(data) != hop:
                             continue
 
                         mono = np.mean(data, axis=1)
-                        rms = float(np.sqrt(np.mean(mono ** 2)))
+                        # Raw band levels and the gate RMS over the last
+                        # block_size samples, refreshed every hop.
+                        raw_bass, raw_mid, raw_high, rms = bands.process(mono)
 
                         chunk = mono[-spectrum_ring.size:]
                         n_new = chunk.size
@@ -2253,7 +2303,17 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                             spectrum_ring[: end - spectrum_ring.size] = chunk[first:]
                         spectrum_pos = end % spectrum_ring.size
 
-                        if state.spectrum_wanted:
+                        spectrum_now = time.monotonic()
+                        spectrum_dt = spectrum_now - last_spectrum_at
+                        # The spectrum is UI only: refresh it about once per
+                        # 1024 samples, not every hop.
+                        spectrum_due = spectrum_dt >= audio_bands.REF_STEP_SEC * 0.9
+                        if spectrum_due:
+                            last_spectrum_at = spectrum_now
+                            spectrum_dt = min(spectrum_dt, 0.25)
+                        if state.spectrum_wanted and not spectrum_due:
+                            pass  # between refreshes: keep the last bins
+                        elif state.spectrum_wanted:
                             if rms < state.noise_gate:
                                 bins = (0,) * int(state.spectrum_config["bins"])
                                 spectrum_analyzer.reset()
@@ -2265,7 +2325,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                     spectrum_analyzer.process(
                                         ordered,
                                         active_rate,
-                                        block_size / active_rate,
+                                        spectrum_dt,
                                         n_bins=int(state.spectrum_config["bins"]),
                                         floor_db=float(state.spectrum_config["floor_db"]),
                                         tilt_db_per_oct=float(
@@ -2284,10 +2344,10 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         attack = max(0.05, min(1.0, state.attack_rate))
                         curve = state.decay_curve
                         now = time.monotonic()
-                        dt = now - last_audio_time
                         last_audio_time = now
-                        if dt <= 0.0 or dt > 0.25:
-                            dt = 0.05
+                        # Hops arrive in bursts (one WASAPI packet holds
+                        # several), so step envelopes by sample time.
+                        dt = hop_dt
                         # Peak Hold lengthens the kick tail instead of flat-holding it.
                         kick_tau = kick_release_tau(beat_decay) * (1.0 + state.peak_hold_ms / 1000.0)
                         music.feed(mono, active_rate, now)
@@ -2295,32 +2355,28 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
                         if rms < state.noise_gate:
                             smooth_bass, hold_bass = step_band_envelope(
-                                smooth_bass, 0.0, attack, decay, curve, hold_bass, now
+                                smooth_bass, 0.0, attack, decay, curve, hold_bass, now, dt
                             )
                             smooth_mid, hold_mid = step_band_envelope(
-                                smooth_mid, 0.0, attack, decay, curve, hold_mid, now
+                                smooth_mid, 0.0, attack, decay, curve, hold_mid, now, dt
                             )
                             smooth_high, hold_high = step_band_envelope(
-                                smooth_high, 0.0, attack, decay, curve, hold_high, now
+                                smooth_high, 0.0, attack, decay, curve, hold_high, now, dt
                             )
                             kick_env *= math.exp(-dt / kick_tau)
                             kick_baseline += (0.0 - kick_baseline) * (1.0 - math.exp(-dt / 2.0))
-                            prev_raw_bass = 0.0
+                            bass_history.clear()
                             if now - last_sound_time > state.silence_hold_sec:
-                                presence = max(0.0, presence - 0.025)
+                                presence = max(
+                                    0.0, presence - 0.025 * dt / audio_bands.REF_STEP_SEC
+                                )
                         else:
                             last_sound_time = now
-                            presence = min(1.0, presence + 0.08)
+                            presence = min(1.0, presence + 0.08 * dt / audio_bands.REF_STEP_SEC)
 
-                            block_spectrum = np.abs(np.fft.rfft(mono * window))
-
-                            raw_bass = float(np.mean(block_spectrum[bass_mask]))
-                            raw_mid = float(np.mean(block_spectrum[mid_mask]))
-                            raw_high = float(np.mean(block_spectrum[high_mask]))
-
-                            peak_bass = max(raw_bass, peak_bass * 0.992)
-                            peak_mid = max(raw_mid, peak_mid * 0.992)
-                            peak_high = max(raw_high, peak_high * 0.992)
+                            peak_bass = max(raw_bass, peak_bass * peak_fall)
+                            peak_mid = max(raw_mid, peak_mid * peak_fall)
+                            peak_high = max(raw_high, peak_high * peak_fall)
 
                             norm_bass = min(1.0, raw_bass / (peak_bass + 1e-6))
                             norm_mid = min(1.0, raw_mid / (peak_mid + 1e-6))
@@ -2328,6 +2384,10 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
                             kick_baseline += (raw_bass - kick_baseline) * (1.0 - math.exp(-dt / 1.2))
                             ratio = kick_onset_ratio(state.beat_sensitivity)
+                            steps_back = max(1, int(round(audio_bands.REF_STEP_SEC / dt)))
+                            prev_raw_bass = (
+                                bass_history[-steps_back] if len(bass_history) >= steps_back else 0.0
+                            )
                             onset = False
                             if (
                                 raw_bass > kick_baseline * (1.0 + ratio)
@@ -2343,34 +2403,51 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                     kick_env = pulse
                                 onset = True
                                 if not ml_driving:
-                                    state.beat_count += 1
+                                    beat_total += 1
                                 if DEBUG_KICK:
                                     dbg_onsets += 1
                             if not onset:
                                 kick_env *= math.exp(-dt / kick_tau)
-                            prev_raw_bass = raw_bass
+                            bass_history.append(raw_bass)
+                            if len(bass_history) > 16:
+                                del bass_history[:-16]
 
                             smooth_bass, hold_bass = step_band_envelope(
-                                smooth_bass, norm_bass, attack, decay, curve, hold_bass, now
+                                smooth_bass, norm_bass, attack, decay, curve, hold_bass, now, dt
                             )
                             smooth_mid, hold_mid = step_band_envelope(
-                                smooth_mid, norm_mid, attack, decay, curve, hold_mid, now
+                                smooth_mid, norm_mid, attack, decay, curve, hold_mid, now, dt
                             )
                             smooth_high, hold_high = step_band_envelope(
-                                smooth_high, norm_high, attack, decay, curve, hold_high, now
+                                smooth_high, norm_high, attack, decay, curve, hold_high, now, dt
                             )
 
-                        state.bass = shape_envelope_curve(smooth_bass, curve)
-                        state.mid = shape_envelope_curve(smooth_mid, curve)
-                        state.high = shape_envelope_curve(smooth_high, curve)
                         # ML beats are always drained; they only drive the
                         # Kick envelope (and node beat hits) while trusted.
                         ml_env *= math.exp(-dt / kick_tau)
                         for strength in music.take_beats(now):
                             if ml_driving:
                                 ml_env = max(ml_env, strength)
-                                state.beat_count += 1
-                        state.beat = shape_envelope_curve(ml_env if ml_driving else kick_env, curve)
+                                beat_total += 1
+                        published = delay_line.push(
+                            now,
+                            (
+                                shape_envelope_curve(smooth_bass, curve),
+                                shape_envelope_curve(smooth_mid, curve),
+                                shape_envelope_curve(smooth_high, curve),
+                                shape_envelope_curve(ml_env if ml_driving else kick_env, curve),
+                                beat_total,
+                            ),
+                            state.light_delay_ms / 1000.0,
+                        )
+                        if published is not None:
+                            (
+                                state.bass,
+                                state.mid,
+                                state.high,
+                                state.beat,
+                                state.beat_count,
+                            ) = published
                         state.presence = presence
                         if DEBUG_KICK:
                             dbg_frames += 1
@@ -2758,6 +2835,10 @@ async def dmx_loop() -> None:
                 await qlc.set_channels(
                     updates, aim_channels=state.aim_layer.last_channels
                 )
+                # Direct outputs send this frame now instead of waiting for
+                # their own refresh tick (one sampling delay less).
+                if direct_output.active:
+                    direct_output.flush()
 
         delay = next_frame - time.monotonic()
         if delay > 0:
@@ -2894,6 +2975,10 @@ def get_full_snapshot() -> dict[str, Any]:
         "ml": ml_status_payload(),
         "ml_cfg": audio_ml.public_config(state.ml_config),
         "noise_gate": state.noise_gate,
+        "band_mode": state.band_mode_setting,
+        "band_mode_active": audio_bands.normalize_mode(state.band_mode_setting),
+        "iir_available": audio_bands.SCIPY_AVAILABLE,
+        "light_delay_ms": state.light_delay_ms,
         "audio_device": state.audio_device_name,
         "audio_error": state.audio_error,
         "audio_available": state.audio_available,
@@ -3632,6 +3717,12 @@ async def dashboard_ws(ws: WebSocket):
                     state.decay_curve = str(msg["decay_curve"])
                 if "noise_gate" in msg:
                     state.noise_gate = finite_float(msg["noise_gate"], state.noise_gate)
+                if "band_mode" in msg:
+                    mode = str(msg["band_mode"]).strip().lower()
+                    if mode in ("auto",) + audio_bands.BAND_MODES:
+                        state.band_mode_setting = mode
+                if "light_delay_ms" in msg:
+                    state.light_delay_ms = clamp_light_delay(msg["light_delay_ms"])
                 if "min_brightness" in msg:
                     state.min_brightness = finite_float(msg["min_brightness"], state.min_brightness)
                 if "max_brightness" in msg:

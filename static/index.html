@@ -986,6 +986,7 @@
       font-size: 11.5px;
     }
     .spread-control input { width: 76px; }
+    .backdrop-select { min-height: 32px; font-size: 11.5px; }
     .fps-chip {
       display: inline-flex;
       align-items: center;
@@ -2279,6 +2280,10 @@
             </button>
           </div>
           <div class="stage-toolbar-right">
+            <select id="selStageBackdrop" class="backdrop-select" onchange="setStageBackdrop(this.value)" aria-label="Preview background" title="Preview background">
+              <option value="hall">Hall view</option>
+              <option value="plain">Plain view</option>
+            </select>
             <label class="spread-control" title="Beam spread">
               <span>Spread</span>
               <input id="rngBeamSpread" type="range" min="35" max="110" value="68" oninput="onSpreadInput()" onchange="pushAudioConfig()" />
@@ -5573,12 +5578,16 @@
       ctx.fillRect(0, 0, W, H);
 
       const floorHorizonY = H * 0.72;
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, floorHorizonY);
-      ctx.lineTo(W, floorHorizonY);
-      ctx.stroke();
+      if (stageBackdrop === "hall") {
+        drawHallBackdrop(ctx, W, H);
+      } else {
+        ctx.strokeStyle = "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, floorHorizonY);
+        ctx.lineTo(W, floorHorizonY);
+        ctx.stroke();
+      }
 
       const sortedTrusses = [...state.trusses].sort((a, b) => a.y - b.y);
       for (const t of sortedTrusses) {
@@ -5604,6 +5613,136 @@
       }
 
       stageStaticDirty = false;
+    }
+
+    // --- Hall backdrop (Ubali hall seen from the back of the seats) ---
+    // Drawn once into the static layer, kept dark so the additive beams on top
+    // still read. Geometry of trusses, fixtures and the floor is unchanged.
+    const STAGE_BACKDROP_KEY = "lc.stageBackdrop";
+    let stageBackdrop = (() => {
+      try { return localStorage.getItem(STAGE_BACKDROP_KEY) === "plain" ? "plain" : "hall"; }
+      catch (err) { return "hall"; }
+    })();
+
+    function setStageBackdrop(value) {
+      stageBackdrop = value === "plain" ? "plain" : "hall";
+      try { localStorage.setItem(STAGE_BACKDROP_KEY, stageBackdrop); } catch (err) {}
+      const sel = document.getElementById("selStageBackdrop");
+      if (sel) sel.value = stageBackdrop;
+      invalidateStageStatic();
+      requestStageDraw();
+    }
+
+    function hallPoly(ctx, points, fill) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawHallBackdrop(ctx, W, H) {
+      // Room box: back wall in the middle, side walls fanning out to the frame.
+      const bwL = W * 0.17, bwR = W * 0.83, bwT = H * 0.07, bwB = H * 0.6;
+      const floorY = H * 0.72;
+
+      // Ceiling soffit with recessed downlights.
+      hallPoly(ctx, [[0, 0], [W, 0], [bwR, bwT], [bwL, bwT]], "#202026");
+      ctx.fillStyle = "rgba(235,235,225,0.10)";
+      for (let i = 0; i < 9; i++) {
+        const x = bwL + (bwR - bwL) * (i + 0.5) / 9;
+        ctx.beginPath();
+        ctx.ellipse(x, bwT * 0.55, 10, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Back wall: warm wood, LED screen in the middle, two side screens.
+      hallPoly(ctx, [[bwL, bwT], [bwR, bwT], [bwR, bwB], [bwL, bwB]], "#30211a");
+      ctx.fillStyle = "rgba(255,190,120,0.06)";
+      for (let x = bwL + 14; x < bwR; x += 28) ctx.fillRect(x, bwT, 1, bwB - bwT);
+      const scrL = W * 0.37, scrR = W * 0.63, scrT = H * 0.13, scrB = H * 0.52;
+      ctx.fillStyle = "#3a2a1c";
+      ctx.fillRect(scrL - 8, scrT - 8, scrR - scrL + 16, scrB - scrT + 16);
+      ctx.fillStyle = "#0b120e";
+      ctx.fillRect(scrL, scrT, scrR - scrL, scrB - scrT);
+      ctx.strokeStyle = "rgba(120,170,140,0.10)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(scrL + 0.5, scrT + 0.5, scrR - scrL - 1, scrB - scrT - 1);
+      for (const [l, r] of [[W * 0.245, W * 0.315], [W * 0.685, W * 0.755]]) {
+        ctx.fillStyle = "#14100d";
+        ctx.fillRect(l, H * 0.17, r - l, H * 0.2);
+        ctx.fillStyle = "#1d1611";
+        ctx.fillRect(l + 4, H * 0.41, r - l - 8, H * 0.19);  // curtained wings
+      }
+
+      // Side walls: wood stripes, a pink band, a door with an exit sign.
+      const sides = [
+        { top: [[0, 0], [bwL, bwT]], bot: [[0, H * 0.84], [bwL, bwB]], sign: 1 },
+        { top: [[W, 0], [bwR, bwT]], bot: [[W, H * 0.84], [bwR, bwB]], sign: -1 }
+      ];
+      for (const side of sides) {
+        const [o, i] = [side.top[0][0], side.top[1][0]];
+        hallPoly(ctx, [side.top[0], side.top[1], side.bot[1], side.bot[0]], "#43352a");
+        const lerpY = (topY0, topY1, t) => topY0 + (topY1 - topY0) * t;
+        for (let k = 0; k < 7; k++) {
+          const t0 = k / 7, t1 = (k + 0.45) / 7;
+          const x0 = o + (i - o) * t0, x1 = o + (i - o) * t1;
+          hallPoly(ctx, [
+            [x0, lerpY(0, bwT, t0)], [x1, lerpY(0, bwT, t1)],
+            [x1, lerpY(H * 0.84, bwB, t1) - (H * 0.3) * (1 - t1) * 0.2], [x0, lerpY(H * 0.84, bwB, t0) - (H * 0.3) * (1 - t0) * 0.2]
+          ], "rgba(255,236,210,0.07)");
+        }
+        // Pink band at door height, then the door.
+        const tA = 0.15, tB = 0.75;
+        const xA = o + (i - o) * tA, xB = o + (i - o) * tB;
+        const yTop = (t) => lerpY(H * 0.38, H * 0.48, t);
+        const yBot = (t) => lerpY(H * 0.84, bwB, t);
+        hallPoly(ctx, [[xA, yTop(tA)], [xB, yTop(tB)], [xB, yBot(tB)], [xA, yBot(tA)]], "#3a1c22");
+        const dA = 0.3, dB = 0.55;
+        const dxA = o + (i - o) * dA, dxB = o + (i - o) * dB;
+        hallPoly(ctx, [
+          [dxA, lerpY(H * 0.5, H * 0.55, dA)], [dxB, lerpY(H * 0.5, H * 0.55, dB)],
+          [dxB, yBot(dB)], [dxA, yBot(dA)]
+        ], "#24170e");
+        ctx.fillStyle = "rgba(74,222,128,0.55)";
+        ctx.fillRect((dxA + dxB) / 2 - 5, lerpY(H * 0.47, H * 0.52, (dA + dB) / 2), 10, 4);
+      }
+
+      // House floor (blue carpet), then the stage on top of it.
+      hallPoly(ctx, [[0, H * 0.84], [bwL, bwB], [bwR, bwB], [W, H * 0.84], [W, H], [0, H]], "#111a2b");
+      const stL = W * 0.24, stR = W * 0.76;
+      hallPoly(ctx, [[bwL + W * 0.04, bwB], [bwR - W * 0.04, bwB], [stR, floorY], [stL, floorY]], "#3a2617");
+      ctx.fillStyle = "rgba(255,200,140,0.05)";
+      for (let k = 1; k < 4; k++) {
+        const y = bwB + (floorY - bwB) * k / 4;
+        ctx.fillRect(stL - (stL - bwL - W * 0.04) * (1 - k / 4), y, (stR - stL) + 2 * (stL - bwL - W * 0.04) * (1 - k / 4), 1);
+      }
+      ctx.fillStyle = "#4a4740";
+      ctx.fillRect(stL, floorY, stR - stL, H * 0.04);
+      ctx.fillStyle = "rgba(250,250,240,0.22)";
+      for (let x = stL + 6; x < stR - 4; x += 10) {
+        ctx.beginPath();
+        ctx.arc(x, floorY + H * 0.034, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let row = 0; row < 5; row++) {
+        const t = row / 4;
+        const y = H * (0.82 + 0.15 * t);
+        const seatW = 12 + 10 * t;
+        const seatH = 6 + 5 * t;
+        const aisle = W * (0.04 + 0.03 * t);
+        const left = W * (0.08 - 0.07 * t);
+        const right = W - left;
+        ctx.fillStyle = `rgba(215,215,220,${(0.12 + 0.1 * t).toFixed(3)})`;
+        for (let x = left; x < right; x += seatW * 1.35) {
+          if (Math.abs(x + seatW / 2 - W / 2) < aisle) continue;
+          ctx.beginPath();
+          ctx.ellipse(x + seatW / 2, y, seatW / 2, seatH / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     function drawTaperedBeam(ctx, x0, y0, half0, x1, y1, half1, r, g, b, intensity) {
@@ -5821,8 +5960,18 @@
           dbgPool.frame = stageDebugFrame;
         } else {
           if (intensity <= 0.01) continue;
-          drawTaperedBeam(ctx, cx, trussY + 16, 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
-          if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
+          if (stageBackdrop === "hall") {
+            // Hall view: every wash is focused on the stage, as in the room;
+            // FOH bars throw back towards it, stage pipes light it from above.
+            const tx = W * 0.3 + (cx / W) * (W * 0.4);
+            const ty = H * (0.66 + 0.05 * Math.min(1, yNorm / 0.3));
+            const half = Math.max(8, washHalfSpread * 0.45);
+            drawTaperedBeam(ctx, cx, trussY + 16, 8, tx, ty, half, r, g, b, intensity * 0.8);
+            if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.8);
+          } else {
+            drawTaperedBeam(ctx, cx, trussY + 16, 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
+            if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
+          }
         }
       }
       ctx.restore();
@@ -12342,6 +12491,7 @@
     buildPreviewControls();
     if (!PAGE_FADERS_MODE) initStageCanvas();
     inspectorInit();
+    { const sel = document.getElementById("selStageBackdrop"); if (sel) sel.value = stageBackdrop; }
     updateCompactLayout();
     eqInit();
     audInit();

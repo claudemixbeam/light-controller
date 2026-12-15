@@ -13,22 +13,22 @@
       {
         "id": "stage_mid",
         "label": "Stage Mid",
-        "y": 0.17
+        "y": 0.19
       },
       {
         "id": "stage_front",
         "label": "Stage Front",
-        "y": 0.24
+        "y": 0.28
       },
       {
         "id": "foh_2",
         "label": "FOH 2",
-        "y": 0.36
+        "y": 0.42
       },
       {
         "id": "foh_1",
         "label": "FOH 1",
-        "y": 0.48
+        "y": 0.56
       }
     ],
     "fixtures": [
@@ -119,7 +119,7 @@
         "start_addr": 85,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.1,
+        "x": 0.12,
         "audio_sync": true
       },
       {
@@ -129,7 +129,7 @@
         "start_addr": 93,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.2,
+        "x": 0.217,
         "audio_sync": true
       },
       {
@@ -139,7 +139,7 @@
         "start_addr": 101,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.3,
+        "x": 0.315,
         "audio_sync": true
       },
       {
@@ -149,7 +149,7 @@
         "start_addr": 109,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.4,
+        "x": 0.412,
         "audio_sync": true
       },
       {
@@ -159,7 +159,7 @@
         "start_addr": 117,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.5,
+        "x": 0.51,
         "audio_sync": true
       },
       {
@@ -169,7 +169,7 @@
         "start_addr": 125,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.6,
+        "x": 0.608,
         "audio_sync": true
       },
       {
@@ -179,7 +179,7 @@
         "start_addr": 133,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.7,
+        "x": 0.705,
         "audio_sync": true
       },
       {
@@ -189,7 +189,7 @@
         "start_addr": 141,
         "mode": "LEDPAR",
         "truss_id": "stage_mid",
-        "x": 0.8,
+        "x": 0.802,
         "audio_sync": true
       },
       {
@@ -209,7 +209,7 @@
         "start_addr": 157,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.08,
+        "x": 0.12,
         "audio_sync": true
       },
       {
@@ -219,7 +219,7 @@
         "start_addr": 165,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.173,
+        "x": 0.207,
         "audio_sync": true
       },
       {
@@ -229,7 +229,7 @@
         "start_addr": 173,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.267,
+        "x": 0.293,
         "audio_sync": true
       },
       {
@@ -239,7 +239,7 @@
         "start_addr": 181,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.36,
+        "x": 0.38,
         "audio_sync": true
       },
       {
@@ -249,7 +249,7 @@
         "start_addr": 189,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.453,
+        "x": 0.467,
         "audio_sync": true
       },
       {
@@ -259,7 +259,7 @@
         "start_addr": 197,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.547,
+        "x": 0.553,
         "audio_sync": true
       },
       {
@@ -279,7 +279,7 @@
         "start_addr": 213,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.733,
+        "x": 0.727,
         "audio_sync": true
       },
       {
@@ -289,7 +289,7 @@
         "start_addr": 221,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.827,
+        "x": 0.813,
         "audio_sync": true
       },
       {
@@ -299,7 +299,7 @@
         "start_addr": 229,
         "mode": "LEDPAR",
         "truss_id": "stage_front",
-        "x": 0.92,
+        "x": 0.9,
         "audio_sync": true
       },
       {
@@ -309,7 +309,7 @@
         "start_addr": 1,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.06,
+        "x": 0.12,
         "audio_sync": true
       },
       {
@@ -319,7 +319,7 @@
         "start_addr": 9,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.128,
+        "x": 0.182,
         "audio_sync": true
       },
       {
@@ -329,7 +329,7 @@
         "start_addr": 17,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.195,
+        "x": 0.243,
         "audio_sync": true
       },
       {
@@ -339,7 +339,7 @@
         "start_addr": 25,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.263,
+        "x": 0.305,
         "audio_sync": true
       },
       {
@@ -349,7 +349,7 @@
         "start_addr": 33,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.331,
+        "x": 0.366,
         "audio_sync": true
       },
       {
@@ -359,7 +359,7 @@
         "start_addr": 41,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.398,
+        "x": 0.428,
         "audio_sync": true
       },
       {
@@ -369,7 +369,7 @@
         "start_addr": 49,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.466,
+        "x": 0.489,
         "audio_sync": true
       },
       {
@@ -379,7 +379,7 @@
         "start_addr": 57,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.534,
+        "x": 0.551,
         "audio_sync": true
       },
       {
@@ -389,7 +389,7 @@
         "start_addr": 65,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.602,
+        "x": 0.612,
         "audio_sync": true
       },
       {
@@ -399,7 +399,7 @@
         "start_addr": 73,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.669,
+        "x": 0.674,
         "audio_sync": true
       },
       {
@@ -409,7 +409,7 @@
         "start_addr": 81,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.737,
+        "x": 0.735,
         "audio_sync": true
       },
       {
@@ -419,7 +419,7 @@
         "start_addr": 89,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.805,
+        "x": 0.797,
         "audio_sync": true
       },
       {
@@ -429,7 +429,7 @@
         "start_addr": 97,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.872,
+        "x": 0.858,
         "audio_sync": true
       },
       {
@@ -439,7 +439,7 @@
         "start_addr": 105,
         "mode": "LEDPAR",
         "truss_id": "foh_2",
-        "x": 0.94,
+        "x": 0.92,
         "audio_sync": true
       },
       {
@@ -449,7 +449,7 @@
         "start_addr": 113,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.06,
+        "x": 0.12,
         "audio_sync": true
       },
       {
@@ -459,7 +459,7 @@
         "start_addr": 121,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.112,
+        "x": 0.167,
         "audio_sync": true
       },
       {
@@ -469,7 +469,7 @@
         "start_addr": 129,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.164,
+        "x": 0.214,
         "audio_sync": true
       },
       {
@@ -479,7 +479,7 @@
         "start_addr": 137,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.215,
+        "x": 0.261,
         "audio_sync": true
       },
       {
@@ -489,7 +489,7 @@
         "start_addr": 145,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.267,
+        "x": 0.308,
         "audio_sync": true
       },
       {
@@ -499,7 +499,7 @@
         "start_addr": 153,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.319,
+        "x": 0.355,
         "audio_sync": true
       },
       {
@@ -509,7 +509,7 @@
         "start_addr": 161,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.371,
+        "x": 0.402,
         "audio_sync": true
       },
       {
@@ -519,7 +519,7 @@
         "start_addr": 169,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.422,
+        "x": 0.449,
         "audio_sync": true
       },
       {
@@ -529,7 +529,7 @@
         "start_addr": 177,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.474,
+        "x": 0.496,
         "audio_sync": true
       },
       {
@@ -539,7 +539,7 @@
         "start_addr": 185,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.526,
+        "x": 0.544,
         "audio_sync": true
       },
       {
@@ -549,7 +549,7 @@
         "start_addr": 193,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.578,
+        "x": 0.591,
         "audio_sync": true
       },
       {
@@ -559,7 +559,7 @@
         "start_addr": 201,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.629,
+        "x": 0.638,
         "audio_sync": true
       },
       {
@@ -569,7 +569,7 @@
         "start_addr": 209,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.681,
+        "x": 0.685,
         "audio_sync": true
       },
       {
@@ -579,7 +579,7 @@
         "start_addr": 217,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.733,
+        "x": 0.732,
         "audio_sync": true
       },
       {
@@ -589,7 +589,7 @@
         "start_addr": 225,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.785,
+        "x": 0.779,
         "audio_sync": true
       },
       {
@@ -599,7 +599,7 @@
         "start_addr": 233,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.836,
+        "x": 0.826,
         "audio_sync": true
       },
       {
@@ -609,7 +609,7 @@
         "start_addr": 241,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.888,
+        "x": 0.873,
         "audio_sync": true
       },
       {
@@ -619,7 +619,7 @@
         "start_addr": 249,
         "mode": "LEDPAR",
         "truss_id": "foh_1",
-        "x": 0.94,
+        "x": 0.92,
         "audio_sync": true
       }
     ]

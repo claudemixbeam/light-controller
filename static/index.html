@@ -1549,6 +1549,42 @@
       font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); cursor: pointer; user-select: none; touch-action: manipulation;
     }
     .desk-panel .fader-ch:hover { color: #7dd3fc; }
+    .desk-panel .fader-role {
+      display: block; min-height: 12px; margin-bottom: 2px; font-size: 10px; line-height: 12px; color: var(--amber);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .desk-panel .fader-col.is-fixture-ch { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+    .desk-panel .fader-col.is-fixture-ch.is-off { border-color: var(--amber); }
+    .desk-panel .fader-col.is-fixture-ch .fader-ch { color: var(--amber); }
+    .desk-panel .fader-col.is-fixture-flash { animation: fixture-flash 0.9s ease-out 2; }
+    @keyframes fixture-flash { 0% { background: rgba(245,158,11,0.28); } 100% { background: var(--panel); } }
+    @media (prefers-reduced-motion: reduce) { .desk-panel .fader-col.is-fixture-flash { animation: none; } }
+    .desk-fixture-chip {
+      display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 2px 0 8px;
+      border: 1px solid var(--amber); border-radius: var(--radius); color: var(--amber); font-size: 11px; font-weight: 650; white-space: nowrap;
+    }
+    .desk-fixture-chip[hidden] { display: none; }
+    .desk-controls .desk-fixture-clear { min-height: 22px; padding: 0 6px; border: 0; background: transparent; color: inherit; font-size: 14px; line-height: 1; }
+    .desk-controls .desk-fixture-clear:hover { color: var(--text); }
+    .bank-stepper { align-items: center; }
+    .bank-stepper .bank-step { padding: 3px 8px; font-size: 14px; line-height: 1; }
+    .bank-stepper .bank-step:disabled { opacity: 0.35; cursor: default; }
+    .bank-select {
+      min-height: 26px; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--text);
+      font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center;
+    }
+    .ctx-menu {
+      position: fixed; z-index: 1000; min-width: 200px; padding: 4px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .ctx-menu[hidden] { display: none; }
+    .ctx-menu-head { padding: 4px 8px 6px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+    .ctx-menu-item {
+      display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px;
+      border: 0; border-radius: 5px; background: transparent; color: var(--text); font-size: 12.5px; text-align: left; cursor: pointer;
+    }
+    .ctx-menu-item:hover, .ctx-menu-item:focus-visible { background: #24242c; outline: none; }
+    .ctx-menu-hint { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .desk-panel .fader-col:has(.fader-input:focus-visible) { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .desk-panel .fader-col.is-keyboard-focus { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .faders-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2992,6 +3028,10 @@
             <p id="deskTelemetryText" class="muted">Live telemetry. Drag any fader to override; double-click a channel label to reset it.</p>
           </div>
           <div class="desk-controls">
+            <span id="deskFixtureChip" class="desk-fixture-chip" hidden>
+              <span id="deskFixtureChipText"></span>
+              <button type="button" class="desk-fixture-clear" onclick="clearDeskHighlight()" aria-label="Clear light highlight" title="Clear highlight">&times;</button>
+            </span>
             <span id="deskUnivBtns" class="segmented" role="group" aria-label="Desk universe">
               <button id="deskU1Btn" class="seg-btn is-active" onclick="setUniverse(1)">U1</button>
               <button id="deskU2Btn" class="seg-btn" onclick="setUniverse(2)">U2</button>
@@ -2999,11 +3039,10 @@
             <button id="fadersNavBtn" class="icon-text" onclick="toggleFadersPage()" title="Open the fullscreen Simple Desk page">
               <svg class="icon" aria-hidden="true"><use href="#i-expand"></use></svg><span>Fullscreen</span>
             </button>
-            <div class="segmented" role="group" aria-label="Channel bank">
-              <button class="seg-btn bank-btn is-active" data-bank="0" onclick="setBank(0)">1-16</button>
-              <button class="seg-btn bank-btn" data-bank="16" onclick="setBank(16)">17-32</button>
-              <button class="seg-btn bank-btn" data-bank="32" onclick="setBank(32)">33-48</button>
-              <button class="seg-btn bank-btn" data-bank="48" onclick="setBank(48)">49-64</button>
+            <div class="segmented bank-stepper" role="group" aria-label="Channel bank">
+              <button class="seg-btn bank-step" data-step="-1" onclick="stepBank(-1)" aria-label="Previous 16 channels">&lsaquo;</button>
+              <select id="deskBankSelect" class="bank-select" aria-label="Channel bank" onchange="setBank(Number(this.value))"></select>
+              <button class="seg-btn bank-step" data-step="1" onclick="stepBank(1)" aria-label="Next 16 channels">&rsaquo;</button>
             </div>
           </div>
         </div>
@@ -3021,11 +3060,10 @@
             <button id="fU1" class="seg-btn is-active" onclick="setUniverse(1)">U1</button>
             <button id="fU2" class="seg-btn" onclick="setUniverse(2)">U2</button>
           </div>
-          <div class="segmented" role="group" aria-label="Channel bank">
-            <button class="seg-btn bank-btn is-active" data-bank="0" onclick="setBank(0)">1-16</button>
-            <button class="seg-btn bank-btn" data-bank="16" onclick="setBank(16)">17-32</button>
-            <button class="seg-btn bank-btn" data-bank="32" onclick="setBank(32)">33-48</button>
-            <button class="seg-btn bank-btn" data-bank="48" onclick="setBank(48)">49-64</button>
+          <div class="segmented bank-stepper" role="group" aria-label="Channel bank">
+            <button class="seg-btn bank-step" data-step="-1" onclick="stepBank(-1)" aria-label="Previous 16 channels">&lsaquo;</button>
+            <select id="fBankSelect" class="bank-select" aria-label="Channel bank" onchange="setBank(Number(this.value))"></select>
+            <button class="seg-btn bank-step" data-step="1" onclick="stepBank(1)" aria-label="Next 16 channels">&rsaquo;</button>
           </div>
           <button id="fadersExitBtn" class="faders-exit icon-text" onclick="exitFadersPage()" title="Back to the studio (Esc)">
             <svg class="icon" aria-hidden="true"><use href="#i-back"></use></svg><span>Studio</span>
@@ -6417,9 +6455,9 @@
       }
       window.addEventListener("resize", onResize, { passive: true });
 
-      canvas.addEventListener("pointerdown", (e) => {
+      const fixtureIndexAt = (e) => {
         if (!stageView) measureStage(true);
-        if (!stageView) return;
+        if (!stageView) return -1;
         const rect = canvas.getBoundingClientRect();
         const vx = (e.clientX - rect.left - stageView.offsetX) / stageView.fit;
         const vy = (e.clientY - rect.top - stageView.offsetY) / stageView.fit;
@@ -6427,14 +6465,32 @@
         for (let i = state.fixtures.length - 1; i >= 0; i--) {
           const fxX = getFixtureScreenX(state.fixtures[i], stageView.vw);
           const fxY = getFixtureYNorm(state.fixtures[i]) * stageView.vh + 12;
-          if (Math.hypot(vx - fxX, vy - fxY) < hitRadius) {
-            draggingFixtureIdx = i;
-            selectFixture(state.fixtures[i]);
-            requestStageDraw();
-            canvas.setPointerCapture(e.pointerId);
-            break;
-          }
+          if (Math.hypot(vx - fxX, vy - fxY) < hitRadius) return i;
         }
+        return -1;
+      };
+
+      canvas.addEventListener("pointerdown", (e) => {
+        // Right button opens the light menu (contextmenu below), never drags.
+        if (e.button !== 0) return;
+        const i = fixtureIndexAt(e);
+        if (i < 0) return;
+        draggingFixtureIdx = i;
+        selectFixture(state.fixtures[i]);
+        requestStageDraw();
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const i = fixtureIndexAt(e);
+        if (i < 0) { closeStageContextMenu(); return; }
+        const fx = state.fixtures[i];
+        if (fx.id !== selectedFixtureId) {
+          selectFixture(fx);
+          requestStageDraw();
+        }
+        openStageContextMenu(fx, e.clientX, e.clientY);
       });
 
       canvas.addEventListener("pointermove", (e) => {
@@ -6583,17 +6639,185 @@
       }
     }
 
+    const DESK_BANK_SIZE = 16;
+    const DESK_MAX_BANK = 512 - DESK_BANK_SIZE;
+
+    function clampBank(offset) {
+      const n = Math.floor((Number(offset) || 0) / DESK_BANK_SIZE) * DESK_BANK_SIZE;
+      return Math.max(0, Math.min(DESK_MAX_BANK, n));
+    }
+
     function setBank(offset) {
-      bankOffset = offset;
+      bankOffset = clampBank(offset);
       syncFadersBarControls();
       renderFaders();
       syncFadersRealtime(true);
     }
 
-    function syncFadersBarControls() {
-      document.querySelectorAll(".desk-header .bank-btn, #fadersBar .bank-btn").forEach((btn) => {
-        btn.classList.toggle("is-active", Number(btn.dataset.bank) === bankOffset);
+    function stepBank(dir) {
+      setBank(bankOffset + (dir < 0 ? -DESK_BANK_SIZE : DESK_BANK_SIZE));
+    }
+
+    function fillBankSelects() {
+      let html = "";
+      for (let b = 0; b <= DESK_MAX_BANK; b += DESK_BANK_SIZE) {
+        html += `<option value="${b}">${b + 1}-${b + DESK_BANK_SIZE}</option>`;
+      }
+      document.querySelectorAll(".bank-select").forEach((sel) => {
+        if (!sel.options.length) sel.innerHTML = html;
       });
+    }
+
+    function syncFadersBarControls() {
+      fillBankSelects();
+      document.querySelectorAll(".bank-select").forEach((sel) => {
+        if (sel.value !== String(bankOffset)) sel.value = String(bankOffset);
+      });
+      document.querySelectorAll(".bank-step").forEach((btn) => {
+        const step = Number(btn.dataset.step);
+        btn.disabled = step < 0 ? bankOffset <= 0 : bankOffset >= DESK_MAX_BANK;
+      });
+    }
+
+    // --- Stage right-click -> Simple Desk highlight ---
+    // { id, label, universe, start, width, names }: the light whose channels
+    // are outlined on the Desk. Stays until cleared or another light is sent.
+    let deskHighlight = null;
+
+    function fixtureDeskSpan(fx) {
+      const profile = fixtureProfile(fx.mode);
+      const width = Math.max(1, Number(profile.width) || getChannelFootprint(fx.mode));
+      const start = Math.max(1, Math.min(512, Number(fx.start_addr) || 1));
+      return {
+        id: fx.id,
+        label: fx.label || fx.id || "Light",
+        universe: Number(fx.universe) || 1,
+        start,
+        width: Math.min(width, 513 - start),
+        names: Array.isArray(profile.channels) ? profile.channels : [],
+      };
+    }
+
+    function deskHighlightRole(globalCh) {
+      const h = deskHighlight;
+      if (!h) return null;
+      const idx = globalCh - ((h.universe - 1) * 512 + h.start);
+      if (idx < 0 || idx >= h.width) return null;
+      return h.names[idx] || `Ch ${idx + 1}`;
+    }
+
+    function applyDeskHighlight() {
+      for (const strip of faderStrips) {
+        if (!strip || !strip.col) continue;
+        const role = deskHighlightRole(Number(strip.col.dataset.globalCh));
+        strip.col.classList.toggle("is-fixture-ch", role !== null);
+        const roleEl = strip.col.querySelector(".fader-role");
+        if (roleEl && roleEl.textContent !== (role || "")) roleEl.textContent = role || "";
+        if (roleEl) roleEl.title = role ? `${deskHighlight.label}: ${role}` : "";
+      }
+      const chip = document.getElementById("deskFixtureChip");
+      const text = document.getElementById("deskFixtureChipText");
+      if (chip && text) {
+        const h = deskHighlight;
+        chip.hidden = !h;
+        if (h) {
+          const end = h.start + h.width - 1;
+          text.textContent = `${h.label} · U${h.universe} ${h.width > 1 ? `CH ${h.start}-${end}` : `CH ${h.start}`}`;
+        }
+      }
+    }
+
+    function clearDeskHighlight() {
+      deskHighlight = null;
+      applyDeskHighlight();
+    }
+
+    function jumpToDeskForFixtureId(id) {
+      const fx = state.fixtures.find((f) => f.id === id);
+      if (!fx) return false;
+      // The pop-out window only shows the stage; send the jump to the main window.
+      if (IS_POPOUT_MODE) {
+        try {
+          if (window.opener && !window.opener.closed && typeof window.opener.jumpToDeskForFixtureId === "function") {
+            window.opener.jumpToDeskForFixtureId(id);
+            window.opener.focus();
+            return true;
+          }
+        } catch (err) { /* opener on another origin */ }
+        return false;
+      }
+      deskHighlight = fixtureDeskSpan(fx);
+      currentUniverse = deskHighlight.universe;
+      bankOffset = clampBank(deskHighlight.start - 1);
+      syncUniverseControls();
+      if (activeTab === "desk") {
+        renderFaders();
+        syncFadersRealtime(true);
+      } else {
+        activateTab("desk");
+      }
+      applyDeskHighlight();
+      const lit = faderStrips.filter((s) => s && s.col && s.col.classList.contains("is-fixture-ch"));
+      if (lit.length) {
+        lit[0].col.scrollIntoView({ block: "nearest", inline: "nearest" });
+        for (const s of lit) {
+          s.col.classList.remove("is-fixture-flash");
+          void s.col.offsetWidth;
+          s.col.classList.add("is-fixture-flash");
+        }
+      }
+      return true;
+    }
+
+    let stageCtxMenuEl = null;
+
+    function closeStageContextMenu() {
+      if (stageCtxMenuEl) stageCtxMenuEl.hidden = true;
+    }
+
+    function openStageContextMenu(fx, clientX, clientY) {
+      if (!stageCtxMenuEl) {
+        stageCtxMenuEl = document.createElement("div");
+        stageCtxMenuEl.id = "stageCtxMenu";
+        stageCtxMenuEl.className = "ctx-menu";
+        stageCtxMenuEl.setAttribute("role", "menu");
+        stageCtxMenuEl.hidden = true;
+        document.body.appendChild(stageCtxMenuEl);
+        stageCtxMenuEl.addEventListener("contextmenu", (e) => e.preventDefault());
+        document.addEventListener("pointerdown", (e) => {
+          if (stageCtxMenuEl && !stageCtxMenuEl.hidden && !stageCtxMenuEl.contains(e.target)) closeStageContextMenu();
+        }, true);
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && stageCtxMenuEl && !stageCtxMenuEl.hidden) closeStageContextMenu();
+        });
+        window.addEventListener("blur", closeStageContextMenu);
+        window.addEventListener("resize", closeStageContextMenu);
+      }
+      const span = fixtureDeskSpan(fx);
+      const end = span.start + span.width - 1;
+      const where = `U${span.universe} · CH ${span.width > 1 ? `${span.start}-${end}` : span.start}`;
+      const head = document.createElement("div");
+      head.className = "ctx-menu-head";
+      head.textContent = span.label;
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "ctx-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.innerHTML = `<span>Show in Simple Desk</span><span class="ctx-menu-hint"></span>`;
+      item.querySelector(".ctx-menu-hint").textContent = where;
+      item.addEventListener("click", () => {
+        closeStageContextMenu();
+        jumpToDeskForFixtureId(fx.id);
+      });
+      stageCtxMenuEl.replaceChildren(head, item);
+      stageCtxMenuEl.hidden = false;
+      const w = stageCtxMenuEl.offsetWidth;
+      const h = stageCtxMenuEl.offsetHeight;
+      const x = Math.max(4, Math.min(clientX, window.innerWidth - w - 4));
+      const y = Math.max(4, Math.min(clientY, window.innerHeight - h - 4));
+      stageCtxMenuEl.style.left = `${x}px`;
+      stageCtxMenuEl.style.top = `${y}px`;
+      item.focus({ preventScroll: true });
     }
 
     function setLivePill(connected) {
@@ -6877,7 +7101,7 @@
               oninput="onFader(Number(this.dataset.globalCh), this.value)"
             />
           </div>
-          <div class="fader-footer"><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
+          <div class="fader-footer"><span class="fader-role"></span><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
           <div class="fader-glow" style="opacity:${level}"></div>
         </div>
       `;
@@ -6982,6 +7206,7 @@
         remapFaderStrips();
         syncFadersRealtime(true);
         syncFadersBarControls();
+        applyDeskHighlight();
         return;
       }
       const offset = (currentUniverse - 1) * 512;
@@ -7017,6 +7242,7 @@
       if (isDesk) {
         collectDeskStrips();
         syncFadersBarControls();
+        applyDeskHighlight();
       } else {
         buildLegacyFaderRefs();
       }
@@ -12425,6 +12651,8 @@
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
       addLightMode: ["Light type", "Type of light the Light button adds. 18ch Beam 300W and 8ch LED par come from the .R20 files in config/fixtures; drop another .R20 there and restart to add a type."],
+      deskBankSelect: ["Channel bank", "The 16 channels the desk shows. Use the arrows or pick any block of the universe, 1 to 512. Right-click a light on the Stage and pick Show in Simple Desk to jump straight to its channels."],
+      deskFixtureChip: ["Highlighted light", "The light whose channels are outlined in amber, with each channel's job under its fader. Press x to clear it."],
       addLightBtn: ["Add light", "Adds one light of the chosen type to the selected bar, on the next free channel of the current universe."],
       selOutputBackend: ["DMX output", "Where the app sends DMX. QLC+ 5 routes through QLC+ over WebSocket. Art-Net and sACN go over the network to a node. The USB options drive one DMX line from a dongle."],
       inpArtnetIp: ["Art-Net node IP", "IP address of your Art-Net node or fixture. Leave it empty to broadcast to the whole local network. A fixed IP (unicast) is more reliable on busy or Wi-Fi networks.", "192.168.1.50 or 2.0.0.10"],

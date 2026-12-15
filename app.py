@@ -1338,6 +1338,10 @@ class RigState:
         self.mh_pan_range: float = finite_float(mh.get("pan_range", 75), 75.0)
         self.mh_tilt_range: float = finite_float(mh.get("tilt_range", 52), 52.0)
         self.mh_sweep_speed: float = finite_float(mh.get("sweep_speed", 1.2), 1.2)
+        # Slow copies of the audio envelopes that steer pan/tilt (see
+        # update_motion_envelopes). None = not running yet: use the raw ones.
+        self.mh_energy: float | None = None
+        self.mh_bass: float | None = None
 
         self.trusses: list[dict[str, Any]] = normalize_trusses(cfg.get("trusses"))
         self.config["trusses"] = copy.deepcopy(self.trusses)
@@ -2738,10 +2742,15 @@ def current_look_values(
     pan_byte = 128
     tilt_byte = 128
     if mode == "MOVING":
-        energy = max(0.10, state.mid * 0.55 + state.bass * 0.25)
+        # Pan/tilt follow the smoothed envelopes: the raw ones jump every
+        # kick, which made the heads jerk instead of sweep.
+        energy = state.mh_energy
+        if energy is None:
+            energy = mh_raw_energy()
+        bass = state.bass if state.mh_bass is None else state.mh_bass
         direction = 1 if index % 2 == 0 else -1
         pan = int(128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1))
-        tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - state.bass * 20)
+        tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20)
         pan_byte = max(0, min(255, pan))
         tilt_byte = max(0, min(255, tilt))
 
@@ -2754,6 +2763,53 @@ def current_look_values(
         pan_byte / 255.0,
         tilt_byte / 255.0,
     )
+
+
+# Moving-head motion smoothing. A real head is a motor with inertia: feeding it
+# envelopes that jump on every kick (energy scales the sweep width, bass dips
+# the tilt by up to 20 bytes in one frame) makes it lurch and stutter. These
+# time constants keep the music feel but give the motors a path they can track.
+MH_ENERGY_RISE_SEC = 0.35
+MH_ENERGY_FALL_SEC = 1.2
+MH_BASS_TAU_SEC = 0.15
+
+
+def mh_raw_energy() -> float:
+    return max(0.10, state.mid * 0.55 + state.bass * 0.25)
+
+
+def _ease(current: float | None, target: float, dt: float, tau: float) -> float:
+    if current is None or not math.isfinite(current):
+        return target
+    if dt <= 0.0:
+        return current
+    return current + (target - current) * (1.0 - math.exp(-dt / tau))
+
+
+def update_motion_envelopes(dt: float) -> None:
+    """Advance the smoothed pan/tilt envelopes by one DMX frame."""
+    raw = mh_raw_energy()
+    current = state.mh_energy
+    tau = MH_ENERGY_RISE_SEC if current is None or raw > current else MH_ENERGY_FALL_SEC
+    state.mh_energy = _ease(current, raw, dt, tau)
+    state.mh_bass = _ease(state.mh_bass, state.bass, dt, MH_BASS_TAU_SEC)
+
+
+def moving_head_motion_channels(fixtures: list[dict[str, Any]]) -> set[int]:
+    """Global pan/tilt channel numbers of every MOVING fixture."""
+    channels: set[int] = set()
+    for fixture in fixtures:
+        if str(fixture.get("mode", "")).upper() != "MOVING":
+            continue
+        try:
+            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
+                fixture.get("start_addr", 1)
+            )
+        except (TypeError, ValueError):
+            continue
+        channels.add(base)
+        channels.add(base + 1)
+    return channels
 
 
 def compute_fixture_channels(fx: dict[str, Any], index: int, phase: float) -> list[tuple[int, int]]:
@@ -2975,6 +3031,7 @@ async def dmx_loop() -> None:
     start_time = time.monotonic()
     next_frame = start_time
     last_aim_at = start_time
+    phase = 0.0
 
     while True:
         next_frame += DMX_FRAME_SEC
@@ -2985,9 +3042,12 @@ async def dmx_loop() -> None:
         clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
         if clock_value is not None:
             state.beat = clock_value
-        phase = (now - start_time) * state.mh_sweep_speed
         aim_dt = max(0.0, min(0.25, now - last_aim_at))
         last_aim_at = now
+        # Integrate the sweep: phase = elapsed * speed jumped the heads to a
+        # new spot whenever the speed slider moved.
+        phase += aim_dt * state.mh_sweep_speed
+        update_motion_envelopes(aim_dt)
 
         # One frame at a time: building, merging and sending under the frame
         # lock means a blackout cannot be overtaken by an in-flight frame.
@@ -3026,8 +3086,13 @@ async def dmx_loop() -> None:
             if updates:
                 if VERBOSE >= 1:
                     phase0_stats.note_dmx_frame(time.monotonic())
+                # Every pan/tilt (Aim or engine sweep) skips the QLC+ dead-band:
+                # dropping 1-2 byte steps made slow sweeps move in 3-byte
+                # (~6 degree) jumps.
                 await qlc.set_channels(
-                    updates, aim_channels=state.aim_layer.last_channels
+                    updates,
+                    aim_channels=state.aim_layer.last_channels
+                    | moving_head_motion_channels(state.fixtures),
                 )
                 # Direct outputs send this frame now instead of waiting for
                 # their own refresh tick (one sampling delay less).

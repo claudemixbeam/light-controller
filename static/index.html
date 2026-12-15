@@ -5180,6 +5180,23 @@
     let stagePhysLastAt = 0;
     let stageBeamGeometry = "auto";
     const stageBeamGeom = new Map();
+    // Classic-view pan/tilt eased toward the live bytes. Telemetry arrives at
+    // ~30 Hz in whole bytes, so slow sweeps otherwise hop one byte at a time.
+    const stageMotionSmooth = new Map();
+    const STAGE_MOTION_TAU_MS = 80;
+
+    function stageSmoothedPanTilt(fx, pan, tilt, dt) {
+      let s = stageMotionSmooth.get(fx.id);
+      if (!s) {
+        s = { pan, tilt };
+        stageMotionSmooth.set(fx.id, s);
+        return s;
+      }
+      const k = 1 - Math.exp(-Math.max(0, dt) / STAGE_MOTION_TAU_MS);
+      s.pan += (pan - s.pan) * k;
+      s.tilt += (tilt - s.tilt) * k;
+      return s;
+    }
     const stagePhysSmooth = new Map();
     const stageDebugPools = {};
     const stageDebugMarker = { x: 0, y: 0 };
@@ -5597,13 +5614,19 @@
         const targetFloorY = floorHorizonY + (yNorm / 0.62) * (H * 0.20);
         const dropDist = Math.max(60, targetFloorY - trussY);
         const washHalfSpread = Math.tan(((spreadDeg / 2) * Math.PI) / 180) * dropDist * 0.52;
-        const { pan, tilt, r, g, b, intensity } = getFixtureTelemetry(fx);
+        const live = getFixtureTelemetry(fx);
+        const { r, g, b, intensity } = live;
+        let { pan, tilt } = live;
         if (fx.mode === "MOVING") {
+          const eased = stageSmoothedPanTilt(fx, pan, tilt, physDt);
+          pan = eased.pan;
+          tilt = eased.tilt;
           const originY = trussY + 20;
           const beamHalfWidth = Math.max(14, washHalfSpread * 0.34);
           let geom = null;
           if (blend > 0) {
-            geom = stagePhysicalGeometry(fx, pan, tilt, cx, originY, W, H, beamHalfWidth, physDt);
+            // Physical view eases its floor point itself, so give it the live bytes.
+            geom = stagePhysicalGeometry(fx, live.pan, live.tilt, cx, originY, W, H, beamHalfWidth, physDt);
           } else {
             stageBeamGeom.delete(fx.id);
           }
@@ -5669,7 +5692,9 @@
         const trussY = yNorm * H;
         const cx = getFixtureScreenX(fx, W);
         const scale = 0.85 + yNorm * 0.35;
-        const { pan, r, g, b, intensity } = getFixtureTelemetry(fx);
+        const { r, g, b, intensity } = getFixtureTelemetry(fx);
+        const eased = stageMotionSmooth.get(fx.id);
+        const pan = eased ? eased.pan : getFixtureTelemetry(fx).pan;
         const isSelected = fx.id === selectedFixtureId;
 
         ctx.save();

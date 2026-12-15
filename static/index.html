@@ -4931,10 +4931,40 @@
     }
 
     // --- Stage Fixture Management ---
+    // Built-in layouts; the engine snapshot adds config/fixtures/*.R20 profiles
+    // (state.fixture_profiles), e.g. BEAMSD (18ch beam) and LEDPAR (8ch par).
+    const BUILTIN_FIXTURE_PROFILES = [
+      { key: "DRGBW", label: "5ch Wash", width: 5, moving: false, color: true, roles: { dimmer: 0, r: 1, g: 2, b: 3, w: 4 }, holds: [] },
+      { key: "MOVING", label: "7ch Moving", width: 7, moving: true, color: true, roles: { pan: 0, tilt: 1, dimmer: 2, r: 3, g: 4, b: 5, w: 6 }, holds: [] },
+      { key: "RGB", label: "3ch RGB", width: 3, moving: false, color: true, roles: { r: 0, g: 1, b: 2 }, holds: [] }
+    ];
+
+    function fixtureProfiles() {
+      const list = Array.isArray(state.fixture_profiles) && state.fixture_profiles.length
+        ? state.fixture_profiles : BUILTIN_FIXTURE_PROFILES;
+      return list;
+    }
+
+    function fixtureProfile(mode) {
+      const key = String(mode || "DRGBW").toUpperCase();
+      const list = fixtureProfiles();
+      return list.find((p) => p.key === key)
+        || list.find((p) => p.key === "DRGBW")
+        || BUILTIN_FIXTURE_PROFILES[0];
+    }
+
+    function isMoverMode(mode) {
+      return !!fixtureProfile(mode).moving;
+    }
+
+    function fixtureModeOptions(selected) {
+      return fixtureProfiles().map((p) =>
+        `<option value="${p.key}" ${p.key === selected ? "selected" : ""}>${p.label}</option>`
+      ).join("");
+    }
+
     function getChannelFootprint(mode) {
-      if (mode === "MOVING") return 7;
-      if (mode === "DRGBW") return 5;
-      return 3;
+      return fixtureProfile(mode).width || 5;
     }
 
     function syncTesterFromFixture(fx) {
@@ -4942,6 +4972,8 @@
       currentUniverse = Number(fx.universe) || 1;
       syncUniverseControls();
       document.getElementById("rgbAddr").value = fx.start_addr;
+      // Options follow the engine's profiles, so R20 fixtures show up here too.
+      document.getElementById("testerMode").innerHTML = fixtureModeOptions(fx.mode);
       document.getElementById("testerMode").value = fx.mode;
       onTesterModeChange();
       renderFixtureInspector();
@@ -4968,7 +5000,7 @@
 
       const newFx = {
         id: `fx_${Date.now()}`,
-        label: mode === "MOVING" ? `Beam ${nextNum}` : `Wash ${nextNum}`,
+        label: isMoverMode(mode) ? `Beam ${nextNum}` : `Wash ${nextNum}`,
         universe: currentUniverse,
         start_addr: nextAddr,
         mode,
@@ -5073,9 +5105,7 @@
             <span>Ch <input type="number" min="1" max="505" value="${fx.start_addr}" style="width:52px;"
               onchange="updateFixtureField(${idx}, 'start_addr', Number(this.value) || 1)" /></span>
             <select onchange="updateFixtureField(${idx}, 'mode', this.value)">
-              <option value="DRGBW" ${fx.mode === "DRGBW" ? "selected" : ""}>5ch Wash</option>
-              <option value="MOVING" ${fx.mode === "MOVING" ? "selected" : ""}>7ch Moving</option>
-              <option value="RGB" ${fx.mode === "RGB" ? "selected" : ""}>3ch RGB</option>
+              ${fixtureModeOptions(fx.mode)}
             </select>
           </div>
         </div>
@@ -5123,12 +5153,10 @@
           <div class="field">
             <label>Mode</label>
             <select onchange="updateFixtureField(${idx}, 'mode', this.value)">
-              <option value="DRGBW" ${fx.mode === "DRGBW" ? "selected" : ""}>5ch Wash</option>
-              <option value="MOVING" ${fx.mode === "MOVING" ? "selected" : ""}>7ch Moving</option>
-              <option value="RGB" ${fx.mode === "RGB" ? "selected" : ""}>3ch RGB</option>
+              ${fixtureModeOptions(fx.mode)}
             </select>
           </div>
-          ${fx.mode === "MOVING" ? `
+          ${isMoverMode(fx.mode) ? `
           <div class="field">
             <label>Mount height (m)</label>
             <input type="number" min="0.3" max="30" step="0.1"
@@ -5233,25 +5261,17 @@
 
       let pan = 128, tilt = 128, dim = 255, r = 0, g = 0, b = 0, w = 0;
 
-      if (fx.mode === "MOVING") {
-        pan = c(base);
-        tilt = c(base + 1);
-        dim = c(base + 2);
-        r = c(base + 3);
-        g = c(base + 4);
-        b = c(base + 5);
-        w = c(base + 6);
-      } else if (fx.mode === "DRGBW") {
-        dim = c(base);
-        r = c(base + 1);
-        g = c(base + 2);
-        b = c(base + 3);
-        w = c(base + 4);
-      } else {
-        r = c(base);
-        g = c(base + 1);
-        b = c(base + 2);
-      }
+      const roles = fixtureProfile(fx.mode).roles || {};
+      const at = (role) => c(base + roles[role]);
+      if ("pan" in roles) pan = at("pan");
+      if ("tilt" in roles) tilt = at("tilt");
+      if ("dimmer" in roles) dim = at("dimmer");
+      if ("r" in roles) r = at("r");
+      if ("g" in roles) g = at("g");
+      if ("b" in roles) b = at("b");
+      if ("w" in roles) w = at("w");
+      // Colour-wheel beams have no RGB channels: preview them as white.
+      if (!("r" in roles) && !("g" in roles) && !("b" in roles) && !("w" in roles)) w = 255;
 
       const scale = dim / 255;
       const outR = Math.min(255, Math.round((r + w * 0.85) * scale));
@@ -5617,7 +5637,7 @@
         const live = getFixtureTelemetry(fx);
         const { r, g, b, intensity } = live;
         let { pan, tilt } = live;
-        if (fx.mode === "MOVING") {
+        if (isMoverMode(fx.mode)) {
           const eased = stageSmoothedPanTilt(fx, pan, tilt, physDt);
           pan = eased.pan;
           tilt = eased.tilt;
@@ -5701,7 +5721,7 @@
         ctx.translate(cx, trussY);
         ctx.scale(scale, scale);
 
-        if (fx.mode === "MOVING") {
+        if (isMoverMode(fx.mode)) {
           const panNorm = (pan - 128) / 127;
           let headAngle = panNorm * (48 * Math.PI / 180);
           if (blend > 0) {
@@ -6047,7 +6067,7 @@
     // --- Manual Fixture Tester ---
     function onTesterModeChange() {
       const mode = document.getElementById("testerMode").value;
-      document.getElementById("movingHeadControls").style.display = mode === "MOVING" ? "block" : "none";
+      document.getElementById("movingHeadControls").style.display = isMoverMode(mode) ? "block" : "none";
     }
 
     function setPanTilt(pan, tilt) {
@@ -6076,31 +6096,13 @@
       const base = (currentUniverse - 1) * 512 + (Number(document.getElementById("rgbAddr").value) || 1);
       const mode = document.getElementById("testerMode").value;
 
-      let updates = [];
-      if (mode === "MOVING") {
-        updates = [
-          { channel: base, value: pan },
-          { channel: base + 1, value: tilt },
-          { channel: base + 2, value: d },
-          { channel: base + 3, value: r },
-          { channel: base + 4, value: g },
-          { channel: base + 5, value: b },
-          { channel: base + 6, value: w }
-        ];
-      } else if (mode === "DRGBW") {
-        updates = [
-          { channel: base, value: d },
-          { channel: base + 1, value: r },
-          { channel: base + 2, value: g },
-          { channel: base + 3, value: b },
-          { channel: base + 4, value: w }
-        ];
-      } else {
-        updates = [
-          { channel: base, value: r },
-          { channel: base + 1, value: g },
-          { channel: base + 2, value: b }
-        ];
+      const profile = fixtureProfile(mode);
+      const roles = profile.roles || {};
+      const byRole = { pan, tilt, dimmer: d, r, g, b, w, pan_fine: 0, tilt_fine: 0 };
+      // Held channels first (shutter open, wheels home), then the sliders.
+      const updates = (profile.holds || []).map(([offset, value]) => ({ channel: base + offset, value }));
+      for (const role of ["pan", "pan_fine", "tilt", "tilt_fine", "dimmer", "r", "g", "b", "w"]) {
+        if (role in roles) updates.push({ channel: base + roles[role], value: byRole[role] });
       }
 
       sendMsg({ type: "set_channels", updates });
@@ -8234,7 +8236,7 @@
       ctx.restore();
 
       const targetPx = aimPointPx(aimUi.u, aimUi.v);
-      const movers = (state.fixtures || []).filter((fx) => fx.mode === "MOVING");
+      const movers = (state.fixtures || []).filter((fx) => isMoverMode(fx.mode));
       const heads = movers.map((fx) => ({ fx, head: aimPlanFor(fx) }));
 
       // Beams from every moving head to the shared target.
@@ -8359,7 +8361,7 @@
     function aimRenderCalibration() {
       const select = document.getElementById("aimCalFixture");
       if (!select) return;
-      const movers = (state.fixtures || []).filter((fx) => fx.mode === "MOVING");
+      const movers = (state.fixtures || []).filter((fx) => isMoverMode(fx.mode));
       if (!movers.some((fx) => fx.id === aimUi.calFixtureId)) {
         aimUi.calFixtureId = movers.length ? movers[0].id : null;
       }
@@ -8497,7 +8499,7 @@
       if (!point) return null;
       let best = null;
       let bestDist = 28;
-      for (const fx of (state.fixtures || []).filter((item) => item.mode === "MOVING")) {
+      for (const fx of (state.fixtures || []).filter((item) => isMoverMode(item.mode))) {
         const head = aimPlanFor(fx);
         const dist = Math.hypot((point.u - head.u) * aimUi.w, (point.v - head.v) * aimUi.h);
         if (dist < bestDist) {

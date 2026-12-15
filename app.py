@@ -25,6 +25,7 @@ import audio_bands
 import audio_ml
 import beatclock
 import dmx_output
+import fixture_profiles
 import nodegraph
 import spectrum
 import webstatic
@@ -53,6 +54,10 @@ CONFIG_DIR = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 PRESETS_FILE = CONFIG_DIR / "presets.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
+# Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
+FIXTURES_DIR = CONFIG_DIR / "fixtures"
+for _warning in fixture_profiles.load_directory(FIXTURES_DIR):
+    print(f"[Fixtures] {_warning}")
 
 # Off by default; set LIGHTCONTROLLER_DEBUG=1 to print once-per-second kick stats.
 DEBUG_KICK = os.environ.get("LIGHTCONTROLLER_DEBUG") == "1"
@@ -497,7 +502,8 @@ FIXTURE_CHANNEL_WIDTHS = {"RGB": 3, "DRGBW": 5, "MOVING": 7}
 
 
 def fixture_channel_width(mode: str) -> int:
-    return FIXTURE_CHANNEL_WIDTHS.get(str(mode).upper(), 5)
+    """Channel count of a mode: built-in layouts or a config/fixtures/*.R20 profile."""
+    return fixture_profiles.width(mode)
 
 
 def fixture_channel_keys(fixtures: list[dict[str, Any]]) -> set[tuple[int, int]]:
@@ -2741,7 +2747,8 @@ def current_look_values(
 
     pan_byte = 128
     tilt_byte = 128
-    if mode == "MOVING":
+    profile = fixture_profiles.get(mode)
+    if profile.moving:
         # Pan/tilt follow the smoothed envelopes: the raw ones jump every
         # kick, which made the heads jerk instead of sweep.
         energy = state.mh_energy
@@ -2753,6 +2760,12 @@ def current_look_values(
         tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20)
         pan_byte = max(0, min(255, pan))
         tilt_byte = max(0, min(255, tilt))
+        if "pan_fine" in profile.roles or "tilt_fine" in profile.roles:
+            # 16-bit heads: keep the fraction so the fine channel moves too.
+            pan_f = 128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1)
+            tilt_f = 140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20
+            pan_byte = max(0.0, min(255.0, pan_f))
+            tilt_byte = max(0.0, min(255.0, tilt_f))
 
     return (
         dim / 255.0,
@@ -2799,16 +2812,12 @@ def moving_head_motion_channels(fixtures: list[dict[str, Any]]) -> set[int]:
     """Global pan/tilt channel numbers of every MOVING fixture."""
     channels: set[int] = set()
     for fixture in fixtures:
-        if str(fixture.get("mode", "")).upper() != "MOVING":
+        if not fixture_profiles.is_moving(fixture.get("mode")):
             continue
         try:
-            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
-                fixture.get("start_addr", 1)
-            )
+            channels.update(fixture_profiles.motion_channels(fixture))
         except (TypeError, ValueError):
             continue
-        channels.add(base)
-        channels.add(base + 1)
     return channels
 
 
@@ -2824,6 +2833,9 @@ def all_white_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
     """
     base = (int(fixture.get("universe", 1)) - 1) * 512 + int(fixture.get("start_addr", 1))
     mode = str(fixture.get("mode", "")).upper()
+    if mode not in fixture_profiles.BUILTIN:
+        roles = fixture_profiles.get(mode).roles
+        return tuple(base + roles[role] for role in ("dimmer", "r", "g", "b", "w") if role in roles)
     if mode == "RGB":
         return (base, base + 1, base + 2)
     if mode == "MOVING":
@@ -2849,7 +2861,21 @@ def all_white_frame(
                 continue
             seen.add(channel)
             frame.append((channel, level))
+        for channel, value in fixture_hold_channels(fixture):
+            if channel in seen:
+                continue
+            seen.add(channel)
+            frame.append((channel, value))
     return frame
+
+
+def fixture_hold_channels(fixture: dict[str, Any]) -> list[tuple[int, int]]:
+    """Fixed channels of an R20 fixture (shutter open, wheels home) so white shows."""
+    profile = fixture_profiles.get(fixture.get("mode"))
+    if not profile.defaults:
+        return []
+    base = fixture_profiles.base_channel(fixture)
+    return [(base + offset, value) for offset, value in profile.defaults]
 
 
 def all_white_release_frame(
@@ -2901,6 +2927,8 @@ def apply_all_white(
             continue
         for channel in all_white_channels_for_fixture(fixture):
             values[channel] = ALL_WHITE_LEVEL
+        for channel, value in fixture_hold_channels(fixture):
+            values.setdefault(channel, value)
     return list(values.items())
 
 
@@ -2959,7 +2987,7 @@ def aim_head_statuses(
     """Per moving-head Aim status: ok / manual / held / audio_sync_off / blackout."""
     statuses: dict[str, str] = {}
     for fixture in fixtures:
-        if str(fixture.get("mode", "")).upper() != "MOVING":
+        if not fixture_profiles.is_moving(fixture.get("mode")):
             continue
         name = str(fixture.get("id", "?"))
         if blackout:
@@ -2967,12 +2995,10 @@ def aim_head_statuses(
         elif not fixture.get("audio_sync", True):
             statuses[name] = "audio_sync_off"
         else:
-            base = (int(fixture.get("universe", 1)) - 1) * 512 + int(
-                fixture.get("start_addr", 1)
-            )
-            if channel_key(base) in manual_channels or channel_key(base + 1) in manual_channels:
+            pan_ch, tilt_ch = aim.pan_tilt_channels(fixture)
+            if channel_key(pan_ch) in manual_channels or channel_key(tilt_ch) in manual_channels:
                 statuses[name] = "manual"
-            elif base in held or base + 1 in held:
+            elif pan_ch in held or tilt_ch in held:
                 statuses[name] = "held"
             else:
                 statuses[name] = "ok"
@@ -3290,6 +3316,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "audio_available": state.audio_available,
         "trusses": state.trusses,
         "fixtures": state.fixtures,
+        "fixture_profiles": [profile.to_json() for profile in fixture_profiles.all_profiles()],
         "aim": state.aim.snapshot(),
         "aim_cfg": state.aim_config,
         "presets": list(state.presets.keys()),
@@ -3317,7 +3344,7 @@ def aim_calibrate_reply(msg: dict[str, Any]) -> dict[str, Any]:
         if str(item.get("id")) == str(fixture_id):
             fixture = item
             break
-    if fixture is None or str(fixture.get("mode", "")).upper() != "MOVING":
+    if fixture is None or not fixture_profiles.is_moving(fixture.get("mode")):
         return {
             "type": "aim_calibrate_result",
             "ok": False,

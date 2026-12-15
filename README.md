@@ -75,6 +75,15 @@ All runtime data lives in `config/`:
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch). Universes 1 to 4.
 
+Real fixtures come from Avolites-style `.R20` personality files in
+`config/fixtures/` (the format KingKong desks use). Each file adds a mode named
+after its `DEVICE` line: `BEAMSD` (SANDY Beam 300W, 18 ch, 16-bit pan/tilt,
+colour wheel) and `LEDPAR` (SANDY LED par, 8 ch RGBW) ship with the repo. The
+engine drives dimmer, red/green/blue/white and pan/tilt (+ fine) channels and
+holds every other channel at the file's ON value (shutter open, wheels home,
+lamp and reset idle). Drop another `.R20` in that folder and restart the engine
+to add a mode.
+
 ## Beat timing
 
 Kick flashes run on a beat clock, the way lighting consoles and DJ lighting

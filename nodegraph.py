@@ -17,6 +17,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+import fixture_profiles  # stdlib-only, no app imports
+
 MAX_NODES = 128
 MAX_LINKS = 512
 MAX_GRAPH_BYTES = 256 * 1024
@@ -1733,9 +1735,9 @@ def _matches_target(target: str, fx: dict[str, Any], index: int) -> bool:
     if target == "all":
         return True
     if target == "washes":
-        return mode != "MOVING"
+        return not fixture_profiles.is_moving(mode)
     if target == "heads":
-        return mode == "MOVING"
+        return fixture_profiles.is_moving(mode)
     if target == "left":
         return x < 0.5
     if target == "right":
@@ -2303,6 +2305,9 @@ def fixture_channels_from_values(fx: dict[str, Any], values: list[float]) -> lis
     offset = (int(fx["universe"]) - 1) * 512
     base = offset + int(fx["start_addr"])
     mode = fx.get("mode", "DRGBW")
+    if str(mode).upper() not in fixture_profiles.BUILTIN:
+        # Real fixtures from config/fixtures/*.R20 (BeamSD, LEDpar, ...).
+        return fixture_profiles.render(fx, values)
     dimmer, r, g, b, white, pan, tilt = values
 
     if mode == "RGB":
@@ -2651,7 +2656,6 @@ class NodeRuntime:
         live_ids = {fx.get("id", index) for index, fx in self._fixture_pairs}
         self._fixture_ids = live_ids
         protected: set[int] = set()
-        widths = {"RGB": 3, "DRGBW": 5, "MOVING": 7}
         for _index, fx in self._fixture_pairs:
             if fx.get("audio_sync", True):
                 continue
@@ -2660,7 +2664,7 @@ class NodeRuntime:
                 start = max(1, min(512, int(fx.get("start_addr", 1))))
             except (TypeError, ValueError):
                 continue
-            width = widths.get(str(fx.get("mode", "DRGBW")).upper(), 5)
+            width = fixture_profiles.width(fx.get("mode", "DRGBW"))
             base = (universe - 1) * 512 + start
             protected.update(base + offset for offset in range(width))
         self._protected_channels = protected

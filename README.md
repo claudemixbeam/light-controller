@@ -73,6 +73,9 @@ python run.py --window            # or -w
 
 On Windows you can double-click `Light Controller.bat` instead: it starts the
 same thing with the console minimized (it uses `.venv` if there is one).
+The window has no Windows title bar: minimize, maximize and close sit at the
+right end of the app's top bar, drag the top bar to move it (double-click to
+maximize) and drag an edge to resize. The taskbar shows the app icon.
 Closing the window stops the engine and web server. The window uses the
 Microsoft WebView2 runtime that ships with Windows 10/11. If pywebview or
 WebView2 is missing (some debloated Windows installs remove WebView2), it

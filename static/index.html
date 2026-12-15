@@ -2236,6 +2236,46 @@
     .lc-tip[data-side="below"] .lc-tip-arrow { top: -5.5px; border-bottom: 0; border-right: 0; }
     @media (prefers-reduced-motion: reduce) { .lc-tip { transition: none; } }
     @media (hover: none) { .help-term { text-decoration: none; cursor: inherit; } }
+    /* App window (run.py --window): own title bar buttons, drag and edge resize. */
+    .win-controls { display: none; }
+    body.app-window .chrome { position: relative; }
+    body.app-window .topbar { padding-right: calc(var(--winctl-w) + 10px); }
+    body.app-window .topbar, body.app-window .brand, body.app-window .status-cluster { cursor: default; user-select: none; -webkit-user-select: none; }
+    body.app-window {
+      --winctl-w: 138px;
+    }
+    body.app-window .win-controls {
+      position: absolute; top: 0; right: 0; z-index: 30;
+      display: flex; height: var(--topbar-h); background: #0c0c10;
+    }
+    .win-btn {
+      width: 46px; height: 100%; min-height: 0; padding: 0; margin: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 0; background: transparent; color: #a1a1aa;
+      box-shadow: none; cursor: default;
+      transition: background-color 90ms ease, color 90ms ease;
+    }
+    .win-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+    .win-btn:hover { background: rgba(255,255,255,0.08); color: #f4f4f5; }
+    .win-btn:active { background: rgba(255,255,255,0.05); }
+    .win-btn.win-close:hover { background: #e81123; color: #fff; }
+    .win-btn.win-close:active { background: #f1707a; }
+    .win-btn:focus-visible { outline: 1px solid var(--sky); outline-offset: -2px; }
+    .win-btn .win-ico-restore { display: none; }
+    body.app-maximized .win-btn .win-ico-max { display: none; }
+    body.app-maximized .win-btn .win-ico-restore { display: block; }
+    body.app-window.layout-compact .chrome { padding-right: var(--winctl-w); }
+    body.app-window.layout-compact .win-controls { position: fixed; height: 34px; background: #0d0d12; }
+    .win-edge { position: fixed; z-index: 10001; display: none; }
+    body.app-window:not(.app-maximized) .win-edge { display: block; }
+    .win-edge[data-edge="n"]  { top: 0; left: 8px; right: 8px; height: 4px; cursor: ns-resize; }
+    .win-edge[data-edge="s"]  { bottom: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
+    .win-edge[data-edge="w"]  { left: 0; top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
+    .win-edge[data-edge="e"]  { right: 0; top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
+    .win-edge[data-edge="nw"] { left: 0; top: 0; width: 8px; height: 8px; cursor: nwse-resize; }
+    .win-edge[data-edge="ne"] { right: 0; top: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+    .win-edge[data-edge="sw"] { left: 0; bottom: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+    .win-edge[data-edge="se"] { right: 0; bottom: 0; width: 8px; height: 8px; cursor: nwse-resize; }
   </style>
 </head>
 <body>
@@ -2270,6 +2310,18 @@
 
   <div class="app">
     <div class="chrome">
+      <div id="winControls" class="win-controls" role="group" aria-label="Window">
+        <button class="win-btn win-min" type="button" onclick="appWindow.minimize()" aria-label="Minimize">
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg>
+        </button>
+        <button class="win-btn win-max" type="button" onclick="appWindow.toggleMaximize()" aria-label="Maximize">
+          <svg class="win-ico-max" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9"/></svg>
+          <svg class="win-ico-restore" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V0.5h7v7h-2"/></svg>
+        </button>
+        <button class="win-btn win-close" type="button" onclick="appWindow.close()" aria-label="Close">
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg>
+        </button>
+      </div>
       <header id="topHeader" class="topbar" aria-label="Global controls">
         <div class="brand">
           <svg class="icon brand-icon" aria-hidden="true"><use href="#i-light"></use></svg>
@@ -13583,6 +13635,115 @@
     window.addEventListener("load", () => {
       setTimeout(registerOfflineSupport, 0);
     });
+  </script>
+  <script>
+    // App window (run.py --window): the window has no system title bar, so the
+    // top bar gets minimize/maximize/close, drags the window, and double-click
+    // maximizes. Edges resize. Does nothing in a normal browser tab.
+    const appWindow = (() => {
+      let api = null;
+      const NO_DRAG = "button, input, select, textarea, a, label, [role=group], .segmented, .top-meters, .win-controls";
+      const setMax = (on) => {
+        document.body.classList.toggle("app-maximized", !!on);
+        const btn = document.querySelector(".win-max");
+        if (btn) btn.setAttribute("aria-label", on ? "Restore" : "Maximize");
+      };
+      async function toggleMaximize() { if (api) setMax(await api.toggle_maximize()); }
+      function inDragArea(ev) {
+        if (ev.button !== 0) return false;
+        const bar = ev.target.closest(".topbar, .chrome");
+        return !!bar && !ev.target.closest(NO_DRAG);
+      }
+      // Send only the newest position; wait for each call to finish.
+      function pump(send) {
+        let pending = null, busy = false;
+        const run = async () => {
+          if (busy || !pending) return;
+          busy = true;
+          const args = pending; pending = null;
+          try { await send(...args); } catch (e) {}
+          busy = false;
+          if (pending) run();
+        };
+        return (...args) => { pending = args; run(); };
+      }
+      function startDrag(ev) {
+        let offX = ev.clientX, offY = ev.clientY;
+        const startX = ev.screenX, startY = ev.screenY;
+        let started = false;
+        const move = pump((x, y) => api.move(x, y));
+        const onMove = async (e) => {
+          if (!started) {
+            if (Math.abs(e.screenX - startX) + Math.abs(e.screenY - startY) < 4) return;
+            started = true;
+            if (document.body.classList.contains("app-maximized")) {
+              const ratio = offX / Math.max(1, window.innerWidth);
+              const r = await api.unmaximize_for_drag(e.screenX, ratio, offY);
+              setMax(false);
+              if (r && r.width) offX = r.width * ratio;
+            }
+          }
+          move(e.screenX - offX, e.screenY - offY);
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      }
+      function startResize(ev, edge) {
+        ev.preventDefault();
+        const sx = ev.screenX, sy = ev.screenY;
+        const x0 = window.screenX, y0 = window.screenY;
+        const w0 = window.outerWidth, h0 = window.outerHeight;
+        const MIN_W = 800, MIN_H = 500;
+        const send = pump((x, y, w, h) => api.set_bounds(x, y, w, h));
+        const onMove = (e) => {
+          const dx = e.screenX - sx, dy = e.screenY - sy;
+          let x = x0, y = y0, w = w0, h = h0;
+          if (edge.includes("e")) w = Math.max(MIN_W, w0 + dx);
+          if (edge.includes("s")) h = Math.max(MIN_H, h0 + dy);
+          if (edge.includes("w")) { w = Math.max(MIN_W, w0 - dx); x = x0 + (w0 - w); }
+          if (edge.includes("n")) { h = Math.max(MIN_H, h0 - dy); y = y0 + (h0 - h); }
+          send(x, y, w, h);
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          document.body.style.cursor = "";
+        };
+        document.body.style.cursor = getComputedStyle(ev.target).cursor;
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      }
+      async function init() {
+        const candidate = window.pywebview && window.pywebview.api;
+        if (!candidate || typeof candidate.window_controls !== "function" || api) return;
+        let info;
+        try { info = await candidate.window_controls(); } catch (e) { return; }
+        api = candidate;
+        document.body.classList.add("app-window");
+        setMax(info && info.maximized);
+        for (const edge of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+          const el = document.createElement("div");
+          el.className = "win-edge";
+          el.dataset.edge = edge;
+          el.addEventListener("mousedown", (e) => { if (e.button === 0) startResize(e, edge); });
+          document.body.appendChild(el);
+        }
+        const chrome = document.querySelector(".chrome");
+        chrome.addEventListener("mousedown", (e) => { if (inDragArea(e)) { e.preventDefault(); startDrag(e); } });
+        chrome.addEventListener("dblclick", (e) => { if (inDragArea(e)) toggleMaximize(); });
+      }
+      window.addEventListener("pywebviewready", init);
+      if (window.pywebview && window.pywebview.api) init();
+      return {
+        minimize: () => api && api.minimize(),
+        close: () => api && api.close(),
+        toggleMaximize,
+      };
+    })();
   </script>
 </body>
 </html>

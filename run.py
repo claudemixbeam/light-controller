@@ -13,8 +13,9 @@ started again; the other keeps running. Lights keep going while the web
 server restarts, and the page stays loaded while the engine restarts.
 Ctrl+C stops both.
 
-``--window`` shows the UI in a native window (pywebview, which uses
-Microsoft Edge WebView2 on Windows) instead of a browser tab. Closing the
+``--window`` shows the UI in a frameless native window (pywebview, which
+uses Microsoft Edge WebView2 on Windows) instead of a browser tab; the top
+bar holds its own minimize/maximize/close buttons (appwindow.py). Closing the
 window stops the engine and web server. If pywebview is not installed, or
 the WebView2 runtime is missing on Windows, it opens the system's default
 browser instead; then close the console or press Ctrl+C to stop.
@@ -204,20 +205,35 @@ def run_window(children: list[Child], url: str) -> None:
 
 
 def show_window(webview, url: str) -> None:
-    """Open the app window and block until it is closed."""
-    webview.create_window(
+    """Open the frameless app window and block until it is closed.
+
+    The page draws its own title bar buttons (see appwindow.WindowApi).
+    """
+    import appwindow
+
+    appwindow.set_app_user_model_id()
+    api = appwindow.WindowApi()
+    window = webview.create_window(
         WINDOW_TITLE,
         url,
+        js_api=api,
         width=1400,
         height=900,
-        min_size=(800, 500),
-        background_color="#111111",
+        min_size=(appwindow.MIN_WIDTH, appwindow.MIN_HEIGHT),
+        frameless=True,
+        easy_drag=False,
+        background_color="#0c0c10",
         text_select=True,
     )
+    api._attach(window)
     print("[run] App window open. Closing it stops the engine and web server.", flush=True)
     # private_mode=False keeps localStorage (UI prefs) between runs;
     # storage_path keeps that profile inside the repo folder.
-    webview.start(private_mode=False, storage_path=str(BASE_DIR / ".webview"))
+    webview.start(
+        private_mode=False,
+        storage_path=str(BASE_DIR / ".webview"),
+        icon=appwindow.icon_path(),
+    )
     print("[run] Window closed.", flush=True)
 
 

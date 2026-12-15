@@ -71,6 +71,20 @@ const aimUi = {
 // The functions under test: exact source from static/index.html.
 eval(extractFunction("aimNumber"));
 eval(extractFunction("aimClamp"));
+// Hall geometry helpers (mirror aim.py target_bounds / target_z_m).
+const AIM_PLAN_U_MIN = -6;
+const AIM_PLAN_U_MAX = 7;
+const AIM_PLAN_V_MAX = 40;
+const AIM_HALL_DEFAULTS = {
+  enabled: false, width_m: 16, front_m: 3, audience_m: 14, stage_height_m: 1,
+  podium_x_m: -5.5, podium_z_m: 1.5, podium_height_m: 1.4, podium_radius_m: 0.6,
+  guard_audience: true,
+};
+const AIM_CONFIG_DEFAULTS = { stage_width_m: 8, stage_depth_m: 6 };
+for (const name of [
+  "aimHallCfg", "aimStageDims", "aimTargetBounds", "aimClampTarget", "aimPodiumUv",
+  "aimOnStage", "aimFloorZ", "aimNearPodium", "aimTargetZ", "aimHeadTarget",
+]) eval(extractFunction(name));
 eval(extractFunction("aimApplySnapshot"));
 eval(extractFunction("aimSendNow"));
 eval(extractFunction("aimQueueSend"));
@@ -178,6 +192,27 @@ async function main() {
     html.indexOf("}", html.indexOf("AIM_CONFIG_DEFAULTS = {"))
   );
   check("fix1 source: client glide default 0.10", /glide_sec:\s*0\.10\b/.test(defaultsSource));
+
+  // Hall: targets reach the front floor + podium, but not the seating while
+  // the guard is on; values must match aim.py (tests/test_aim.py HallTests).
+  aimUi.cfg = { stage_width_m: 8, stage_depth_m: 6, target_height_m: 0, spread: "same" };
+  let b = aimTargetBounds();
+  check("hall off: stage box", b.uMin === 0 && b.uMax === 1 && b.vMax === 1, b);
+  aimUi.cfg.hall = { enabled: true };
+  b = aimTargetBounds();
+  check("hall on: room width", Math.abs(b.uMin - -0.5) < 1e-9 && Math.abs(b.uMax - 1.5) < 1e-9, b);
+  check("hall on: guard stops at first seats", Math.abs(b.vMax - 1.5) < 1e-9, b);
+  check("hall on: no guard reaches the back", Math.abs(aimTargetBounds(false).vMax - 23 / 6) < 1e-9);
+  const pod = aimPodiumUv();
+  check("podium uv", Math.abs(pod.u - (0.5 - 5.5 / 8)) < 1e-9 && Math.abs(pod.v - 7.5 / 6) < 1e-9, pod);
+  check("podium z = speaker height", Math.abs(aimTargetZ(pod.u, pod.v) - 0.4) < 1e-9);
+  check("front floor z below deck", aimTargetZ(0.5, 1.2) === -1);
+  check("stage z on deck", aimTargetZ(0.5, 0.5) === 0);
+  aimUi.cfg.spread = "mirror";
+  const mirrored = aimHeadTarget({ u: 0.8, v: 0.1 }, 0.2, 0.5);
+  check("mirror flips right heads", Math.abs(mirrored.u - 0.8) < 1e-9, mirrored);
+  check("mirror keeps left heads", aimHeadTarget({ u: 0.2, v: 0.1 }, 0.2, 0.5).u === 0.2);
+  aimUi.cfg = {};
 
   if (failures) {
     console.log(`${failures} failing`);

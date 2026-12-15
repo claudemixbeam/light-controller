@@ -228,6 +228,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_speed_deg_s": 300,
         "release_sec": 1.0,
         "follow_hold": True,
+        "target_height_m": 0.0,
+        "spread": "same",
+        # Ubali Hall room around the stage (guessed sizes; edit on the Aim tab).
+        "hall": {
+            "enabled": True,
+            "width_m": 16.0,
+            "front_m": 3.0,
+            "audience_m": 14.0,
+            "stage_height_m": 1.0,
+            "podium_x_m": -5.5,
+            "podium_z_m": 1.5,
+            "podium_height_m": 1.4,
+            "podium_radius_m": 0.6,
+            "guard_audience": True,
+        },
     },
     "fixtures": [
         {
@@ -310,6 +325,15 @@ def normalize_trusses(raw_trusses: list[Any] | None) -> list[dict[str, Any]]:
                 height_m = None
             if height_m is not None and math.isfinite(height_m):
                 truss["height_m"] = max(0.3, min(30.0, height_m))
+        raw_depth = item.get("depth_m")
+        if raw_depth is not None and not isinstance(raw_depth, bool):
+            try:
+                depth_m = float(raw_depth)
+            except (TypeError, ValueError):
+                depth_m = None
+            if depth_m is not None and math.isfinite(depth_m):
+                # Aim plan: metres from the back wall (FOH bars > stage depth).
+                truss["depth_m"] = max(0.0, min(100.0, depth_m))
         normalized.append(truss)
         if len(normalized) >= 5:
             break
@@ -2997,6 +3021,8 @@ def aim_head_statuses(
     for fixture in fixtures:
         if not fixture_profiles.is_moving(fixture.get("mode")):
             continue
+        if not aim.normalize_calibration(fixture.get("aim"))["enabled"]:
+            continue  # left out of Aim on purpose
         name = str(fixture.get("id", "?"))
         if blackout:
             statuses[name] = "blackout"
@@ -3795,7 +3821,12 @@ async def dashboard_ws(ws: WebSocket):
             elif mtype == "set_aim":
                 # Validation lives in AimState: bad input is ignored, never fatal.
                 before_aim = state.aim.snapshot()
-                if state.aim.set(msg.get("mode"), msg.get("u"), msg.get("v")):
+                if state.aim.set(
+                    msg.get("mode"),
+                    msg.get("u"),
+                    msg.get("v"),
+                    aim.target_bounds(state.aim_config),
+                ):
                     after_aim = state.aim.snapshot()
                     if after_aim["mode"] != before_aim["mode"]:
                         vlog(
@@ -4034,9 +4065,17 @@ async def dashboard_ws(ws: WebSocket):
                     state.replace_fixtures(normalize_fixtures(msg["fixtures"], state.trusses))
                 if isinstance(msg.get("aim"), dict):
                     merged = dict(state.aim_config)
-                    merged.update(msg["aim"])
+                    patch = dict(msg["aim"])
+                    if isinstance(patch.get("hall"), dict):
+                        # Partial hall edits keep the other room sizes.
+                        patch["hall"] = {**state.aim_config.get("hall", {}), **patch["hall"]}
+                    merged.update(patch)
                     state.aim_config = aim.normalize_config(merged)
                     state.config["aim"] = copy.deepcopy(state.aim_config)
+                    # A smaller room / audience guard pulls the target in.
+                    state.aim.u, state.aim.v = aim.clamp_target(
+                        state.aim_config, state.aim.u, state.aim.v
+                    )
                 await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "set_output":

@@ -1379,15 +1379,43 @@
     .aim-cal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
     .aim-cal label.check { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); margin-top: 6px; }
     .aim-cal label.check input { accent-color: var(--sky); }
-    .aim-stage {
+    .aim-box {
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 8px 9px;
+      border-radius: var(--radius); padding: 8px 9px; display: flex; flex-direction: column; gap: 6px;
     }
-    .aim-stage h3 {
-      margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted);
+    .aim-box h3, .aim-cal h4 { margin: 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+    .aim-cal h4 { margin-top: 8px; }
+    .aim-goto { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .aim-goto button { padding: 5px 6px; font-size: 11px; min-height: 28px; }
+    .aim-heads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+    .aim-heads li {
+      display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px;
+      padding: 4px 6px; border-radius: 4px; font-size: 12px; cursor: pointer;
     }
-    .aim-stage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    .aim-stage-grid .ctrl-box { padding: 6px; }
+    .aim-heads li.is-selected { background: var(--tab-pill); }
+    .aim-heads li input { accent-color: var(--sky); margin: 0; }
+    .aim-heads .aim-head-state { font-size: 10.5px; color: var(--muted); }
+    .aim-heads .aim-head-state.is-warn { color: var(--amber); }
+    .aim-heads .aim-empty { color: var(--muted); font-size: 11px; cursor: default; display: block; }
+    .aim-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); }
+    .aim-seg {
+      display: inline-grid; grid-auto-flow: column; gap: 2px;
+      background: #0d0d11; border: 1px solid var(--border); border-radius: 5px; padding: 2px;
+    }
+    .aim-seg button {
+      border: 0; background: transparent; color: var(--muted); padding: 3px 7px; min-height: 0;
+      border-radius: 3px; font-size: 10.5px; cursor: pointer;
+    }
+    .aim-seg button[aria-pressed="true"] { background: var(--tab-pill); color: var(--text); }
+    .aim-cal-grid .ctrl-box { min-width: 0; }
+    .aim-cal-grid .ctrl-box input { width: 100%; min-width: 0; box-sizing: border-box; }
+    .aim-bars { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+    .aim-bar-row { display: grid; grid-template-columns: 1fr 64px 64px; gap: 4px; align-items: center; font-size: 11px; color: var(--muted); }
+    .aim-bar-row input { width: 100%; min-width: 0; font-size: 11px; padding: 3px 5px; }
+    .aim-bar-head { font-size: 10px; }
+    .aim-status-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+    .aim-status-row .hint { margin: 0; }
+    .aim-readout { font-size: 11px; color: var(--muted); white-space: nowrap; }
     .aim-live-row {
       display: flex; justify-content: space-between; gap: 6px;
       margin-top: 6px; font-size: 11px; color: var(--muted);
@@ -1406,7 +1434,9 @@
     }
 
     @media (max-width: 900px) {
-      .aim-layout { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 1fr) auto; overflow-y: auto; }
+      .aim-layout { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow-y: auto; }
+      .aim-canvas-wrap { flex: 0 0 auto; height: min(60vh, 340px); }
+      .aim-visual, .aim-controls { min-height: auto; }
       .aim-controls { overflow: visible; }
       .eq-canvas-wrap { height: 160px; }
     }
@@ -2041,7 +2071,7 @@
     }
     body.layout-compact .aim-canvas-wrap { min-height: 140px; padding: 4px; }
     body.layout-compact .aim-visual { gap: 3px; }
-    body.layout-compact .aim-visual .hint { display: none; }
+    body.layout-compact .aim-status-row { display: none; }
     body.layout-compact .aim-controls { gap: 4px; overflow: visible; }
     body.layout-compact .aim-cal { padding: 5px; }
     body.layout-compact .aud { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; }
@@ -2425,64 +2455,134 @@
           <div class="section-head">
             <div>
               <h2>Aim</h2>
-              <p class="muted">Point every moving head at a spot on the stage.</p>
+              <p class="muted">Point the moving heads at a spot in the hall: on stage, the floor in front, or the podium.</p>
             </div>
           </div>
 
           <div class="aim-layout">
             <div class="aim-visual">
               <div id="aimCanvasWrap" class="aim-canvas-wrap">
-                <canvas id="aimCanvas" aria-label="Stage plan view for Aim mode"></canvas>
+                <canvas id="aimCanvas" aria-label="Top view of the hall for Aim mode"></canvas>
               </div>
-              <p id="aimHint" class="hint">Click to aim every moving head. Follow mode tracks your cursor.</p>
+              <div class="aim-status-row">
+                <p id="aimHint" class="hint">Pick Click or Follow, then click the plan.</p>
+                <span id="aimReadout" class="mono aim-readout"></span>
+              </div>
             </div>
 
             <aside class="aim-controls" aria-label="Aim settings">
               <div class="aim-mode" role="group" aria-label="Aim mode">
-                <button type="button" data-aim-mode="off" class="is-active" aria-pressed="true" onclick="setAimMode('off')">Off</button>
-                <button type="button" data-aim-mode="click" aria-pressed="false" onclick="setAimMode('click')">Click</button>
-                <button type="button" data-aim-mode="follow" aria-pressed="false" onclick="setAimMode('follow')">Follow</button>
+                <button type="button" data-aim-mode="off" class="is-active" aria-pressed="true" onclick="setAimMode('off')" title="Heads go back to their normal motion">Off</button>
+                <button type="button" data-aim-mode="click" aria-pressed="false" onclick="setAimMode('click')" title="Click or drag on the plan to aim">Click</button>
+                <button type="button" data-aim-mode="follow" aria-pressed="false" onclick="setAimMode('follow')" title="Heads follow the pointer over the plan">Follow</button>
               </div>
               <p id="aimBlockers" class="hint" hidden></p>
 
-              <div class="aim-stage">
-                <h3>Stage</h3>
-                <div class="aim-stage-grid">
-                  <div class="ctrl-box">
-                    <label for="aimStageWidth"><span>Width</span><span class="mono">m</span></label>
-                    <input id="aimStageWidth" type="number" min="0.5" max="100" step="0.1" value="8" onchange="aimStageChanged()" />
+              <div class="aim-box">
+                <h3>Go to</h3>
+                <div class="aim-goto">
+                  <button type="button" onclick="aimGoTo('podium')" data-aim-goto="podium">Podium</button>
+                  <button type="button" onclick="aimGoTo('centre')">Stage centre</button>
+                  <button type="button" onclick="aimGoTo('stage_front')">Stage front</button>
+                  <button type="button" onclick="aimGoTo('floor')" data-aim-goto="floor">Front floor</button>
+                </div>
+              </div>
+
+              <div class="aim-box">
+                <h3>Heads</h3>
+                <ul id="aimHeads" class="aim-heads"></ul>
+                <div class="aim-row">
+                  <span>Pattern</span>
+                  <div class="aim-seg" role="group" aria-label="Pattern">
+                    <button type="button" data-aim-spread="same" onclick="aimSetSpread('same')" title="Every head hits the same spot">Same spot</button>
+                    <button type="button" data-aim-spread="mirror" onclick="aimSetSpread('mirror')" title="Heads on the right hit the mirrored spot">Mirror</button>
                   </div>
-                  <div class="ctrl-box">
-                    <label for="aimStageDepth"><span>Depth</span><span class="mono">m</span></label>
-                    <input id="aimStageDepth" type="number" min="0.5" max="100" step="0.1" value="6" onchange="aimStageChanged()" />
-                  </div>
-                  <div class="ctrl-box">
-                    <label for="aimStageHeight"><span>Truss</span><span class="mono">m</span></label>
-                    <input id="aimStageHeight" type="number" min="0.5" max="30" step="0.1" value="4.5" onchange="aimStageChanged()" />
+                </div>
+                <div class="aim-row">
+                  <span>Aim at</span>
+                  <div class="aim-seg" role="group" aria-label="Aim height">
+                    <button type="button" data-aim-height="0" onclick="aimSetTargetHeight(0)" title="Beams land on the floor">Floor</button>
+                    <button type="button" data-aim-height="1.2" onclick="aimSetTargetHeight(1.2)" title="Aim at body height, 1.2 m">Body</button>
+                    <button type="button" data-aim-height="1.7" onclick="aimSetTargetHeight(1.7)" title="Aim at head height, 1.7 m">Head</button>
                   </div>
                 </div>
               </div>
 
-              <div class="aim-cal-actions">
-                <button type="button" id="aimPlaceBtn" onclick="aimTogglePlaceHeads()" aria-pressed="false">Place heads</button>
-                <button type="button" onclick="aimResetHeadPosition()" title="Return the selected head to its truss position">Reset position</button>
+              <div class="aim-box">
+                <h3>Motion</h3>
+                <div class="ctrl-box">
+                  <label for="aimGlide"><span>Glide</span><span id="aimGlideValue" class="mono">0.10 s</span></label>
+                  <input id="aimGlide" type="range" min="0.05" max="1" step="0.05" value="0.10" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
+                </div>
+                <div class="ctrl-box">
+                  <label for="aimMaxSpeed"><span>Max speed</span><span id="aimMaxSpeedValue" class="mono">300°/s</span></label>
+                  <input id="aimMaxSpeed" type="range" min="30" max="720" step="10" value="300" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
+                </div>
               </div>
 
-              <div class="ctrl-box">
-                <label for="aimGlide"><span>Glide</span><span id="aimGlideValue" class="mono">0.10 s</span></label>
-                <input id="aimGlide" type="range" min="0.05" max="1" step="0.05" value="0.10" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
-              </div>
-              <div class="ctrl-box">
-                <label for="aimMaxSpeed"><span>Max speed</span><span id="aimMaxSpeedValue" class="mono">300°/s</span></label>
-                <input id="aimMaxSpeed" type="range" min="30" max="720" step="10" value="300" oninput="aimSyncConfigLabels()" onchange="pushAimConfig()" />
-              </div>
-              <button type="button" onclick="releaseAimNow()" title="Turn Aim off and blend back to the engine">Release now</button>
+              <details class="aim-cal" id="aimRoom">
+                <summary>Room</summary>
+                <label class="check"><input id="aimHallOn" type="checkbox" onchange="aimRoomChanged()" /> Hall around the stage</label>
+                <div class="aim-cal-grid">
+                  <div class="ctrl-box">
+                    <label for="aimStageWidth"><span>Stage width</span><span class="mono">m</span></label>
+                    <input id="aimStageWidth" type="number" min="0.5" max="100" step="0.1" value="8" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box">
+                    <label for="aimStageDepth"><span>Stage depth</span><span class="mono">m</span></label>
+                    <input id="aimStageDepth" type="number" min="0.5" max="100" step="0.1" value="6" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box">
+                    <label for="aimStageHeight"><span>Bar height</span><span class="mono">m</span></label>
+                    <input id="aimStageHeight" type="number" min="0.5" max="30" step="0.1" value="4.5" onchange="aimRoomChanged()" title="Default bar height above the stage deck" />
+                  </div>
+                  <div class="ctrl-box" data-aim-hall-field>
+                    <label for="aimDeckHeight"><span>Deck height</span><span class="mono">m</span></label>
+                    <input id="aimDeckHeight" type="number" min="0" max="5" step="0.1" value="1" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box" data-aim-hall-field>
+                    <label for="aimHallWidth"><span>Hall width</span><span class="mono">m</span></label>
+                    <input id="aimHallWidth" type="number" min="1" max="200" step="0.5" value="16" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box" data-aim-hall-field>
+                    <label for="aimFrontDepth"><span>Front floor</span><span class="mono">m</span></label>
+                    <input id="aimFrontDepth" type="number" min="0" max="50" step="0.5" value="3" onchange="aimRoomChanged()" title="Open floor between the stage edge and the first seats" />
+                  </div>
+                  <div class="ctrl-box" data-aim-hall-field>
+                    <label for="aimAudienceDepth"><span>Seating</span><span class="mono">m</span></label>
+                    <input id="aimAudienceDepth" type="number" min="0" max="200" step="0.5" value="14" onchange="aimRoomChanged()" />
+                  </div>
+                </div>
+                <label class="check" data-aim-hall-field><input id="aimGuard" type="checkbox" checked onchange="aimRoomChanged()" /> Keep beams off the seating</label>
+                <h4 data-aim-hall-field>Podium</h4>
+                <div class="aim-cal-grid" data-aim-hall-field>
+                  <div class="ctrl-box">
+                    <label for="aimPodiumX" title="From the stage centre line; negative is audience left"><span>Across</span><span class="mono">m</span></label>
+                    <input id="aimPodiumX" type="number" min="-100" max="100" step="0.1" value="-5.5" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box">
+                    <label for="aimPodiumZ" title="Distance in front of the stage edge"><span>Out</span><span class="mono">m</span></label>
+                    <input id="aimPodiumZ" type="number" min="0" max="100" step="0.1" value="1.5" onchange="aimRoomChanged()" />
+                  </div>
+                  <div class="ctrl-box">
+                    <label for="aimPodiumH" title="Aim height at the podium, above the hall floor"><span>Aim height</span><span class="mono">m</span></label>
+                    <input id="aimPodiumH" type="number" min="0" max="5" step="0.1" value="1.4" onchange="aimRoomChanged()" />
+                  </div>
+                </div>
+                <h4>Bars</h4>
+                <div id="aimBars" class="aim-bars"></div>
+                <div class="aim-cal-actions">
+                  <button type="button" id="aimPlaceBtn" onclick="aimTogglePlaceHeads()" aria-pressed="false">Place heads</button>
+                  <button type="button" onclick="aimResetHeadPosition()" title="Return the selected head to its bar">Reset position</button>
+                </div>
+                <p class="hint">Sizes are a first guess from photos. Measure the room and fix them here.</p>
+              </details>
 
               <details class="aim-cal">
                 <summary>Calibrate</summary>
                 <div class="ctrl-box">
                   <label for="aimCalFixture"><span>Moving head</span></label>
-                  <select id="aimCalFixture" onchange="aimRenderCalibration()"></select>
+                  <select id="aimCalFixture" onchange="aimSelectHead(this.value)"></select>
                 </div>
                 <div class="aim-cal-grid">
                   <div class="ctrl-box">
@@ -5688,7 +5788,37 @@
     // Where a wash lands in Hall view: on the stage deck (back pipes deep,
     // front pipes near the edge), on the floor just in front of the stage, or
     // on the podium at the left. fx.focus overrides the default by bar depth.
-    const HALL_PODIUM = { x: 0.14, y: 0.8 };
+    // Plan point (Aim u/v, see aim.py) -> Hall view pixels. The stage deck
+    // runs from the back wall (0.60 H) to its edge (0.72 H); the front floor
+    // and seating follow below the stage skirt, wider with distance.
+    function hallFloorPoint(u, v, W, H) {
+      const { W: stageW, D: stageD } = aimStageDims();
+      const hall = aimHallCfg();
+      const xm = (Number(u) - 0.5) * stageW;
+      const zm = Math.max(0, Number(v) * stageD);
+      let x;
+      let y;
+      if (zm <= stageD) {
+        const t = zm / stageD;
+        y = 0.60 + 0.12 * t;
+        x = 0.5 + (xm / stageW) * (0.54 - 0.04 * t);
+      } else {
+        const d = zm - stageD;
+        const front = Math.max(0.1, hall.front_m);
+        y = d <= front
+          ? 0.755 + 0.075 * (d / front)
+          : 0.83 + 0.15 * Math.min(1, (d - front) / Math.max(1, hall.audience_m));
+        x = 0.5 + (xm / stageW) * 0.5 * (1 + (0.6 * (y - 0.755)) / 0.225);
+      }
+      return { x: x * W, y: y * H };
+    }
+
+    // Podium foot in Hall view (fractions of W/H), from the Aim room setup.
+    function hallPodium() {
+      const p = aimPodiumUv();
+      const pt = hallFloorPoint(p.u, p.v, 1, 1);
+      return { x: aimClamp(pt.x, 0.04, 0.96), y: aimClamp(pt.y, 0.76, 0.95) };
+    }
 
     function fixtureFocus(fx) {
       if (fx && (fx.focus === "stage" || fx.focus === "front" || fx.focus === "podium")) return fx.focus;
@@ -5699,7 +5829,8 @@
       const focus = fixtureFocus(fx);
       const across = cx / W;
       if (focus === "podium") {
-        return { tx: W * (HALL_PODIUM.x + (across - 0.5) * 0.03), ty: H * (HALL_PODIUM.y - 0.075), half: 9 };
+        const podium = hallPodium();
+        return { tx: W * (podium.x + (across - 0.5) * 0.03), ty: H * (podium.y - 0.075), half: 9 };
       }
       if (focus === "front") {
         return { tx: W * (0.25 + across * 0.5), ty: H * 0.775, half: Math.max(7, washHalfSpread * 0.3) };
@@ -5811,7 +5942,8 @@
 
       // Podium (lectern) on the floor, left of the stage.
       {
-        const px = W * HALL_PODIUM.x, py = H * HALL_PODIUM.y;
+        const podium = hallPodium();
+        const px = W * podium.x, py = H * podium.y;
         const w0 = W * 0.04, w1 = W * 0.034, h = H * 0.075;
         hallPoly(ctx, [[px - w0 / 2, py], [px + w0 / 2, py], [px + w1 / 2, py - h], [px - w1 / 2, py - h]], "#12141a");
         line(0.26);
@@ -5883,6 +6015,7 @@
     // Floor mapping shared by the physical beams, pools and the Aim marker.
     // u = 0 left .. 1 right, v = 0 back wall .. 1 audience.
     function stageFloorPoint(u, v, W, H) {
+      if (stageBackdrop === "hall" && aimHallCfg().enabled) return hallFloorPoint(u, v, W, H);
       const uc = aimClamp(Number(u) || 0, -0.15, 1.15);
       const vc = aimClamp(Number(v) || 0, 0, 1.15);
       return { x: uc * W, y: H * (0.72 + 0.24 * vc) };
@@ -5894,6 +6027,11 @@
       const uc = Number(u);
       const vc = Number(v);
       let fade = 1;
+      if (stageBackdrop === "hall" && aimHallCfg().enabled) {
+        // The room is drawn: only points past its walls fade.
+        const b = aimTargetBounds(false);
+        return uc >= b.uMin && uc <= b.uMax && vc >= 0 && vc <= b.vMax ? 1 : 0.4;
+      }
       if (Number.isFinite(uc)) {
         if (uc < 0) fade = Math.min(fade, 1 - 0.6 * Math.min(1, -uc / 0.15));
         else if (uc > 1) fade = Math.min(fade, 1 - 0.6 * Math.min(1, (uc - 1) / 0.15));
@@ -8176,6 +8314,23 @@
     }
 
     // ---- Aim tab ----
+    // Plan coordinates are stage-relative, as on the server (aim.py): u 0..1
+    // across the stage, v 0..1 from the back wall to the stage edge. With the
+    // hall on, v > 1 is the floor in front of the stage and the seating, and
+    // u < 0 / u > 1 is beside the stage. Heights are from the stage deck, so
+    // the hall floor is at -stage_height_m.
+    const AIM_HALL_DEFAULTS = {
+      enabled: false,
+      width_m: 16.0,
+      front_m: 3.0,
+      audience_m: 14.0,
+      stage_height_m: 1.0,
+      podium_x_m: -5.5,
+      podium_z_m: 1.5,
+      podium_height_m: 1.4,
+      podium_radius_m: 0.6,
+      guard_audience: true
+    };
     const AIM_CONFIG_DEFAULTS = {
       stage_width_m: 8.0,
       stage_depth_m: 6.0,
@@ -8183,7 +8338,10 @@
       glide_sec: 0.10,
       max_speed_deg_s: 300,
       release_sec: 1.0,
-      follow_hold: true
+      follow_hold: true,
+      target_height_m: 0,
+      spread: "same",
+      hall: { ...AIM_HALL_DEFAULTS }
     };
     const AIM_CAL_DEFAULTS = {
       pan_center_byte: 128,
@@ -8194,14 +8352,20 @@
       invert_tilt: false,
       plan_u: null,
       plan_v: null,
-      height_m: null
+      height_m: null,
+      enabled: true
     };
+    const AIM_PLAN_U_MIN = -6;
+    const AIM_PLAN_U_MAX = 7;
+    const AIM_PLAN_V_MAX = 40;
+    // Seating shown below the guard line when beams are kept off it.
+    const AIM_GUARDED_SEATING_SHOWN_M = 4;
     const AIM_SEND_INTERVAL_MS = 1000 / 30;
     // ?aimdebug=1 logs set_aim sends, dedupe skips and snapshot overwrites.
     const AIM_DEBUG = new URLSearchParams(window.location.search).get("aimdebug") === "1";
 
     const aimUi = {
-      cfg: { ...AIM_CONFIG_DEFAULTS },
+      cfg: { ...AIM_CONFIG_DEFAULTS, hall: { ...AIM_HALL_DEFAULTS } },
       mode: "off",
       u: 0.5,
       v: 0.5,
@@ -8212,6 +8376,7 @@
       dpr: 1,
       w: 0,
       h: 0,
+      view: null,
       raf: 0,
       lastSendAt: 0,
       sendTimer: null,
@@ -8223,6 +8388,9 @@
       placeDrag: null,
       reach: null,
       lastReadout: "",
+      lastPosText: "",
+      lastHeadsKey: "",
+      blockers: null,
       ripples: [],
       trail: [],
       calFixtureId: null,
@@ -8240,10 +8408,80 @@
     }
 
     function aimOptionalHeight(value) {
-      if (value === null || value === undefined || typeof value === "boolean") return null;
+      if (value === null || value === undefined) return null;
       if (typeof value === "string" && value.trim() === "") return null;
       const n = Number(value);
       return Number.isFinite(n) ? aimClamp(n, 0.3, 30) : null;
+    }
+
+    function aimHallCfg() {
+      const hall = aimUi.cfg && aimUi.cfg.hall && typeof aimUi.cfg.hall === "object" ? aimUi.cfg.hall : {};
+      return { ...AIM_HALL_DEFAULTS, ...hall };
+    }
+
+    function aimStageDims() {
+      return {
+        W: aimNumber(aimUi.cfg && aimUi.cfg.stage_width_m, AIM_CONFIG_DEFAULTS.stage_width_m),
+        D: aimNumber(aimUi.cfg && aimUi.cfg.stage_depth_m, AIM_CONFIG_DEFAULTS.stage_depth_m)
+      };
+    }
+
+    // Same rule as aim.target_bounds: the stage box, or the room with the
+    // seating cut off while guard_audience is on.
+    function aimTargetBounds(guard = true) {
+      const hall = aimHallCfg();
+      if (!hall.enabled) return { uMin: 0, uMax: 1, vMin: 0, vMax: 1 };
+      const { W, D } = aimStageDims();
+      const half = Math.max(W, hall.width_m) / 2;
+      let reach = D + hall.front_m;
+      if (!(guard && hall.guard_audience)) reach += hall.audience_m;
+      return {
+        uMin: aimClamp(0.5 - half / W, AIM_PLAN_U_MIN, 0),
+        uMax: aimClamp(0.5 + half / W, 1, AIM_PLAN_U_MAX),
+        vMin: 0,
+        vMax: aimClamp(reach / D, 1, AIM_PLAN_V_MAX)
+      };
+    }
+
+    function aimClampTarget(u, v, guard = true) {
+      const b = aimTargetBounds(guard);
+      return { u: aimClamp(u, b.uMin, b.uMax), v: aimClamp(v, b.vMin, b.vMax) };
+    }
+
+    function aimPodiumUv() {
+      const hall = aimHallCfg();
+      const { W, D } = aimStageDims();
+      return { u: 0.5 + hall.podium_x_m / W, v: (D + hall.podium_z_m) / D };
+    }
+
+    function aimOnStage(u, v) {
+      return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+    }
+
+    function aimFloorZ(u, v) {
+      const hall = aimHallCfg();
+      if (!hall.enabled || aimOnStage(u, v)) return 0;
+      return -hall.stage_height_m;
+    }
+
+    function aimNearPodium(u, v) {
+      const hall = aimHallCfg();
+      if (!hall.enabled) return false;
+      const { W, D } = aimStageDims();
+      const p = aimPodiumUv();
+      return Math.hypot((u - p.u) * W, (v - p.v) * D) <= hall.podium_radius_m;
+    }
+
+    function aimTargetZ(u, v) {
+      const hall = aimHallCfg();
+      if (aimNearPodium(u, v)) return -hall.stage_height_m + hall.podium_height_m;
+      return aimFloorZ(u, v) + aimNumber(aimUi.cfg.target_height_m, 0);
+    }
+
+    // Where one head aims after the pattern (Mirror flips the right half).
+    function aimHeadTarget(head, u, v) {
+      const target = aimUi.cfg.spread === "mirror" && head.u > 0.5 ? 1 - u : u;
+      return aimClampTarget(target, v);
     }
 
     function aimCalFor(fixture) {
@@ -8253,27 +8491,37 @@
         pan_total_deg: aimClamp(aimNumber(raw.pan_total_deg, AIM_CAL_DEFAULTS.pan_total_deg), 1, 3600),
         tilt_down_byte: aimClamp(aimNumber(raw.tilt_down_byte, AIM_CAL_DEFAULTS.tilt_down_byte), 0, 255),
         tilt_total_deg: aimClamp(aimNumber(raw.tilt_total_deg, AIM_CAL_DEFAULTS.tilt_total_deg), 1, 3600),
-        invert_pan: raw.invert_pan === true,
-        invert_tilt: raw.invert_tilt === true,
-        plan_u: raw.plan_u === null || raw.plan_u === undefined ? null : aimClamp(aimNumber(raw.plan_u, 0.5), 0, 1),
-        plan_v: raw.plan_v === null || raw.plan_v === undefined ? null : aimClamp(aimNumber(raw.plan_v, 0.5), 0, 1),
-        height_m: aimOptionalHeight(raw.height_m)
+        invert_pan: !!raw.invert_pan,
+        invert_tilt: !!raw.invert_tilt,
+        plan_u: raw.plan_u === null || raw.plan_u === undefined ? null : aimClamp(aimNumber(raw.plan_u, 0.5), AIM_PLAN_U_MIN, AIM_PLAN_U_MAX),
+        plan_v: raw.plan_v === null || raw.plan_v === undefined ? null : aimClamp(aimNumber(raw.plan_v, 0.5), 0, AIM_PLAN_V_MAX),
+        height_m: aimOptionalHeight(raw.height_m),
+        enabled: raw.enabled !== false
       };
+    }
+
+    function aimTrussFor(fixture) {
+      return fixture ? (state.trusses || []).find((item) => item.id === fixture.truss_id) || null : null;
+    }
+
+    function aimTrussPlanV(truss) {
+      const depth = truss ? Number(truss.depth_m) : NaN;
+      if (Number.isFinite(depth) && depth >= 0) {
+        return aimClamp(depth / aimStageDims().D, 0, AIM_PLAN_V_MAX);
+      }
+      return 0.10 + 0.40 * (aimClamp(aimNumber(truss && truss.y, 0.12), 0, 0.62) / 0.62);
     }
 
     function aimPlanFor(fixture) {
       const cal = aimCalFor(fixture);
       const u = cal.plan_u === null ? aimClamp(aimNumber(fixture.x, 0.5), 0, 1) : cal.plan_u;
       if (cal.plan_v !== null) return { u, v: cal.plan_v };
-      const truss = (state.trusses || []).find((item) => item.id === fixture.truss_id);
-      const trussY = truss ? aimClamp(aimNumber(truss.y, 0.12), 0, 0.62) : null;
-      return { u, v: trussY === null ? 0.15 : 0.10 + 0.40 * (trussY / 0.62) };
+      const truss = aimTrussFor(fixture);
+      return { u, v: truss ? aimTrussPlanV(truss) : 0.15 };
     }
 
     function aimInheritedHeight(fixture) {
-      const truss = fixture
-        ? (state.trusses || []).find((item) => item.id === fixture.truss_id)
-        : null;
+      const truss = aimTrussFor(fixture);
       const trussHeight = truss ? aimOptionalHeight(truss.height_m) : null;
       if (trussHeight !== null) return trussHeight;
       return aimClamp(
@@ -8288,10 +8536,33 @@
       return cal.height_m === null ? aimInheritedHeight(fixture) : cal.height_m;
     }
 
+    // Unclamped pan/tilt bytes for one head and target (aim.aim_bytes_raw).
+    function aimBytesRaw(fixture, target, targetZ) {
+      const cal = aimCalFor(fixture);
+      const head = aimPlanFor(fixture);
+      const { W, D } = aimStageDims();
+      const dx = (target.u - head.u) * W;
+      const dz = (target.v - head.v) * D;
+      const panDeg = (Math.atan2(dx, dz) * 180) / Math.PI;
+      const drop = Math.max(0.05, aimHeadHeight(fixture) - targetZ);
+      const tiltDeg = (Math.atan2(Math.hypot(dx, dz), drop) * 180) / Math.PI;
+      return {
+        pan: cal.pan_center_byte + (cal.invert_pan ? -1 : 1) * panDeg / (cal.pan_total_deg / 255),
+        tilt: cal.tilt_down_byte - (cal.invert_tilt ? -1 : 1) * tiltDeg / (cal.tilt_total_deg / 255)
+      };
+    }
+
+    function aimHeadInReach(fixture) {
+      const head = aimPlanFor(fixture);
+      const target = aimHeadTarget(head, aimUi.u, aimUi.v);
+      const raw = aimBytesRaw(fixture, target, aimTargetZ(target.u, target.v));
+      return raw.pan >= -0.5 && raw.pan <= 255.5 && raw.tilt >= -0.5 && raw.tilt <= 255.5;
+    }
+
     function aimFloorPoint(fixture, pan, tilt) {
       const cal = aimCalFor(fixture);
       const head = aimPlanFor(fixture);
-      const height = aimHeadHeight(fixture);
+      let height = aimHeadHeight(fixture);
       const panByte = aimClamp(aimNumber(pan, 0), 0, 255);
       const tiltByte = aimClamp(aimNumber(tilt, 0), 0, 255);
       let panDeg = (panByte - cal.pan_center_byte) * (cal.pan_total_deg / 255);
@@ -8303,29 +8574,52 @@
         tiltDeg = -tiltDeg;
       }
       const tEff = Math.min(tiltDeg, 88);
-      const range = height * Math.tan((tEff * Math.PI) / 180);
       const panRad = (panDeg * Math.PI) / 180;
-      const hx = (head.u - 0.5) * aimUi.cfg.stage_width_m;
-      const hz = head.v * aimUi.cfg.stage_depth_m;
+      const { W, D } = aimStageDims();
+      const hx = (head.u - 0.5) * W;
+      const hz = head.v * D;
+      let range = height * Math.tan((tEff * Math.PI) / 180);
+      let u = (hx + Math.sin(panRad) * range) / W + 0.5;
+      let v = (hz + Math.cos(panRad) * range) / D;
+      const floorZ = aimFloorZ(u, v);
+      if (floorZ < 0) {
+        // Missed the deck: the beam carries on down to the hall floor.
+        height -= floorZ;
+        range = height * Math.tan((tEff * Math.PI) / 180);
+        u = (hx + Math.sin(panRad) * range) / W + 0.5;
+        v = (hz + Math.cos(panRad) * range) / D;
+      }
       return {
-        u: (hx + Math.sin(panRad) * range) / aimUi.cfg.stage_width_m + 0.5,
-        v: (hz + Math.cos(panRad) * range) / aimUi.cfg.stage_depth_m,
+        u,
+        v,
         range_m: range,
         throw_m: Math.hypot(range, height),
         hit: tiltDeg < 88
       };
     }
 
-    function aimTrussPlanV(truss) {
-      return 0.10 + 0.40 * (aimClamp(aimNumber(truss.y, 0.12), 0, 0.62) / 0.62);
-    }
-
     function aimSelectedFixture() {
       return (state.fixtures || []).find((fx) => fx.id === aimUi.calFixtureId) || null;
     }
 
+    function aimMovers() {
+      return (state.fixtures || []).filter((fx) => isMoverMode(fx.mode));
+    }
+
+    function aimSetInput(id, value) {
+      const input = document.getElementById(id);
+      if (input && document.activeElement !== input) input.value = String(value);
+    }
+
     function aimApplyConfig(raw) {
       const source = raw && typeof raw === "object" ? raw : {};
+      const hallSrc = source.hall && typeof source.hall === "object" ? source.hall : {};
+      const hall = {};
+      for (const [key, fallback] of Object.entries(AIM_HALL_DEFAULTS)) {
+        hall[key] = typeof fallback === "boolean"
+          ? (hallSrc[key] === undefined ? fallback : !!hallSrc[key])
+          : aimNumber(hallSrc[key], fallback);
+      }
       aimUi.cfg = {
         stage_width_m: aimClamp(aimNumber(source.stage_width_m, AIM_CONFIG_DEFAULTS.stage_width_m), 0.5, 100),
         stage_depth_m: aimClamp(aimNumber(source.stage_depth_m, AIM_CONFIG_DEFAULTS.stage_depth_m), 0.5, 100),
@@ -8333,23 +8627,48 @@
         glide_sec: aimClamp(aimNumber(source.glide_sec, AIM_CONFIG_DEFAULTS.glide_sec), 0.05, 1.0),
         max_speed_deg_s: aimClamp(aimNumber(source.max_speed_deg_s, AIM_CONFIG_DEFAULTS.max_speed_deg_s), 30, 720),
         release_sec: aimClamp(aimNumber(source.release_sec, AIM_CONFIG_DEFAULTS.release_sec), 0, 10),
-        follow_hold: source.follow_hold !== false
+        follow_hold: source.follow_hold !== false,
+        target_height_m: aimClamp(aimNumber(source.target_height_m, 0), 0, 3),
+        spread: source.spread === "mirror" ? "mirror" : "same",
+        hall
       };
       const glide = document.getElementById("aimGlide");
       const speed = document.getElementById("aimMaxSpeed");
       if (glide) glide.value = String(aimUi.cfg.glide_sec);
       if (speed) speed.value = String(aimUi.cfg.max_speed_deg_s);
-      const stageFields = [
-        ["aimStageWidth", aimUi.cfg.stage_width_m],
-        ["aimStageDepth", aimUi.cfg.stage_depth_m],
-        ["aimStageHeight", aimUi.cfg.truss_height_m]
-      ];
-      for (const [id, value] of stageFields) {
-        const input = document.getElementById(id);
-        if (input && document.activeElement !== input) input.value = String(value);
-      }
+      aimSetInput("aimStageWidth", aimUi.cfg.stage_width_m);
+      aimSetInput("aimStageDepth", aimUi.cfg.stage_depth_m);
+      aimSetInput("aimStageHeight", aimUi.cfg.truss_height_m);
+      aimSetInput("aimDeckHeight", hall.stage_height_m);
+      aimSetInput("aimHallWidth", hall.width_m);
+      aimSetInput("aimFrontDepth", hall.front_m);
+      aimSetInput("aimAudienceDepth", hall.audience_m);
+      aimSetInput("aimPodiumX", hall.podium_x_m);
+      aimSetInput("aimPodiumZ", hall.podium_z_m);
+      aimSetInput("aimPodiumH", hall.podium_height_m);
+      const hallOn = document.getElementById("aimHallOn");
+      if (hallOn) hallOn.checked = hall.enabled;
+      const guard = document.getElementById("aimGuard");
+      if (guard) guard.checked = hall.guard_audience;
+      document.querySelectorAll("[data-aim-hall-field]").forEach((el) => { el.hidden = !hall.enabled; });
+      document.querySelectorAll("[data-aim-goto='podium'], [data-aim-goto='floor']").forEach((el) => { el.disabled = !hall.enabled; });
+      aimSyncSegments();
       aimSyncConfigLabels();
+      const clamped = aimClampTarget(aimUi.u, aimUi.v);
+      aimUi.u = clamped.u;
+      aimUi.v = clamped.v;
       aimResize();
+    }
+
+    function aimSyncSegments() {
+      document.querySelectorAll("[data-aim-spread]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.aimSpread === aimUi.cfg.spread ? "true" : "false");
+      });
+      const height = aimNumber(aimUi.cfg.target_height_m, 0);
+      document.querySelectorAll("[data-aim-height]").forEach((btn) => {
+        const on = Math.abs(Number(btn.dataset.aimHeight) - height) < 0.05;
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
     }
 
     function aimSyncConfigLabels() {
@@ -8378,25 +8697,92 @@
       });
     }
 
-    function aimStageChanged() {
-      const width = document.getElementById("aimStageWidth");
-      const depth = document.getElementById("aimStageDepth");
-      const height = document.getElementById("aimStageHeight");
-      aimUi.cfg.stage_width_m = aimClamp(aimNumber(width && width.value, AIM_CONFIG_DEFAULTS.stage_width_m), 0.5, 100);
-      aimUi.cfg.stage_depth_m = aimClamp(aimNumber(depth && depth.value, AIM_CONFIG_DEFAULTS.stage_depth_m), 0.5, 100);
-      aimUi.cfg.truss_height_m = aimClamp(aimNumber(height && height.value, AIM_CONFIG_DEFAULTS.truss_height_m), 0.5, 30);
-      if (width) width.value = String(aimUi.cfg.stage_width_m);
-      if (depth) depth.value = String(aimUi.cfg.stage_depth_m);
-      if (height) height.value = String(aimUi.cfg.truss_height_m);
-      aimResize();
+    function aimSetSpread(spread) {
+      aimUi.cfg.spread = spread === "mirror" ? "mirror" : "same";
+      aimSyncSegments();
+      sendMsg({ type: "update_audio_config", aim: { spread: aimUi.cfg.spread } });
+    }
+
+    function aimSetTargetHeight(height) {
+      aimUi.cfg.target_height_m = aimClamp(aimNumber(height, 0), 0, 3);
+      aimSyncSegments();
+      sendMsg({ type: "update_audio_config", aim: { target_height_m: aimUi.cfg.target_height_m } });
+    }
+
+    function aimReadNumber(id, fallback, low, high) {
+      const input = document.getElementById(id);
+      const value = aimClamp(aimNumber(input && input.value, fallback), low, high);
+      if (input) input.value = String(value);
+      return value;
+    }
+
+    function aimRoomChanged() {
+      const hall = aimHallCfg();
+      aimUi.cfg.stage_width_m = aimReadNumber("aimStageWidth", AIM_CONFIG_DEFAULTS.stage_width_m, 0.5, 100);
+      aimUi.cfg.stage_depth_m = aimReadNumber("aimStageDepth", AIM_CONFIG_DEFAULTS.stage_depth_m, 0.5, 100);
+      aimUi.cfg.truss_height_m = aimReadNumber("aimStageHeight", AIM_CONFIG_DEFAULTS.truss_height_m, 0.5, 30);
+      const hallOn = document.getElementById("aimHallOn");
+      const guard = document.getElementById("aimGuard");
+      aimUi.cfg.hall = {
+        ...hall,
+        enabled: hallOn ? hallOn.checked : hall.enabled,
+        guard_audience: guard ? guard.checked : hall.guard_audience,
+        stage_height_m: aimReadNumber("aimDeckHeight", hall.stage_height_m, 0, 5),
+        width_m: aimReadNumber("aimHallWidth", hall.width_m, 1, 200),
+        front_m: aimReadNumber("aimFrontDepth", hall.front_m, 0, 50),
+        audience_m: aimReadNumber("aimAudienceDepth", hall.audience_m, 0, 200),
+        podium_x_m: aimReadNumber("aimPodiumX", hall.podium_x_m, -100, 100),
+        podium_z_m: aimReadNumber("aimPodiumZ", hall.podium_z_m, 0, 100),
+        podium_height_m: aimReadNumber("aimPodiumH", hall.podium_height_m, 0, 5)
+      };
+      aimApplyConfig(aimUi.cfg);
       sendMsg({
         type: "update_audio_config",
         aim: {
           stage_width_m: aimUi.cfg.stage_width_m,
           stage_depth_m: aimUi.cfg.stage_depth_m,
-          truss_height_m: aimUi.cfg.truss_height_m
+          truss_height_m: aimUi.cfg.truss_height_m,
+          hall: aimUi.cfg.hall
         }
       });
+      if (typeof requestStageDraw === "function") requestStageDraw();
+    }
+
+    // Per-bar depth (metres from the back wall) and height for the plan.
+    function aimRenderBars() {
+      const host = document.getElementById("aimBars");
+      if (!host) return;
+      if (host.contains(document.activeElement)) return;
+      const rows = (state.trusses || []).map((t) => {
+        const depth = Number.isFinite(Number(t.depth_m)) && t.depth_m !== null && t.depth_m !== undefined
+          ? Number(t.depth_m)
+          : null;
+        const height = aimOptionalHeight(t.height_m);
+        const autoDepth = (aimTrussPlanV({ y: t.y }) * aimStageDims().D).toFixed(1);
+        return `<div class="aim-bar-row">
+            <span>${escapeHtml(t.label || t.id)}</span>
+            <input type="number" min="0" max="100" step="0.1" aria-label="${escapeHtml(t.label || t.id)} distance from back wall, m"
+              title="Distance from the back wall, m" value="${depth === null ? "" : depth}" placeholder="${autoDepth}"
+              onchange="aimBarChanged('${escapeHtml(t.id)}', 'depth_m', this.value)" />
+            <input type="number" min="0.3" max="30" step="0.1" aria-label="${escapeHtml(t.label || t.id)} height, m"
+              title="Height above the stage deck, m" value="${height === null ? "" : height}" placeholder="${aimNumber(aimUi.cfg.truss_height_m, 4.5)}"
+              onchange="aimBarChanged('${escapeHtml(t.id)}', 'height_m', this.value)" />
+          </div>`;
+      });
+      host.innerHTML = rows.length
+        ? `<div class="aim-bar-row aim-bar-head"><span>Bar</span><span>From back</span><span>Height</span></div>${rows.join("")}`
+        : `<p class="hint">No bars yet.</p>`;
+    }
+
+    function aimBarChanged(id, field, value) {
+      const truss = (state.trusses || []).find((t) => t.id === id);
+      if (!truss) return;
+      const text = String(value == null ? "" : value).trim();
+      const n = Number(text);
+      if (text === "" || !Number.isFinite(n)) delete truss[field];
+      else truss[field] = field === "height_m" ? aimClamp(n, 0.3, 30) : aimClamp(n, 0, 100);
+      pushAudioConfig();
+      if (typeof requestStageDraw === "function") requestStageDraw();
     }
 
     function aimApplySnapshot(snapshot) {
@@ -8413,8 +8799,9 @@
       aimUi.mode = ["off", "click", "follow"].includes(snapshot.mode) ? snapshot.mode : "off";
       const u = aimNumber(snapshot.u, aimUi.u);
       const v = aimNumber(snapshot.v, aimUi.v);
-      aimUi.u = aimClamp(u, 0, 1);
-      aimUi.v = aimClamp(v, 0, 1);
+      const clamped = aimClampTarget(u, v);
+      aimUi.u = clamped.u;
+      aimUi.v = clamped.v;
       if (AIM_DEBUG && (previous.mode !== aimUi.mode || previous.u !== aimUi.u || previous.v !== aimUi.v)) {
         console.debug("[aim] snapshot overwrote local aim", previous, "->", { mode: aimUi.mode, u: aimUi.u, v: aimUi.v });
       }
@@ -8489,6 +8876,7 @@
       aimUi.mode = mode;
       aimSyncModeButtons();
       aimUpdateCursor();
+      if (typeof aimUpdateHint === "function") aimUpdateHint();
       if (mode === "off") {
         aimUi.trail = [];
         aimUi.ripples = [];
@@ -8506,8 +8894,9 @@
     }
 
     function aimSetTarget(u, v, ripple) {
-      aimUi.u = aimClamp(u, 0, 1);
-      aimUi.v = aimClamp(v, 0, 1);
+      const clamped = aimClampTarget(u, v);
+      aimUi.u = clamped.u;
+      aimUi.v = clamped.v;
       if (aimUi.mode === "follow") {
         aimUi.trail.push({ u: aimUi.u, v: aimUi.v, t: performance.now() });
         if (aimUi.trail.length > 96) aimUi.trail.shift();
@@ -8518,13 +8907,87 @@
       if (aimUi.mode !== "off") aimQueueSend();
     }
 
+    // Quick targets. Turns Click on so one tap moves the heads.
+    function aimGoTo(where) {
+      const hall = aimHallCfg();
+      const { D } = aimStageDims();
+      let target = null;
+      if (where === "podium" && hall.enabled) target = aimPodiumUv();
+      else if (where === "centre") target = { u: 0.5, v: 0.5 };
+      else if (where === "stage_front") target = { u: 0.5, v: 0.85 };
+      else if (where === "floor" && hall.enabled) target = { u: 0.5, v: (D + Math.max(0.5, hall.front_m * 0.5)) / D };
+      if (!target) return;
+      const clamped = aimClampTarget(target.u, target.v);
+      aimUi.hover = null;
+      aimUi.u = clamped.u;
+      aimUi.v = clamped.v;
+      if (!aimUi.reducedMotion.matches) aimUi.ripples.push({ u: aimUi.u, v: aimUi.v, start: performance.now() });
+      if (aimUi.mode !== "click") setAimMode("click");
+      else aimQueueSend(true);
+    }
+
+    // Plan view in metres: the stage at the top, then (hall on) the front
+    // floor and the seating. While beams are kept off the seating only its
+    // first rows are drawn, so the stage stays big.
+    function aimComputeView(w, h) {
+      const hall = aimHallCfg();
+      const { W, D } = aimStageDims();
+      let xMin = -W / 2;
+      let xMax = W / 2;
+      let zMax = D;
+      if (hall.enabled) {
+        const half = Math.max(W, hall.width_m) / 2;
+        xMin = -half;
+        xMax = half;
+        const seating = hall.guard_audience
+          ? Math.min(hall.audience_m, AIM_GUARDED_SEATING_SHOWN_M)
+          : hall.audience_m;
+        zMax = D + hall.front_m + seating;
+        // Bars hung past the drawn area (deep FOH) stay on the plan.
+        for (const t of state.trusses || []) zMax = Math.max(zMax, aimTrussPlanV(t) * D + 0.6);
+      }
+      const view = { xMin, xMax, zMin: 0, zMax, scale: 1, ox: 0, oy: 0 };
+      if (w && h) {
+        view.scale = Math.min(w / (xMax - xMin), h / zMax);
+        view.ox = (w - (xMax - xMin) * view.scale) / 2;
+        view.oy = (h - zMax * view.scale) / 2;
+      }
+      return view;
+    }
+
+    function aimPointPx(u, v) {
+      const view = aimUi.view || aimComputeView(aimUi.w, aimUi.h);
+      const { W, D } = aimStageDims();
+      return {
+        x: view.ox + ((u - 0.5) * W - view.xMin) * view.scale,
+        y: view.oy + v * D * view.scale
+      };
+    }
+
+    function aimPxToUv(x, y) {
+      const view = aimUi.view || aimComputeView(aimUi.w, aimUi.h);
+      const { W, D } = aimStageDims();
+      return {
+        u: ((x - view.ox) / view.scale + view.xMin) / W + 0.5,
+        v: (y - view.oy) / view.scale / D
+      };
+    }
+
+    function aimMetresPx(m) {
+      const view = aimUi.view || aimComputeView(aimUi.w, aimUi.h);
+      return m * view.scale;
+    }
+
+    // Pointer -> plan point, kept inside the room (the guard is applied when
+    // it becomes a target, so reach marks can still land in the seating).
     function aimUvFromEvent(event) {
       const rect = aimUi.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
-      return {
-        u: aimClamp((event.clientX - rect.left) / rect.width, 0, 1),
-        v: aimClamp((event.clientY - rect.top) / rect.height, 0, 1)
-      };
+      const raw = aimPxToUv(
+        ((event.clientX - rect.left) / rect.width) * aimUi.w,
+        ((event.clientY - rect.top) / rect.height) * aimUi.h
+      );
+      return aimClampTarget(raw.u, raw.v, false);
     }
 
     function aimTargetFromEvent(event, ripple) {
@@ -8567,7 +9030,8 @@
       const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
       const availW = Math.max(40, rect.width - 16);
       const availH = Math.max(40, rect.height - 16);
-      const ratio = aimUi.cfg.stage_width_m / aimUi.cfg.stage_depth_m;
+      const shape = aimComputeView(0, 0);
+      const ratio = (shape.xMax - shape.xMin) / shape.zMax;
       let w = availW;
       let h = w / ratio;
       if (h > availH) {
@@ -8577,6 +9041,7 @@
       aimUi.w = w;
       aimUi.h = h;
       aimUi.dpr = dpr;
+      aimUi.view = aimComputeView(w, h);
       aimUi.canvas.style.width = `${w}px`;
       aimUi.canvas.style.height = `${h}px`;
       aimUi.canvas.width = Math.max(1, Math.round(w * dpr));
@@ -8593,8 +9058,19 @@
       return { u: point.u, v: point.v };
     }
 
-    function aimPointPx(u, v) {
-      return { x: u * aimUi.w, y: v * aimUi.h };
+    // Short words for where a plan point is, for the readout under the plan.
+    function aimDescribePoint(u, v) {
+      const { W, D } = aimStageDims();
+      const hall = aimHallCfg();
+      const x = (u - 0.5) * W;
+      const side = Math.abs(x) < 0.05 ? "centre" : `${Math.abs(x).toFixed(1)} m ${x < 0 ? "left" : "right"}`;
+      if (aimNearPodium(u, v)) return "Podium";
+      if (aimOnStage(u, v)) return `Stage · ${side} · ${(v * D).toFixed(1)} m from back`;
+      if (!hall.enabled) return side;
+      const out = v * D - D;
+      if (out <= hall.front_m && out >= 0) return `Front floor · ${side} · ${out.toFixed(1)} m out`;
+      if (out > hall.front_m) return `Seating · ${side} · row area ${(out - hall.front_m).toFixed(1)} m in`;
+      return `Beside stage · ${side}`;
     }
 
     function aimDraw(now) {
@@ -8605,97 +9081,211 @@
       window.__aimDraws = aimUi.draws;
 
       const ctx = aimUi.ctx;
-      const W = aimUi.w;
-      const H = aimUi.h;
+      const Wc = aimUi.w;
+      const Hc = aimUi.h;
+      const view = aimUi.view || (aimUi.view = aimComputeView(Wc, Hc));
+      const hall = aimHallCfg();
+      const { W, D } = aimStageDims();
+      const px = (u, v) => aimPointPx(u, v);
+      const mono = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.setTransform(aimUi.dpr, 0, 0, aimUi.dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0, 0, Wc, Hc);
 
-      const floor = ctx.createLinearGradient(0, 0, 0, H);
-      floor.addColorStop(0, "#0b1014");
-      floor.addColorStop(1, "#0e151a");
-      ctx.fillStyle = floor;
-      ctx.fillRect(0, 0, W, H);
+      // Room floor.
+      const roomTL = px(0.5 + view.xMin / W, 0);
+      const roomBR = px(0.5 + view.xMax / W, view.zMax / D);
+      ctx.fillStyle = "#0b0c10";
+      ctx.fillRect(roomTL.x, roomTL.y, roomBR.x - roomTL.x, roomBR.y - roomTL.y);
 
-      // 1 m grid, faint.
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      const stageTL = px(0, 0);
+      const stageBR = px(1, 1);
+      if (hall.enabled) {
+        // Seating: row lines either side of a centre aisle.
+        const seatTop = px(0.5, (D + hall.front_m) / D).y;
+        const seatBottom = roomBR.y;
+        if (seatBottom > seatTop + 2) {
+          ctx.fillStyle = "#0d0e12";
+          ctx.fillRect(roomTL.x, seatTop, roomBR.x - roomTL.x, seatBottom - seatTop);
+          const rowGap = Math.max(4, aimMetresPx(0.9));
+          const aisle = aimMetresPx(0.8);
+          const cx = px(0.5, 0).x;
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.10)";
+          ctx.lineWidth = 1;
+          for (let y = seatTop + rowGap * 0.6; y < seatBottom - 1; y += rowGap) {
+            ctx.beginPath();
+            ctx.moveTo(roomTL.x + aimMetresPx(1), y);
+            ctx.lineTo(cx - aisle, y);
+            ctx.moveTo(cx + aisle, y);
+            ctx.lineTo(roomBR.x - aimMetresPx(1), y);
+            ctx.stroke();
+          }
+          if (hall.guard_audience) {
+            // Hatched: beams are kept off the seating.
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(roomTL.x, seatTop, roomBR.x - roomTL.x, seatBottom - seatTop);
+            ctx.clip();
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+            for (let x = roomTL.x - (seatBottom - seatTop); x < roomBR.x; x += 9) {
+              ctx.beginPath();
+              ctx.moveTo(x, seatBottom);
+              ctx.lineTo(x + (seatBottom - seatTop), seatTop);
+              ctx.stroke();
+            }
+            ctx.restore();
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(roomTL.x, seatTop);
+            ctx.lineTo(roomBR.x, seatTop);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.fillStyle = "rgba(161, 161, 170, 0.55)";
+          ctx.font = mono;
+          ctx.textAlign = "center";
+          ctx.fillText(
+            hall.guard_audience ? "SEATING · BEAMS KEPT OUT" : "SEATING",
+            cx,
+            Math.min(seatBottom - 6, seatTop + 14)
+          );
+        }
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(roomTL.x + 0.5, roomTL.y + 0.5, roomBR.x - roomTL.x - 1, roomBR.y - roomTL.y - 1);
+      }
+
+      // Stage deck, 1 m grid.
+      ctx.fillStyle = "#11141a";
+      ctx.fillRect(stageTL.x, stageTL.y, stageBR.x - stageTL.x, stageBR.y - stageTL.y);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
       ctx.lineWidth = 1;
-      const columns = Math.max(1, Math.round(aimUi.cfg.stage_width_m));
-      const rows = Math.max(1, Math.round(aimUi.cfg.stage_depth_m));
-      for (let i = 1; i < columns; i += 1) {
-        const x = (i / columns) * W;
+      for (let m = 1; m < W; m += 1) {
+        const x = stageTL.x + aimMetresPx(m);
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, H);
+        ctx.moveTo(x, stageTL.y);
+        ctx.lineTo(x, stageBR.y);
         ctx.stroke();
       }
-      for (let i = 1; i < rows; i += 1) {
-        const y = (i / rows) * H;
+      for (let m = 1; m < D; m += 1) {
+        const y = stageTL.y + aimMetresPx(m);
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(W, y);
+        ctx.moveTo(stageTL.x, y);
+        ctx.lineTo(stageBR.x, y);
         ctx.stroke();
       }
-
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.22)";
-      ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-
-      ctx.fillStyle = "rgba(161, 161, 170, 0.62)";
-      ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.42)";
+      ctx.strokeRect(stageTL.x + 0.5, stageTL.y + 0.5, stageBR.x - stageTL.x - 1, stageBR.y - stageTL.y - 1);
+      // Back wall screen.
+      ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+      const screenHalf = aimMetresPx(Math.min(W * 0.28, 2.5));
+      ctx.fillRect(px(0.5, 0).x - screenHalf, stageTL.y + 1, screenHalf * 2, 2);
+      ctx.fillStyle = "rgba(161, 161, 170, 0.55)";
+      ctx.font = mono;
       ctx.textAlign = "center";
-      ctx.fillText("BACK", W / 2, 12);
-      ctx.fillText("AUDIENCE", W / 2, H - 5);
-
-      // Truss rows at their plan-view depth.
-      ctx.save();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
-      for (const truss of state.trusses || []) {
-        const y = aimTrussPlanV(truss) * H;
-        ctx.beginPath();
-        ctx.moveTo(W * 0.04, y);
-        ctx.lineTo(W * 0.96, y);
-        ctx.stroke();
+      ctx.fillText("STAGE", px(0.5, 0).x, stageTL.y + 14);
+      if (hall.enabled) {
+        ctx.fillText("FRONT FLOOR", px(0.5, 0).x, stageBR.y + Math.min(14, aimMetresPx(hall.front_m) - 3));
       }
-      ctx.restore();
 
-      const targetPx = aimPointPx(aimUi.u, aimUi.v);
-      const movers = (state.fixtures || []).filter((fx) => isMoverMode(fx.mode));
-      const heads = movers.map((fx) => ({ fx, head: aimPlanFor(fx) }));
+      // Podium.
+      if (hall.enabled) {
+        const p = aimPodiumUv();
+        const pp = px(p.u, p.v);
+        const size = Math.max(6, aimMetresPx(0.6));
+        const lit = aimUi.mode !== "off" && aimNearPodium(aimUi.u, aimUi.v);
+        ctx.fillStyle = "#161922";
+        ctx.strokeStyle = lit ? "rgba(125, 211, 252, 0.9)" : "rgba(148, 163, 184, 0.55)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(pp.x - size / 2, pp.y - size / 2, size, size);
+        ctx.strokeRect(pp.x - size / 2 + 0.5, pp.y - size / 2 + 0.5, size - 1, size - 1);
+        ctx.fillStyle = lit ? "#7dd3fc" : "rgba(161, 161, 170, 0.7)";
+        ctx.textAlign = "center";
+        ctx.fillText("PODIUM", pp.x, pp.y + size / 2 + 11);
+      }
 
-      // Beams from every moving head to the shared target.
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      for (const { fx, head } of heads) {
-        const telemetry = getFixtureTelemetry(fx);
-        const from = aimPointPx(head.u, head.v);
-        const color = telemetry.intensity > 0.02
-          ? aimRgba(telemetry.r, telemetry.g, telemetry.b, 0.22 + 0.55 * telemetry.intensity)
-          : "rgba(148, 163, 184, 0.16)";
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1 + 2.5 * telemetry.intensity;
+      // Bars, with every light on them as a dot so the rig reads.
+      const fixtures = state.fixtures || [];
+      ctx.font = mono;
+      for (const truss of state.trusses || []) {
+        const y = px(0.5, aimTrussPlanV(truss)).y;
+        const x0 = Math.max(roomTL.x + 2, stageTL.x - aimMetresPx(0.3));
+        const x1 = Math.min(roomBR.x - 2, stageBR.x + aimMetresPx(0.3));
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
         ctx.beginPath();
-        ctx.moveTo(from.x, from.y);
-        ctx.lineTo(targetPx.x, targetPx.y);
+        ctx.moveTo(x0, y);
+        ctx.lineTo(x1, y);
         ctx.stroke();
-        if (telemetry.intensity > 0.25) {
-          ctx.strokeStyle = aimRgba(telemetry.r, telemetry.g, telemetry.b, 0.10);
-          ctx.lineWidth = 6;
+        ctx.restore();
+        // Labels at the right end: the podium sits on the left.
+        ctx.fillStyle = "rgba(161, 161, 170, 0.6)";
+        ctx.textAlign = "left";
+        ctx.fillText(String(truss.label || truss.id).toUpperCase(), x1 + 4, y + 3);
+      }
+      for (const fx of fixtures) {
+        if (isMoverMode(fx.mode)) continue;
+        const head = aimPlanFor(fx);
+        const p = px(head.u, head.v);
+        const t = getFixtureTelemetry(fx);
+        ctx.fillStyle = t.intensity > 0.05
+          ? aimRgba(t.r, t.g, t.b, 0.25 + 0.5 * t.intensity)
+          : "rgba(148, 163, 184, 0.22)";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const movers = aimMovers();
+      const heads = movers.map((fx) => {
+        const head = aimPlanFor(fx);
+        const cal = aimCalFor(fx);
+        const target = aimHeadTarget(head, aimUi.u, aimUi.v);
+        return { fx, head, cal, target, reach: aimHeadInReach(fx) };
+      });
+      const active = aimUi.mode !== "off";
+
+      // Beams from every head to its own target.
+      if (active) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (const { fx, head, cal, target, reach } of heads) {
+          if (!cal.enabled) continue;
+          const telemetry = getFixtureTelemetry(fx);
+          const from = px(head.u, head.v);
+          const to = px(target.u, target.v);
+          if (!reach) {
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+            ctx.lineWidth = 1;
+          } else {
+            ctx.setLineDash([]);
+            ctx.strokeStyle = telemetry.intensity > 0.02
+              ? aimRgba(telemetry.r, telemetry.g, telemetry.b, 0.22 + 0.55 * telemetry.intensity)
+              : "rgba(148, 163, 184, 0.30)";
+            ctx.lineWidth = 1 + 2.5 * telemetry.intensity;
+          }
+          ctx.beginPath();
+          ctx.moveTo(from.x, from.y);
+          ctx.lineTo(to.x, to.y);
           ctx.stroke();
         }
+        ctx.setLineDash([]);
+        ctx.restore();
       }
-      ctx.restore();
 
-      // Where each head is actually pointing (forward kinematics).
-      for (const { fx } of heads) {
+      // Where each head is really pointing now (from its live bytes).
+      for (const { fx } of active ? heads : []) {
         const actual = aimActualPoint(fx);
-        if (actual.u < -0.05 || actual.u > 1.05 || actual.v < -0.05 || actual.v > 1.05) continue;
-        const dot = aimPointPx(actual.u, actual.v);
+        if (actual.u < view.xMin / W + 0.45 || actual.u > view.xMax / W + 0.55 || actual.v < -0.05 || actual.v > view.zMax / D + 0.05) continue;
+        const dot = px(actual.u, actual.v);
         const telemetry = getFixtureTelemetry(fx);
         ctx.fillStyle = telemetry.intensity > 0.02
           ? aimRgba(telemetry.r, telemetry.g, telemetry.b, 0.85)
           : "rgba(161, 161, 170, 0.45)";
         ctx.beginPath();
-        ctx.arc(dot.x, dot.y, 2.4, 0, Math.PI * 2);
+        ctx.arc(dot.x, dot.y, 2.6, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -8708,8 +9298,8 @@
           const a = aimUi.trail[i - 1];
           const b = aimUi.trail[i];
           const age = aimClamp(1 - (now - b.t) / 400, 0, 1);
-          const p1 = aimPointPx(a.u, a.v);
-          const p2 = aimPointPx(b.u, b.v);
+          const p1 = px(a.u, a.v);
+          const p2 = px(b.u, b.v);
           ctx.strokeStyle = `rgba(125, 211, 252, ${0.35 * age})`;
           ctx.beginPath();
           ctx.moveTo(p1.x, p1.y);
@@ -8720,54 +9310,67 @@
         aimUi.trail = [];
       }
 
-      // Heads with short labels.
+      // Heads with labels; heads left out of Aim are hollow and dim.
       const selectedId = aimUi.calFixtureId;
-      for (const { fx, head } of heads) {
-        const point = aimPointPx(head.u, head.v);
+      for (const { fx, head, cal, reach } of heads) {
+        const point = px(head.u, head.v);
         const selected = fx.id === selectedId;
-        ctx.fillStyle = "#14141a";
-        ctx.strokeStyle = selected ? "#7dd3fc" : "rgba(148, 163, 184, 0.55)";
-        ctx.lineWidth = selected ? 2 : 1;
+        ctx.fillStyle = cal.enabled ? "#1b2330" : "#0b0c10";
+        ctx.strokeStyle = selected
+          ? "#7dd3fc"
+          : !cal.enabled
+            ? "rgba(148, 163, 184, 0.3)"
+            : active && !reach ? "rgba(251, 191, 36, 0.8)" : "rgba(203, 213, 225, 0.7)";
+        ctx.lineWidth = selected ? 2 : 1.2;
         ctx.beginPath();
         ctx.arc(point.x, point.y, 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = selected ? "#7dd3fc" : "rgba(212, 212, 216, 0.75)";
-        ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textAlign = "left";
+        ctx.fillStyle = selected ? "#7dd3fc" : cal.enabled ? "rgba(226, 232, 240, 0.85)" : "rgba(161, 161, 170, 0.5)";
+        ctx.font = mono;
+        ctx.textAlign = point.x > Wc - 70 ? "right" : "left";
         const label = String(fx.label || fx.id || "head");
-        ctx.fillText(label.length > 14 ? `${label.slice(0, 13)}…` : label, point.x + 8, point.y + 3);
+        ctx.fillText(
+          label.length > 14 ? `${label.slice(0, 13)}…` : label,
+          point.x + (ctx.textAlign === "right" ? -9 : 9),
+          point.y - 7
+        );
       }
 
-      // Target marker, pulse and click ripple.
-      if (aimUi.mode !== "off") {
-        const pulse = aimUi.reducedMotion.matches ? 0 : Math.sin(now / 280) * 1.5;
-        ctx.strokeStyle = "rgba(125, 211, 252, 0.92)";
+      // Target marker (+ mirrored ghost), pulse and click ripple.
+      const drawCross = (p, alpha, size) => {
+        ctx.strokeStyle = `rgba(125, 211, 252, ${alpha})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(targetPx.x, targetPx.y, 9 + pulse, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(targetPx.x - 14, targetPx.y);
-        ctx.lineTo(targetPx.x - 5, targetPx.y);
-        ctx.moveTo(targetPx.x + 5, targetPx.y);
-        ctx.lineTo(targetPx.x + 14, targetPx.y);
-        ctx.moveTo(targetPx.x, targetPx.y - 14);
-        ctx.lineTo(targetPx.x, targetPx.y - 5);
-        ctx.moveTo(targetPx.x, targetPx.y + 5);
-        ctx.lineTo(targetPx.x, targetPx.y + 14);
+        ctx.moveTo(p.x - size - 5, p.y);
+        ctx.lineTo(p.x - size + 4, p.y);
+        ctx.moveTo(p.x + size - 4, p.y);
+        ctx.lineTo(p.x + size + 5, p.y);
+        ctx.moveTo(p.x, p.y - size - 5);
+        ctx.lineTo(p.x, p.y - size + 4);
+        ctx.moveTo(p.x, p.y + size - 4);
+        ctx.lineTo(p.x, p.y + size + 5);
         ctx.stroke();
-        ctx.fillStyle = "rgba(125, 211, 252, 0.18)";
-        ctx.beginPath();
-        ctx.arc(targetPx.x, targetPx.y, 4, 0, Math.PI * 2);
-        ctx.fill();
+      };
+      if (active) {
+        const pulse = aimUi.reducedMotion.matches ? 0 : Math.sin(now / 280) * 1.5;
+        drawCross(px(aimUi.u, aimUi.v), 0.92, 9 + pulse);
+        if (aimUi.cfg.spread === "mirror" && heads.some((h) => h.head.u > 0.5 && h.cal.enabled)) {
+          const ghost = aimClampTarget(1 - aimUi.u, aimUi.v);
+          if (Math.abs(ghost.u - aimUi.u) > 0.01) drawCross(px(ghost.u, ghost.v), 0.45, 7);
+        }
+      } else if (aimUi.hover && !aimUi.placeHeads) {
+        drawCross(px(aimUi.hover.u, aimUi.hover.v), 0.25, 7);
       }
 
       if (!aimUi.reducedMotion.matches) {
         aimUi.ripples = aimUi.ripples.filter((ripple) => now - ripple.start < 400);
         for (const ripple of aimUi.ripples) {
           const age = aimClamp((now - ripple.start) / 400, 0, 1);
-          const point = aimPointPx(ripple.u, ripple.v);
+          const point = px(ripple.u, ripple.v);
           ctx.strokeStyle = `rgba(125, 211, 252, ${0.55 * (1 - age)})`;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -8779,6 +9382,81 @@
       }
 
       aimUpdateLiveBytes();
+      aimUpdateReadout();
+      aimRenderHeads();
+    }
+
+    function aimUpdateReadout() {
+      const el = document.getElementById("aimReadout");
+      if (!el) return;
+      let text = "";
+      if (aimUi.mode !== "off") {
+        const z = aimTargetZ(aimUi.u, aimUi.v) - aimFloorZ(aimUi.u, aimUi.v);
+        text = `Aim: ${aimDescribePoint(aimUi.u, aimUi.v)}${z > 0.05 ? ` · ${z.toFixed(1)} m up` : ""}`;
+      } else if (aimUi.hover) {
+        text = aimDescribePoint(aimUi.hover.u, aimUi.hover.v);
+      }
+      if (text !== aimUi.lastPosText) {
+        aimUi.lastPosText = text;
+        el.textContent = text;
+      }
+    }
+
+    const AIM_BLOCKER_LABELS = {
+      manual: "manual fader",
+      held: "QLC+ edit hold",
+      audio_sync_off: "audio sync off",
+      blackout: "blackout",
+    };
+
+    // Heads list: tick to include a head, click a row to select it for
+    // calibration and Place heads. Rebuilt only when its text changes.
+    function aimRenderHeads() {
+      const host = document.getElementById("aimHeads");
+      if (!host) return;
+      const movers = aimMovers();
+      const rows = movers.map((fx) => {
+        const cal = aimCalFor(fx);
+        let status = "Ready";
+        let warn = false;
+        const blocker = aimUi.blockers && (aimUi.blockers[fx.label] || aimUi.blockers[fx.id]);
+        if (!cal.enabled) status = "Left out";
+        else if (fx.audio_sync === false) { status = "Audio sync off"; warn = true; }
+        else if (blocker) { status = AIM_BLOCKER_LABELS[blocker] || String(blocker); warn = true; }
+        else if (aimUi.mode !== "off" && !aimHeadInReach(fx)) { status = "Out of reach"; warn = true; }
+        else if (aimUi.mode !== "off") status = "Aiming";
+        return { fx, cal, status, warn };
+      });
+      const key = `${aimUi.calFixtureId}|${rows.map((r) => `${r.fx.id}:${r.cal.enabled}:${r.status}`).join(",")}`;
+      if (key === aimUi.lastHeadsKey) return;
+      aimUi.lastHeadsKey = key;
+      if (!rows.length) {
+        host.innerHTML = `<li class="aim-empty">No moving heads in the rig. Add a Beam 300W on the Stage tab.</li>`;
+        return;
+      }
+      host.innerHTML = rows.map(({ fx, cal, status, warn }) => {
+        const id = escapeHtml(fx.id);
+        return `<li class="${fx.id === aimUi.calFixtureId ? "is-selected" : ""}" onclick="aimSelectHead('${id}')">
+            <input type="checkbox" ${cal.enabled ? "checked" : ""} aria-label="Aim ${escapeHtml(fx.label || fx.id)}"
+              onclick="event.stopPropagation()" onchange="aimToggleHead('${id}', this.checked)" />
+            <span>${escapeHtml(fx.label || fx.id)}</span>
+            <span class="aim-head-state${warn ? " is-warn" : ""}">${escapeHtml(status)}</span>
+          </li>`;
+      }).join("");
+    }
+
+    function aimSelectHead(id) {
+      aimUi.calFixtureId = id;
+      aimUi.lastHeadsKey = "";
+      aimRenderCalibration();
+    }
+
+    function aimToggleHead(id, on) {
+      const fixture = (state.fixtures || []).find((fx) => fx.id === id);
+      if (!fixture) return;
+      fixture.aim = { ...(fixture.aim && typeof fixture.aim === "object" ? fixture.aim : {}), enabled: !!on };
+      aimUi.lastHeadsKey = "";
+      pushAudioConfig();
     }
 
     function aimRenderCalibration() {
@@ -8799,6 +9477,9 @@
       select.disabled = movers.length === 0;
       aimFillCalibrationInputs();
       aimReachUpdateUi();
+      aimUi.lastHeadsKey = "";
+      aimRenderHeads();
+      aimRenderBars();
     }
 
     function aimFillCalibrationInputs() {
@@ -8874,7 +9555,8 @@
       const fixture = aimSelectedFixture();
       if (!fixture) return;
       const head = aimPlanFor(fixture);
-      const target = where === "down" ? { u: head.u, v: head.v } : { u: 0.5, v: 0.5 };
+      const raw = where === "down" ? { u: head.u, v: head.v } : { u: 0.5, v: 0.5 };
+      const target = aimClampTarget(raw.u, raw.v);
       aimUi.u = target.u;
       aimUi.v = target.v;
       if (aimUi.mode === "off") {
@@ -8892,17 +9574,13 @@
       if (!hint) return;
       if (aimUi.reach) hint.textContent = "Reach calibration is running. Follow the steps in Calibrate.";
       else if (aimUi.placeHeads) hint.textContent = "Drag a moving head on the plan to set its position.";
-      else hint.textContent = "Click to aim every moving head. Follow mode tracks your cursor.";
+      else if (aimUi.mode === "off") hint.textContent = "Pick Click or Follow, or a Go to spot.";
+      else if (aimUi.mode === "follow") hint.textContent = "Heads follow the pointer over the plan.";
+      else hint.textContent = "Click or drag on the plan to aim the heads.";
     }
 
-    const AIM_BLOCKER_LABELS = {
-      manual: "manual fader",
-      held: "QLC+ edit hold",
-      audio_sync_off: "audio sync off",
-      blackout: "blackout",
-    };
-
     function updateAimBlockers(blockers) {
+      aimUi.blockers = blockers;
       const el = document.getElementById("aimBlockers");
       if (!el) return;
       if (!blockers) {
@@ -8910,10 +9588,11 @@
         el.textContent = "";
         return;
       }
-      const text = Object.entries(blockers)
-        .map(([id, status]) => `${id}: ${AIM_BLOCKER_LABELS[status] || status}`)
-        .join(" | ");
-      el.textContent = `Not following Aim — ${text}`;
+      const names = Object.keys(blockers).map((id) => {
+        const fx = (state.fixtures || []).find((item) => String(item.id) === id);
+        return fx ? fx.label || id : id;
+      });
+      el.textContent = `Not following Aim: ${names.join(", ")}. See Heads.`;
       el.hidden = false;
     }
 
@@ -8923,8 +9602,9 @@
       let best = null;
       let bestDist = 28;
       for (const fx of (state.fixtures || []).filter((item) => isMoverMode(item.mode))) {
-        const head = aimPlanFor(fx);
-        const dist = Math.hypot((point.u - head.u) * aimUi.w, (point.v - head.v) * aimUi.h);
+        const a = aimPointPx(point.u, point.v);
+        const b = aimPointPx(aimPlanFor(fx).u, aimPlanFor(fx).v);
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
         if (dist < bestDist) {
           best = fx;
           bestDist = dist;
@@ -8940,8 +9620,8 @@
       if (!fixture || !point) return;
       fixture.aim = {
         ...(fixture.aim && typeof fixture.aim === "object" ? fixture.aim : {}),
-        plan_u: Number(point.u.toFixed(4)),
-        plan_v: Number(point.v.toFixed(4))
+        plan_u: Number(aimClamp(point.u, AIM_PLAN_U_MIN, AIM_PLAN_U_MAX).toFixed(4)),
+        plan_v: Number(aimClamp(point.v, 0, AIM_PLAN_V_MAX).toFixed(4))
       };
     }
 
@@ -12447,9 +13127,18 @@
       mlBeatTracker: ["Beat tracker", "ML model that follows the beat and tempo. Auto uses whichever one is installed (python setup_ml.py). Off saves CPU."],
       mlBeatSource: ["Kick from", "What triggers kick flashes. Kicks flashes on real kick drum hits only (snares and claps are filtered out). Every beat (ML) pulses on every beat the ML tracker finds, snare beats included."],
       mlClassifier: ["Sound tagger", "Tags the style of the music, which Auto scenes uses. PANNs is the larger model, YAMNet the lighter one. Install them with python setup_ml.py."],
-      aimStageWidth: ["Stage width", "Stage size from left to right, in metres. Aim uses it to turn a click on the stage into a real position."],
-      aimStageDepth: ["Stage depth", "Stage size from front to back, in metres."],
-      aimStageHeight: ["Truss height", "Height of the truss the heads hang from, in metres."],
+      aimStageWidth: ["Stage width", "Stage size from left to right, in metres. Aim uses it to turn a click on the plan into a real position."],
+      aimStageDepth: ["Stage depth", "Stage size from the back wall to the stage edge, in metres."],
+      aimStageHeight: ["Bar height", "Default height of the bars above the stage deck, in metres. A bar or head can override it."],
+      aimHallOn: ["Hall around the stage", "Shows the room around the stage (front floor, podium, seating) so the heads can aim off the stage too. Off keeps the plan to the stage only."],
+      aimDeckHeight: ["Deck height", "How high the stage deck is above the hall floor. Targets off the stage are this much lower, so the tilt is right.", "1.0"],
+      aimHallWidth: ["Hall width", "Room width from wall to wall, centred on the stage, in metres."],
+      aimFrontDepth: ["Front floor", "Open floor between the stage edge and the first row of seats, in metres. The podium stands here."],
+      aimAudienceDepth: ["Seating", "Depth of the seating area, in metres."],
+      aimGuard: ["Keep beams off the seating", "Stops targets at the first seat row so the 300 W beams never hit faces. Untick only for an empty hall."],
+      aimPodiumX: ["Podium across", "Podium position from the stage centre line, in metres. Negative is audience left.", "-5.5"],
+      aimPodiumZ: ["Podium out", "How far the podium stands in front of the stage edge, in metres.", "1.5"],
+      aimPodiumH: ["Podium aim height", "Height above the hall floor the heads aim at on the podium, for example a speaker's chest.", "1.4"],
       aimGlide: ["Glide", "Time the heads take to ease into a new aim point. Lower is snappier."],
       aimMaxSpeed: ["Max speed", "Speed limit for pan and tilt, in degrees per second. Lower it for heads that overshoot."],
       aimCalFixture: ["Moving head", "The head these calibration values belong to."],
@@ -12457,7 +13146,7 @@
       aimTiltDown: ["Tilt down", "Tilt DMX value (0 to 255) at which the head points straight down at the floor.", "230"],
       aimPanTotal: ["Pan range", "Full pan travel of the fixture in degrees. Find it in the fixture manual.", "540"],
       aimTiltTotal: ["Tilt range", "Full tilt travel of the fixture in degrees. Find it in the fixture manual.", "270"],
-      aimMountHeight: ["Mount height", "Height of this head above the floor, in metres. Leave it empty to use the truss height."],
+      aimMountHeight: ["Mount height", "Height of this head above the stage deck, in metres. Leave it empty to use its bar height."],
     };
 
     const helpTip = { el: null, target: null, pending: null, timer: 0, lastHide: 0, observer: null };

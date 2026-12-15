@@ -40,13 +40,28 @@ python -m pip install -r requirements.txt
 2. From the repo root:
 
    ```bash
-   python app.py
+   python run.py
    ```
 
 3. The UI opens at <http://127.0.0.1:8000>. Host, port and auto-open live under
    `server` in `config/config.json`.
 
-Extra logging: `python app.py --verbose [LEVEL]` (or `-v`, or set `APP_VERBOSE`).
+`run.py` starts two processes and restarts whichever one stops:
+
+| Process | Does | Port |
+| --- | --- | --- |
+| `app.py --engine` (DMX engine) | Audio capture, the show, QLC+ or direct DMX output | `server.engine_port` (8001, local only) |
+| `web.py` (web server) | Serves the UI and relays it to the engine | `server.port` (8000) |
+
+Restarting the web server never stops the lights. Restarting the engine (for
+example after changing the output) keeps the page open; it shows "DMX engine
+restarting" and reconnects. Settings > Connection has a button for each.
+Ctrl+C stops both.
+
+`python app.py` still runs everything in one process, as before (no restart
+buttons in that mode).
+
+Extra logging: `python run.py --verbose [LEVEL]` (or `-v`, or set `APP_VERBOSE`).
 
 ## Configuration
 
@@ -150,8 +165,9 @@ beat with madmom and about 30 ms with BeatNet, which locks after about 2 s
 
 ## DMX output
 
-Pick the output with `output.backend` in `config/config.json`. It is read at start-up,
-so restart the app after changing it.
+Pick the output in **Settings > Output** (saving restarts only the DMX engine
+when started with `run.py`), or set `output.backend` in `config/config.json`
+and restart.
 
 | `backend` | Sends to | Settings |
 | --- | --- | --- |
@@ -215,7 +231,10 @@ running server and Playwright.
 
 ```
 light-controller/
-├── app.py              FastAPI server, QLC+ bridge, DMX loop, audio capture (entry point)
+├── run.py              Starts the DMX engine and web server, restarts either if it stops (entry point)
+├── app.py              DMX engine: QLC+ bridge, DMX loop, audio capture (also runs alone)
+├── web.py              Web server: serves the UI and relays it to the engine
+├── webstatic.py        Static UI file serving shared by app.py and web.py
 ├── aim.py              Moving-head aiming maths
 ├── nodegraph.py        Node graph engine
 ├── spectrum.py         Audio spectrum analysis

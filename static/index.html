@@ -1638,6 +1638,13 @@
     .readout-panel h3 { margin-bottom: 6px; }
     .config-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
     .config-version { color: var(--muted); font-size: 11px; }
+    .output-fields { display: grid; gap: 8px; }
+    .output-field { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; }
+    .output-field label { color: var(--muted); font-size: 11.5px; }
+    .output-field[hidden] { display: none; }
+    .output-field input, .output-field select { width: 100%; min-width: 0; }
+    .output-status { color: var(--muted); font-size: 11.5px; }
+    .output-status.is-error { color: var(--rose); }
     .device-text { margin-top: 12px; color: var(--muted); font-size: 12px; }
     .status-list, .shortcut-list { display: grid; gap: 4px; }
     .status-list > div, .shortcut-list > div {
@@ -2996,6 +3003,7 @@
           <button id="settingsTabBtn-display" class="subtab is-active" role="tab" aria-selected="true" aria-controls="settingsPane-display" tabindex="0" data-settings-tab="display">Display</button>
           <button id="settingsTabBtn-config" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-config" tabindex="-1" data-settings-tab="config">Config</button>
           <button id="settingsTabBtn-protected" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-protected" tabindex="-1" data-settings-tab="protected">Protected channels</button>
+          <button id="settingsTabBtn-output" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-output" tabindex="-1" data-settings-tab="output">Output</button>
           <button id="settingsTabBtn-connection" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-connection" tabindex="-1" data-settings-tab="connection">Connection</button>
           <button id="settingsTabBtn-shortcuts" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-shortcuts" tabindex="-1" data-settings-tab="shortcuts">Shortcuts</button>
         </nav>
@@ -3063,14 +3071,70 @@
             <p class="hint">Hold at 0 forces the channel to 0. Don't send leaves it where it is. Scenes and functions running inside QLC+ are not affected.</p>
           </section>
 
+          <section id="settingsPane-output" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-output" data-settings-pane="output" hidden>
+            <p class="pane-lede">Where DMX goes. Saving restarts only the DMX engine; this page stays open.</p>
+            <div class="setting-block">
+              <div class="setting-copy">
+                <h3>DMX output</h3>
+                <p>QLC+ sends through QLC+ 5. Art-Net, sACN and USB go straight to your gear with the lowest delay, but QLC+ Simple Desk edits are not read back.</p>
+              </div>
+              <div class="output-fields">
+                <div class="output-field">
+                  <label for="selOutputBackend">Output</label>
+                  <select id="selOutputBackend" onchange="outputSyncFields()">
+                    <option value="qlc">QLC+ 5 (WebSocket)</option>
+                    <option value="artnet">Art-Net</option>
+                    <option value="sacn">sACN (E1.31)</option>
+                    <option value="enttec_pro">ENTTEC DMX USB Pro</option>
+                    <option value="open_dmx">ENTTEC Open DMX / FTDI cable</option>
+                  </select>
+                </div>
+                <div class="output-field" data-output-for="artnet">
+                  <label for="inpArtnetIp">Node IP</label>
+                  <input id="inpArtnetIp" oninput="outputFormDirty = true" type="text" inputmode="decimal" placeholder="255.255.255.255 (broadcast)" />
+                </div>
+                <div class="output-field" data-output-for="sacn">
+                  <label for="inpSacnIp">Unicast IP</label>
+                  <input id="inpSacnIp" oninput="outputFormDirty = true" type="text" inputmode="decimal" placeholder="Empty = multicast" />
+                </div>
+                <div class="output-field" data-output-for="enttec_pro open_dmx">
+                  <label for="inpUsbPort">Port</label>
+                  <input id="inpUsbPort" oninput="outputFormDirty = true" type="text" placeholder="Empty = auto-detect (e.g. COM3)" />
+                </div>
+                <div class="output-field" data-output-for="enttec_pro open_dmx">
+                  <label for="selUsbUniverse">Universe</label>
+                  <select id="selUsbUniverse" onchange="outputFormDirty = true">
+                    <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                  </select>
+                </div>
+                <div class="output-field" data-output-for="artnet sacn enttec_pro open_dmx">
+                  <label for="inpRefreshHz">Refresh</label>
+                  <input id="inpRefreshHz" oninput="outputFormDirty = true" type="number" min="1" max="44" step="1" />
+                </div>
+                <div class="config-actions">
+                  <button id="btnOutputSave" class="primary" onclick="saveOutputSettings()">Save and restart engine</button>
+                  <span id="outputStatus" class="output-status" role="status"></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section id="settingsPane-connection" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-connection" data-settings-pane="connection" hidden>
             <dl class="status-list">
-              <div><dt>Python server</dt><dd id="pyStatusDetail">Disconnected</dd></div>
+              <div><dt>Web server</dt><dd id="webStatusDetail">Connected</dd></div>
+              <div><dt>DMX engine</dt><dd id="pyStatusDetail">Disconnected</dd></div>
+              <div><dt>Output</dt><dd id="outputStatusDetail">--</dd></div>
               <div><dt>QLC+ 5</dt><dd id="qlcStatusDetail">Disconnected</dd></div>
               <div><dt>Config</dt><dd id="configStatusDetail">v1</dd></div>
               <div><dt>Telemetry</dt><dd id="telemetryStatusDetail">Waiting</dd></div>
             </dl>
             <p id="audioDeviceText" class="device-text">Audio loopback: initializing...</p>
+            <div class="config-actions" style="margin-top: 12px">
+              <button id="btnRestartEngine" onclick="restartEngine()" title="Restart audio, show and DMX output; this page stays open">Restart engine</button>
+              <button id="btnRestartWeb" onclick="restartWebServer()" title="Restart the web server; lights keep running">Restart web server</button>
+              <span id="restartStatus" class="output-status" role="status"></span>
+            </div>
+            <p id="restartHint" class="hint">Start the app with <code>python run.py</code> to restart either part from here.</p>
           </section>
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
@@ -3202,6 +3266,9 @@
 
     let ws = null;
     let liveConnected = false;
+    // True while web.py reports the DMX engine is down (restarting); the page
+    // socket itself stays open.
+    let engineDown = false;
     let linkDown = false;
     let reconnectDelay = 500;
     let reconnectTimer = null;
@@ -3912,7 +3979,7 @@
       }
       const badge = document.getElementById("pyBadge");
       if (badge) {
-        badge.textContent = connected ? "Python: Connected" : "Python: Reconnecting...";
+        badge.textContent = connected ? "Python: Connected" : (engineDown ? "Engine: restarting..." : "Python: Reconnecting...");
         badge.className = `badge ${connected ? "ok" : "err"}`;
       }
       if (!connected) {
@@ -3930,7 +3997,12 @@
         btn.disabled = !connected;
       });
       const banner = document.getElementById("offlineBanner");
-      if (banner) banner.hidden = connected;
+      if (banner) {
+        banner.hidden = connected;
+        banner.textContent = engineDown
+          ? "DMX engine restarting. This page reconnects on its own."
+          : "Offline. Reconnecting...";
+      }
       document.body.classList.toggle("is-offline", !connected);
       eqHandleConnection(connected);
       audSyncStatus();
@@ -3988,6 +4060,22 @@
           noteTelemetrySample(performance.now());
           if (!liveConnected) setConnectionUi(true);
         }
+        if (msg.type === "engine_status") {
+          // From web.py: the engine went away or came back; the page socket
+          // stays open, so treat it like a disconnect / fresh open.
+          engineDown = !msg.connected;
+          if (msg.connected) {
+            aimUi.lastSentKey = "";
+            setConnectionUi(true);
+          } else {
+            setConnectionUi(false);
+          }
+          return;
+        }
+        if (msg.type === "output_result") {
+          outputOnResult(msg);
+          return;
+        }
         if (msg.type === "config_upload_result") {
           if (msg.ok) {
             showConfigBanner(true, `Loaded "${msg.filename}" (Config v${msg.version}) — applied live to stage & audio engine.`);
@@ -4022,6 +4110,8 @@
           if (msg.ml_cfg) mlSyncControls(msg.ml_cfg);
           if (msg.ml) mlRender(msg.ml);
           eqOnSnapshot();
+          outputFillForm(false);
+          syncRestartButtons();
           if (typeof msg.audio_paused_by_blackout === "boolean") {
             setAudioPauseHint(msg.audio_paused_by_blackout);
           }
@@ -4079,7 +4169,16 @@
             }
             perfStats.telLast = now;
           }
-          updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
+          if (state.output_backend && state.output_backend !== "qlc") {
+            // Direct output: QLC+ is not used, so show the output instead.
+            const badgeEl = document.getElementById("qlcBadge");
+            if (badgeEl) {
+              badgeEl.textContent = `${OUTPUT_NAMES[state.output_backend] || state.output_backend}: Direct`;
+              badgeEl.className = "badge ok";
+            }
+          } else {
+            updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
+          }
           nodeUiOnTelemetry(msg);
           if (msg.ml) mlRender(msg.ml);
           // Live Aim target for the Stage view (pop-outs included). The
@@ -4441,6 +4540,108 @@
       const input = document.getElementById("rngBeamSpread");
       if (!input) return;
       state.beam_spread = Math.max(35, Math.min(110, Number(input.value) || 68));
+    }
+
+    // ---- Settings > Output and restarts ----
+    const OUTPUT_NAMES = {
+      qlc: "QLC+ 5", artnet: "Art-Net", sacn: "sACN",
+      enttec_pro: "DMX USB Pro", open_dmx: "Open DMX"
+    };
+    let outputFormDirty = false;
+
+    function outputSyncFields() {
+      const backend = document.getElementById("selOutputBackend").value;
+      document.querySelectorAll("[data-output-for]").forEach((row) => {
+        row.hidden = !row.dataset.outputFor.split(" ").includes(backend);
+      });
+      outputFormDirty = true;
+    }
+
+    // Fill the form from the snapshot unless the user is mid-edit.
+    function outputFillForm(force) {
+      const cfg = state.output_cfg;
+      if (!cfg || (outputFormDirty && !force)) return;
+      document.getElementById("selOutputBackend").value = cfg.backend || "qlc";
+      document.getElementById("inpArtnetIp").value = (cfg.artnet && cfg.artnet.target_ip) || "";
+      document.getElementById("inpSacnIp").value = (cfg.sacn && cfg.sacn.unicast_ip) || "";
+      document.getElementById("inpUsbPort").value = (cfg.usb && cfg.usb.port) || "";
+      document.getElementById("selUsbUniverse").value = String((cfg.usb && cfg.usb.universe) || 1);
+      document.getElementById("inpRefreshHz").value = Math.round(Number(cfg.refresh_hz) || 40);
+      outputSyncFields();
+      outputFormDirty = false;
+    }
+
+    function outputSetStatus(text, isError) {
+      const el = document.getElementById("outputStatus");
+      if (!el) return;
+      el.textContent = text || "";
+      el.classList.toggle("is-error", !!isError);
+    }
+
+    function saveOutputSettings() {
+      if (!liveConnected) {
+        outputSetStatus("Engine is not connected.", true);
+        return;
+      }
+      const backend = document.getElementById("selOutputBackend").value;
+      const output = {
+        backend,
+        refresh_hz: Number(document.getElementById("inpRefreshHz").value) || 40,
+        usb: {
+          port: document.getElementById("inpUsbPort").value.trim(),
+          universe: Number(document.getElementById("selUsbUniverse").value) || 1
+        }
+      };
+      const artnetIp = document.getElementById("inpArtnetIp").value.trim();
+      output.artnet = { target_ip: artnetIp || "255.255.255.255" };
+      output.sacn = { unicast_ip: document.getElementById("inpSacnIp").value.trim() };
+      outputSetStatus("Saving...");
+      sendMsg({ type: "set_output", output, restart: true });
+    }
+
+    function outputOnResult(msg) {
+      const restartEl = document.getElementById("restartStatus");
+      if (!msg.ok) {
+        outputSetStatus(msg.error || "Could not save.", true);
+        if (restartEl) restartEl.textContent = msg.error || "";
+        return;
+      }
+      outputFormDirty = false;
+      if (msg.restarting) {
+        outputSetStatus("Saved. Engine restarting...");
+        if (restartEl) restartEl.textContent = "Engine restarting...";
+      } else {
+        outputSetStatus("Saved. Restart the app to switch output (start it with run.py to restart from here).");
+      }
+    }
+
+    function syncRestartButtons() {
+      const supervised = !!state.supervised;
+      const eng = document.getElementById("btnRestartEngine");
+      const web = document.getElementById("btnRestartWeb");
+      const hint = document.getElementById("restartHint");
+      if (eng) eng.disabled = !supervised || !liveConnected;
+      if (web) web.disabled = !supervised;
+      if (hint) hint.hidden = supervised;
+      const save = document.getElementById("btnOutputSave");
+      if (save) save.textContent = supervised ? "Save and restart engine" : "Save";
+    }
+
+    function restartEngine() {
+      const el = document.getElementById("restartStatus");
+      if (el) el.textContent = "Restarting engine...";
+      sendMsg({ type: "restart_engine" });
+    }
+
+    async function restartWebServer() {
+      const el = document.getElementById("restartStatus");
+      try {
+        const res = await fetch("/_web/restart", { method: "POST" });
+        const body = await res.json().catch(() => ({}));
+        if (el) el.textContent = body.ok ? "Web server restarting; lights keep running." : (body.error || "Could not restart.");
+      } catch (err) {
+        if (el) el.textContent = "Could not reach the web server.";
+      }
     }
 
     // Attack is a per-step rate (one step = 1024 samples at 48 kHz); show it
@@ -7358,7 +7559,7 @@
     }
 
     // ---- Settings sub-tabs ----
-    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "connection", "shortcuts"];
+    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "output", "connection", "shortcuts"];
     const LS_SETTINGS_TAB = "lc.settingsTab.v1";
     let activeSettingsTab = "display";
 
@@ -7453,7 +7654,12 @@
       const telemetry = document.getElementById("telemetryStatusDetail");
       const audio = document.getElementById("audioDeviceText");
       const version = document.getElementById("configVersionText");
-      if (py) py.textContent = uiStatus.py ? "Connected" : "Reconnecting";
+      if (py) py.textContent = uiStatus.py ? "Connected" : (engineDown ? "Restarting" : "Reconnecting");
+      const web = document.getElementById("webStatusDetail");
+      if (web) web.textContent = ws && ws.readyState === WebSocket.OPEN ? "Connected" : "Reconnecting";
+      const outDetail = document.getElementById("outputStatusDetail");
+      if (outDetail) outDetail.textContent = OUTPUT_NAMES[state.output_backend] || state.output_backend || "--";
+      syncRestartButtons();
       if (qlc) qlc.textContent = uiStatus.qlc ? "Connected" : "Disconnected";
       if (cfg) cfg.textContent = `v${state.config_version || 1} · ${state.config_source || "config.json"}`;
       if (telemetry) telemetry.textContent = uiStatus.telemetryText;

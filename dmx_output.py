@@ -16,6 +16,7 @@ ENTTEC DMX USB Pro API (label 6, "Output Only Send DMX Packet").
 from __future__ import annotations
 
 import asyncio
+import copy
 import socket
 import threading
 import time
@@ -101,6 +102,61 @@ def normalize_backend(value: Any) -> str:
     text = text.replace(" ", "").replace(".", "")
     text = _BACKEND_ALIASES.get(text, text)
     return text if text in BACKENDS else "qlc"
+
+
+def _check_ip(value: Any, allow_empty: bool) -> str:
+    text = str(value or "").strip()
+    if not text:
+        if allow_empty:
+            return ""
+        raise ValueError("an IP address is required")
+    try:
+        socket.inet_aton(text)
+    except OSError:
+        raise ValueError(f"{text!r} is not an IPv4 address") from None
+    if text.count(".") != 3:
+        raise ValueError(f"{text!r} is not an IPv4 address")
+    return text
+
+
+def apply_output_settings(current: dict[str, Any] | None, edit: dict[str, Any]) -> dict[str, Any]:
+    """Merge an output edit from the UI into the current output config.
+
+    Only the fields the Settings > Output pane edits are taken; everything
+    else (offsets, priority, protected channels...) is kept. Raises
+    ValueError with a user-facing message on a bad field.
+    """
+    out = copy.deepcopy(current or DEFAULT_OUTPUT_CONFIG)
+    if not isinstance(edit, dict):
+        raise ValueError("output settings must be an object")
+    if "backend" in edit:
+        raw = str(edit.get("backend") or "")
+        backend = normalize_backend(raw)
+        if backend == "qlc" and raw.strip().lower() not in ("qlc", "qlc+", ""):
+            raise ValueError(f"unknown output {raw!r}")
+        out["backend"] = backend
+    if "refresh_hz" in edit:
+        try:
+            hz = float(edit["refresh_hz"])
+        except (TypeError, ValueError):
+            raise ValueError("refresh rate must be a number") from None
+        if not 1.0 <= hz <= 44.0:
+            raise ValueError("refresh rate must be 1 to 44 Hz")
+        out["refresh_hz"] = hz
+    artnet = edit.get("artnet")
+    if isinstance(artnet, dict) and "target_ip" in artnet:
+        out.setdefault("artnet", {})["target_ip"] = _check_ip(artnet["target_ip"], allow_empty=False)
+    sacn = edit.get("sacn")
+    if isinstance(sacn, dict) and "unicast_ip" in sacn:
+        out.setdefault("sacn", {})["unicast_ip"] = _check_ip(sacn["unicast_ip"], allow_empty=True)
+    usb = edit.get("usb")
+    if isinstance(usb, dict):
+        usb_out = out.setdefault("usb", {})
+        if "port" in usb:
+            usb_out["port"] = str(usb.get("port") or "").strip()[:64]
+        if "universe" in usb:
+            usb_out["universe"] = clamp_usb_universe(usb["universe"])
+    return out
 
 
 def build_enttec_pro_packet(data: bytes | bytearray) -> bytes:

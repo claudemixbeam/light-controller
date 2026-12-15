@@ -703,27 +703,32 @@
     {
       "id": "stage_back",
       "label": "Stage Back",
-      "y": 0.1
+      "y": 0.1,
+      "depth_m": 0.8
     },
     {
       "id": "stage_mid",
       "label": "Stage Mid",
-      "y": 0.19
+      "y": 0.19,
+      "depth_m": 2.6
     },
     {
       "id": "stage_front",
       "label": "Stage Front",
-      "y": 0.28
+      "y": 0.28,
+      "depth_m": 4.6
     },
     {
       "id": "foh_2",
       "label": "FOH 2",
-      "y": 0.42
+      "y": 0.42,
+      "depth_m": 7.5
     },
     {
       "id": "foh_1",
       "label": "FOH 1",
-      "y": 0.56
+      "y": 0.56,
+      "depth_m": 10.5
     }
   ]
 }

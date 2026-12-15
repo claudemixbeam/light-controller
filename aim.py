@@ -21,6 +21,37 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "max_speed_deg_s": 300.0,
     "release_sec": 1.0,
     "follow_hold": True,
+    # Height above the floor the heads aim at (0 = beam pools on the floor).
+    "target_height_m": 0.0,
+    # "same": every head hits the target; "mirror": heads on the right half
+    # of the plan hit the target mirrored across the centre line.
+    "spread": "same",
+    "hall": None,  # filled by normalize_config; see DEFAULT_HALL
+}
+
+AIM_SPREADS = ("same", "mirror")
+
+# Hard limits of plan coordinates (stage widths / depths) for heads + targets.
+PLAN_U_MIN = -6.0
+PLAN_U_MAX = 7.0
+PLAN_V_MAX = 40.0
+
+# The room around the stage (top view).  Plan u/v stay stage-relative
+# (u 0..1 across the stage, v 0..1 from the back wall to the stage edge);
+# the hall extends them: v > 1 is the floor in front of the stage and the
+# audience, u < 0 / u > 1 is beside the stage.  All heights are measured from
+# the stage deck, so the hall floor sits at -stage_height_m.
+DEFAULT_HALL: dict[str, Any] = {
+    "enabled": False,
+    "width_m": 16.0,          # wall to wall, centred on the stage
+    "front_m": 3.0,           # open floor between stage edge and first seats
+    "audience_m": 14.0,       # seating depth
+    "stage_height_m": 1.0,    # stage deck above the hall floor
+    "podium_x_m": -5.5,       # from the stage centre line, negative = left
+    "podium_z_m": 1.5,        # in front of the stage edge
+    "podium_height_m": 1.4,   # aim point above the hall floor (a speaker)
+    "podium_radius_m": 0.6,   # targets this close snap to podium height
+    "guard_audience": True,   # keep beams out of the seating
 }
 
 DEFAULT_CALIBRATION: dict[str, Any] = {
@@ -69,9 +100,28 @@ def _optional_height(value: Any) -> float | None:
     return _clamp(result, 0.3, 30.0)
 
 
+def normalize_hall(raw: Any) -> dict[str, Any]:
+    """Return a complete, clamped hall (room) section."""
+    source = raw if isinstance(raw, dict) else {}
+    d = DEFAULT_HALL
+    return {
+        "enabled": _flag(source.get("enabled"), d["enabled"]),
+        "width_m": _clamp(_finite(source.get("width_m"), d["width_m"]), 1.0, 200.0),
+        "front_m": _clamp(_finite(source.get("front_m"), d["front_m"]), 0.0, 50.0),
+        "audience_m": _clamp(_finite(source.get("audience_m"), d["audience_m"]), 0.0, 200.0),
+        "stage_height_m": _clamp(_finite(source.get("stage_height_m"), d["stage_height_m"]), 0.0, 5.0),
+        "podium_x_m": _clamp(_finite(source.get("podium_x_m"), d["podium_x_m"]), -100.0, 100.0),
+        "podium_z_m": _clamp(_finite(source.get("podium_z_m"), d["podium_z_m"]), 0.0, 100.0),
+        "podium_height_m": _clamp(_finite(source.get("podium_height_m"), d["podium_height_m"]), 0.0, 5.0),
+        "podium_radius_m": _clamp(_finite(source.get("podium_radius_m"), d["podium_radius_m"]), 0.1, 5.0),
+        "guard_audience": _flag(source.get("guard_audience"), d["guard_audience"]),
+    }
+
+
 def normalize_config(raw: Any) -> dict[str, Any]:
     """Return a complete, clamped aim config section."""
     source = raw if isinstance(raw, dict) else {}
+    spread = source.get("spread")
     return {
         "stage_width_m": _clamp(_finite(source.get("stage_width_m"), 8.0), 0.5, 100.0),
         "stage_depth_m": _clamp(_finite(source.get("stage_depth_m"), 6.0), 0.5, 100.0),
@@ -80,6 +130,9 @@ def normalize_config(raw: Any) -> dict[str, Any]:
         "max_speed_deg_s": _clamp(_finite(source.get("max_speed_deg_s"), 300.0), 30.0, 720.0),
         "release_sec": _clamp(_finite(source.get("release_sec"), 1.0), 0.0, 10.0),
         "follow_hold": _flag(source.get("follow_hold"), True),
+        "target_height_m": _clamp(_finite(source.get("target_height_m"), 0.0), 0.0, 3.0),
+        "spread": spread if spread in AIM_SPREADS else "same",
+        "hall": normalize_hall(source.get("hall")),
     }
 
 
@@ -99,9 +152,12 @@ def normalize_calibration(raw: Any) -> dict[str, Any]:
         "tilt_total_deg": _clamp(_finite(source.get("tilt_total_deg"), 270.0), 1.0, 3600.0),
         "invert_pan": _flag(source.get("invert_pan"), False),
         "invert_tilt": _flag(source.get("invert_tilt"), False),
-        "plan_u": None if plan_u is None else _clamp(_finite(plan_u, 0.5), 0.0, 1.0),
-        "plan_v": None if plan_v is None else _clamp(_finite(plan_v, 0.5), 0.0, 1.0),
+        # Plan overrides may sit off the stage (FOH bars, side booms).
+        "plan_u": None if plan_u is None else _clamp(_finite(plan_u, 0.5), PLAN_U_MIN, PLAN_U_MAX),
+        "plan_v": None if plan_v is None else _clamp(_finite(plan_v, 0.5), 0.0, PLAN_V_MAX),
         "height_m": _optional_height(source.get("height_m")),
+        # False keeps this head out of Aim (it keeps its engine motion).
+        "enabled": _flag(source.get("enabled"), True),
     }
 
 
@@ -122,13 +178,94 @@ def plan_position(
     else:
         v = 0.15
         truss_id = fixture.get("truss_id")
+        depth = normalize_config(cfg)["stage_depth_m"]
         for truss in trusses or []:
             if not isinstance(truss, dict) or truss.get("id") != truss_id:
                 continue
+            depth_m = truss.get("depth_m")
+            if _valid_number(depth_m) and depth_m >= 0:
+                # Measured bar position (metres from the back wall); FOH bars
+                # sit past the stage edge, so v can exceed 1.
+                return u, _clamp(max(0.0, float(depth_m)) / depth, 0.0, PLAN_V_MAX)
             truss_y = _clamp(_finite(truss.get("y"), 0.12), 0.0, 0.62)
             v = 0.10 + 0.40 * (truss_y / 0.62)
             break
-    return _clamp(u, 0.0, 1.0), _clamp(v, 0.0, 1.0)
+    return u, _clamp(v, 0.0, PLAN_V_MAX)
+
+
+def target_bounds(cfg: dict[str, Any] | None) -> tuple[float, float, float, float]:
+    """(u_min, u_max, v_min, v_max) a target may use.
+
+    Without a hall this is the stage box (0..1).  With a hall it is the room;
+    ``guard_audience`` stops at the first seat row so beams stay off faces.
+    """
+    active = normalize_config(cfg)
+    hall = active["hall"]
+    if not hall["enabled"]:
+        return 0.0, 1.0, 0.0, 1.0
+    width = active["stage_width_m"]
+    depth = active["stage_depth_m"]
+    half = max(width, hall["width_m"]) / 2.0
+    u_min = _clamp(0.5 - half / width, PLAN_U_MIN, 0.0)
+    u_max = _clamp(0.5 + half / width, 1.0, PLAN_U_MAX)
+    reach_m = depth + hall["front_m"]
+    if not hall["guard_audience"]:
+        reach_m += hall["audience_m"]
+    return u_min, u_max, 0.0, _clamp(reach_m / depth, 1.0, PLAN_V_MAX)
+
+
+def clamp_target(cfg: dict[str, Any] | None, u: float, v: float) -> tuple[float, float]:
+    u_min, u_max, v_min, v_max = target_bounds(cfg)
+    return _clamp(u, u_min, u_max), _clamp(v, v_min, v_max)
+
+
+def podium_uv(cfg: dict[str, Any] | None) -> tuple[float, float]:
+    """Plan position of the podium (hall config, metres -> u/v)."""
+    active = normalize_config(cfg)
+    hall = active["hall"]
+    return (
+        0.5 + hall["podium_x_m"] / active["stage_width_m"],
+        (active["stage_depth_m"] + hall["podium_z_m"]) / active["stage_depth_m"],
+    )
+
+
+def on_stage(cfg: dict[str, Any] | None, u: float, v: float) -> bool:
+    return 0.0 <= u <= 1.0 and 0.0 <= v <= 1.0
+
+
+def floor_z_m(cfg: dict[str, Any] | None, u: float, v: float) -> float:
+    """Floor height at a plan point, relative to the stage deck."""
+    active = normalize_config(cfg)
+    hall = active["hall"]
+    if not hall["enabled"] or on_stage(active, u, v):
+        return 0.0
+    return -hall["stage_height_m"]
+
+
+def target_z_m(cfg: dict[str, Any] | None, u: float, v: float) -> float:
+    """Height the heads aim at: floor + target height, or the podium speaker."""
+    active = normalize_config(cfg)
+    hall = active["hall"]
+    if hall["enabled"]:
+        pu, pv = podium_uv(active)
+        dx = (u - pu) * active["stage_width_m"]
+        dz = (v - pv) * active["stage_depth_m"]
+        if math.hypot(dx, dz) <= hall["podium_radius_m"]:
+            return -hall["stage_height_m"] + hall["podium_height_m"]
+    return floor_z_m(active, u, v) + active["target_height_m"]
+
+
+def head_target(
+    cfg: dict[str, Any] | None,
+    head_pos: tuple[float, float],
+    u: float,
+    v: float,
+) -> tuple[float, float]:
+    """The point one head aims at, after the spread pattern."""
+    active = normalize_config(cfg)
+    if active["spread"] == "mirror" and head_pos[0] > 0.5:
+        u = 1.0 - u
+    return clamp_target(active, u, v)
 
 
 def head_height_m(
@@ -159,12 +296,29 @@ def aim_bytes(
     cal: dict[str, Any] | None,
     cfg: dict[str, Any] | None,
     height_m: float | None = None,
+    target_z_m: float = 0.0,
 ) -> tuple[float, float]:
     """Convert a plan-view head/target pair to unrounded pan/tilt bytes.
 
     ``height_m`` is the head's own mount height; ``None`` keeps the legacy
-    global ``truss_height_m`` behaviour.
+    global ``truss_height_m`` behaviour.  ``target_z_m`` lifts (or, below the
+    stage deck, lowers) the aim point.
     """
+    pan_byte, tilt_byte = aim_bytes_raw(
+        head_pos, target_uv, cal, cfg, height_m, target_z_m
+    )
+    return _clamp(pan_byte, 0.0, 255.0), _clamp(tilt_byte, 0.0, 255.0)
+
+
+def aim_bytes_raw(
+    head_pos: tuple[float, float],
+    target_uv: tuple[float, float],
+    cal: dict[str, Any] | None,
+    cfg: dict[str, Any] | None,
+    height_m: float | None = None,
+    target_z_m: float = 0.0,
+) -> tuple[float, float]:
+    """Like :func:`aim_bytes` but unclamped, so callers can spot out-of-reach."""
     active_cfg = normalize_config(cfg)
     active_cal = normalize_calibration(cal)
 
@@ -188,7 +342,9 @@ def aim_bytes(
     dz = tz - hz
     pan_deg = math.degrees(math.atan2(dx, dz))
     distance = math.hypot(dx, dz)
-    tilt_from_down_deg = math.degrees(math.atan2(distance, height))
+    drop = height - _finite(target_z_m, 0.0)
+    # Aim points at or above the head: tilt to just above the horizon.
+    tilt_from_down_deg = math.degrees(math.atan2(distance, max(drop, 0.05)))
 
     pan_sign = -1.0 if active_cal["invert_pan"] else 1.0
     tilt_sign = -1.0 if active_cal["invert_tilt"] else 1.0
@@ -201,7 +357,12 @@ def aim_bytes(
         active_cal["tilt_down_byte"]
         - tilt_sign * tilt_from_down_deg / (active_cal["tilt_total_deg"] / 255.0)
     )
-    return _clamp(pan_byte, 0.0, 255.0), _clamp(tilt_byte, 0.0, 255.0)
+    return pan_byte, tilt_byte
+
+
+def in_reach(raw: tuple[float, float]) -> bool:
+    """True when unclamped bytes from :func:`aim_bytes_raw` fit 0..255."""
+    return all(-0.5 <= value <= 255.5 for value in raw)
 
 
 PAN_SCALE_MIN = 90.0
@@ -272,26 +433,31 @@ def solve_scales(
         if active_height is None
         else active_height
     )
-    head_u = _clamp(float(head_pos[0]), 0.0, 1.0)
-    head_v = _clamp(float(head_pos[1]), 0.0, 1.0)
+    head_u = _clamp(float(head_pos[0]), PLAN_U_MIN, PLAN_U_MAX)
+    head_v = _clamp(float(head_pos[1]), 0.0, PLAN_V_MAX)
     hx = (head_u - 0.5) * width
     hz = head_v * depth
 
-    def floor_angles(uv: tuple[float, float]) -> tuple[float, float]:
+    def floor_angles(uv: tuple[float, float], z: float) -> tuple[float, float]:
         tx = (float(uv[0]) - 0.5) * width
         tz = float(uv[1]) * depth
         dx = tx - hx
         dz = tz - hz
         pan = math.degrees(math.atan2(dx, dz))
-        tilt = math.degrees(math.atan2(math.hypot(dx, dz), height))
+        tilt = math.degrees(math.atan2(math.hypot(dx, dz), max(height - z, 0.05)))
         return pan, tilt
 
     target = (float(target_uv[0]), float(target_uv[1]))
     observed = (float(observed_uv[0]), float(observed_uv[1]))
-    observed_pan, observed_tilt = floor_angles(observed)
+    # The observed mark is where the beam hit the floor (stage deck or, in a
+    # hall, the lower hall floor); the target used the live aim height.
+    observed_pan, observed_tilt = floor_angles(
+        observed, floor_z_m(active_cfg, observed[0], observed[1])
+    )
 
     pan_byte, tilt_byte = aim_bytes(
-        (head_u, head_v), target, active_cal, active_cfg, height
+        (head_u, head_v), target, active_cal, active_cfg, height,
+        target_z_m(active_cfg, target[0], target[1]),
     )
     pan_offset = float(pan_byte) - active_cal["pan_center_byte"]
     tilt_offset = active_cal["tilt_down_byte"] - float(tilt_byte)
@@ -406,10 +572,17 @@ def forward_floor_point(
     t_eff = min(tilt_deg, 88.0)
     range_m = height * math.tan(math.radians(t_eff))
     pan_rad = math.radians(pan_deg)
-    head_u = _clamp(_finite(head_pos[0], 0.5), 0.0, 1.0)
-    head_v = _clamp(_finite(head_pos[1], 0.5), 0.0, 1.0)
+    head_u = _clamp(_finite(head_pos[0], 0.5), PLAN_U_MIN, PLAN_U_MAX)
+    head_v = _clamp(_finite(head_pos[1], 0.5), 0.0, PLAN_V_MAX)
     x = (head_u - 0.5) * width + math.sin(pan_rad) * range_m
     z = head_v * depth + math.cos(pan_rad) * range_m
+    drop_floor = floor_z_m(active_cfg, x / width + 0.5, z / depth)
+    if drop_floor < 0.0:
+        # Missed the stage deck: the beam carries on down to the hall floor.
+        height = height - drop_floor
+        range_m = height * math.tan(math.radians(t_eff))
+        x = (head_u - 0.5) * width + math.sin(pan_rad) * range_m
+        z = head_v * depth + math.cos(pan_rad) * range_m
     return {
         "u": x / width + 0.5,
         "v": z / depth,
@@ -484,8 +657,17 @@ class AimState:
         self.v = 0.5
         self.release = 0.0
 
-    def set(self, mode: Any, u: Any = None, v: Any = None) -> bool:
-        """Apply a validated set_aim request.  Bad input changes nothing."""
+    def set(
+        self,
+        mode: Any,
+        u: Any = None,
+        v: Any = None,
+        bounds: tuple[float, float, float, float] = (0.0, 1.0, 0.0, 1.0),
+    ) -> bool:
+        """Apply a validated set_aim request.  Bad input changes nothing.
+
+        ``bounds`` is (u_min, u_max, v_min, v_max), see :func:`target_bounds`.
+        """
         if not isinstance(mode, str) or mode not in AIM_MODES:
             return False
         if mode == "off":
@@ -508,8 +690,8 @@ class AimState:
         if self.mode == "off":
             self.release = 1.0
         self.mode = mode
-        self.u = _clamp(next_u, 0.0, 1.0)
-        self.v = _clamp(next_v, 0.0, 1.0)
+        self.u = _clamp(next_u, bounds[0], bounds[1])
+        self.v = _clamp(next_v, bounds[2], bounds[3])
         return True
 
     def advance(self, dt: float, release_sec: float) -> None:
@@ -572,16 +754,20 @@ class AimLayer:
                 continue
             if not fixture.get("audio_sync", True):
                 continue
+            cal = normalize_calibration(fixture.get("aim"))
+            if not cal["enabled"]:
+                continue
 
             key = str(fixture.get("id", index))
             live_keys.add(key)
             pan_channel, tilt_channel = pan_tilt_channels(fixture)
 
-            cal = normalize_calibration(fixture.get("aim"))
             head = plan_position(fixture, trusses, active_cfg)
             height = head_height_m(fixture, trusses, active_cfg)
+            target = head_target(active_cfg, head, aim_state.u, aim_state.v)
             target_pan, target_tilt = aim_bytes(
-                head, (aim_state.u, aim_state.v), cal, active_cfg, height
+                head, target, cal, active_cfg, height,
+                target_z_m(active_cfg, target[0], target[1]),
             )
 
             smoother = self._smoothers.get(key)

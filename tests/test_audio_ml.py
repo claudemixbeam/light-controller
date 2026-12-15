@@ -576,6 +576,7 @@ class DownloadTests(unittest.TestCase):
         dead = self.url.replace("model.bin", "missing")
         patches = [
             mock.patch.object(audio_ml, "PANNS_LABELS_CSV", folder / "labels.csv"),
+            mock.patch.object(audio_ml, "LEGACY_PANNS_DIR", folder / "no-legacy"),
             mock.patch.object(audio_ml, "PANNS_LABELS_URL", self.url),
             mock.patch.object(audio_ml, "PANNS_CHECKPOINT", folder / "cnn14.pth"),
             mock.patch.object(audio_ml, "PANNS_CHECKPOINT_SOURCES", (dead, self.url)),

@@ -13,6 +13,7 @@ this repository. Read `README.md` first for what the app does and how to run it.
 | `aim.py`, `nodegraph.py`, `spectrum.py`, `dmx_output.py`, `audio_ml.py`, `audio_bands.py` | Core modules (`dmx_output.py` holds the Art-Net, sACN and USB DMX backends; `audio_ml.py` the optional BeatNet/madmom/PANNs/YAMNet analysis; `audio_bands.py` the low-latency bass/mid/high analysis) | Imported flat (`import aim`). Keep them at the root. `audio_ml.py` must only import ML packages inside its worker threads. |
 | `setup_ml.py` | One-time ML setup: checks packages, `--install` runs pip, downloads model weights | User-facing command, so it lives at the root. Download logic lives in `audio_ml.fetch_panns`. |
 | `config/` | `config.json`, `presets.json`, `nodes.json` | Runtime data the app reads **and writes**. Paths are set in `app.py` (`CONFIG_DIR`). |
+| `models/` | Downloaded ML model files (PANNs in `models/panns/`, YAMNet cache in `models/tfhub/`) | Git-ignored, created on demand. Paths are set in `audio_ml.py` (`MODELS_DIR`); never write models to the home folder. |
 | `static/index.html` | The whole web UI in one file | Node tab code stays between the `NODE-UI-START` / `NODE-UI-END` markers. |
 | `static/vendor/` | Third-party code | **Never edit.** |
 | `tests/` | Python `unittest` suite | Imports the root modules; run from the repo root. |

@@ -137,6 +137,7 @@ def fetch_panns() -> bool:
 
 def fetch_yamnet() -> bool:
     print("\nYAMNet model:")
+    cache = audio_ml.use_project_tfhub_cache()
     try:
         import tensorflow_hub as hub
 
@@ -144,7 +145,7 @@ def fetch_yamnet() -> bool:
     except Exception as exc:  # noqa: BLE001
         print(f"  failed: {type(exc).__name__}: {exc}")
         return False
-    print("  cached")
+    print(f"  cached in {cache}")
     return True
 
 
@@ -167,7 +168,7 @@ def main() -> int:
             ok = fetch_yamnet() and ok
     if not any(ready.values()):
         print("\nNo ML packages yet. Install them with: python setup_ml.py --install")
-    print("\nStart the app with: python app.py" if ok else "")
+    print("\nStart the app with: python run.py" if ok else "")
     return 0 if ok else 1
 
 

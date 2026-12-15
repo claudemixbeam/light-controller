@@ -82,3 +82,46 @@ class FallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowApiTests(unittest.TestCase):
+    """appwindow.WindowApi with a fake pywebview window (non-Windows path)."""
+
+    def setUp(self):
+        import appwindow
+
+        self.appwindow = appwindow
+        self.win = mock.MagicMock()
+        self.api = appwindow.WindowApi()
+        self.api._attach(self.win)
+
+    def test_buttons(self):
+        self.assertEqual(self.api.window_controls()["maximized"], False)
+        self.api.minimize()
+        self.win.minimize.assert_called_once()
+        self.api.close()
+        self.win.destroy.assert_called_once()
+
+    def test_toggle_maximize_and_no_move_while_maximized(self):
+        with mock.patch.object(self.appwindow.sys, "platform", "linux"):
+            self.assertTrue(self.api.toggle_maximize())
+            self.win.maximize.assert_called_once()
+            self.api.move(10, 10)
+            self.win.move.assert_not_called()
+            self.assertFalse(self.api.toggle_maximize())
+            self.win.restore.assert_called_once()
+
+    def test_set_bounds_respects_min_size(self):
+        with mock.patch.object(self.appwindow.sys, "platform", "linux"):
+            self.api.set_bounds(5, 6, 100, 100)
+        self.win.resize.assert_called_once_with(self.appwindow.MIN_WIDTH, self.appwindow.MIN_HEIGHT)
+        self.win.move.assert_called_once_with(5, 6)
+
+    def test_page_sees_no_private_state(self):
+        public = [n for n in dir(self.api) if not n.startswith("_")]
+        self.assertNotIn("window", public)
+        self.assertIn("toggle_maximize", public)
+
+    def test_icon_files_exist(self):
+        self.assertTrue(self.appwindow.ICON_ICO.is_file())
+        self.assertTrue(self.appwindow.ICON_PNG.is_file())

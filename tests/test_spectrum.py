@@ -82,23 +82,101 @@ class SpectrumBinsTests(unittest.TestCase):
         self.assertGreaterEqual(max(bins), 240)
 
 
+def harmonic_chord(seconds: float, rate: int = 48000) -> np.ndarray:
+    """Four sawtooth-like notes plus a little noise: a comb of partials."""
+    rng = np.random.default_rng(7)
+    t = np.arange(int(seconds * rate)) / rate
+    out = np.zeros_like(t)
+    for root in (110.0, 138.6, 164.8, 220.7):
+        for h in range(1, int(15000 / root)):
+            out += np.sin(2 * np.pi * root * h * t + rng.uniform(0, 6.28)) / h
+    return 0.05 * out + 0.002 * rng.standard_normal(t.size)
+
+
+def mid_roughness(frames: list[list[int]]) -> float:
+    """Mean step between neighbouring points in the 150 Hz..2 kHz region."""
+    arr = np.asarray(frames, dtype=float)
+    return float(np.abs(np.diff(arr[:, 29:66], axis=1)).mean())
+
+
+def frame_jitter(frames: list[list[int]]) -> float:
+    arr = np.asarray(frames, dtype=float)
+    return float(np.abs(np.diff(arr, axis=0)).mean())
+
+
+class SpectrumShapeTests(unittest.TestCase):
+    """Regression for the jagged mids reported on music in Sharp mode."""
+
+    def frames(self, average_ms: float) -> list[list[int]]:
+        audio = harmonic_chord(2.0)
+        analyzer = spectrum.SpectrumAnalyzer()
+        hop = 1024
+        out = []
+        for start in range(0, audio.size - spectrum.WINDOW_SAMPLES, hop):
+            out.append(
+                analyzer.process(
+                    audio[start:start + spectrum.WINDOW_SAMPLES], 48000, hop / 48000,
+                    average_ms=average_ms,
+                )
+            )
+        return out[10:]
+
+    def test_overlapping_spans_fill_gaps_between_partials(self) -> None:
+        # Old behaviour: each point only saw its own 1-3 FFT bins, so in the
+        # mids it alternated between a partial and the gap next to it.
+        old = []
+        audio = harmonic_chord(0.5)
+        edges = np.geomspace(spectrum.MIN_HZ, 0.98 * 24000, 97)
+        win = audio[:spectrum.WINDOW_SAMPLES] * np.hanning(spectrum.WINDOW_SAMPLES)
+        db = 20 * np.log10(np.maximum(np.abs(np.fft.rfft(win)) / 1024, 1e-12))
+        freqs = np.fft.rfftfreq(spectrum.WINDOW_SAMPLES, 1 / 48000)
+        db += 3.0 * np.log2(np.maximum(freqs, 1.0) / 1000.0)
+        for i in range(96):
+            left, right = np.searchsorted(freqs, [edges[i], edges[i + 1]])
+            old.append(db[left:right].max() if right > left else np.interp(
+                math.sqrt(edges[i] * edges[i + 1]), freqs, db))
+        old_bins = [list(np.clip(np.rint((np.array(old) + 90) / 90 * 255), 0, 255))]
+        new_bins = [spectrum.compute_spectrum_bins(audio[:spectrum.WINDOW_SAMPLES], 48000)]
+        self.assertLess(mid_roughness(new_bins), 0.7 * mid_roughness(old_bins))
+
+    def test_power_averaging_cuts_frame_flicker(self) -> None:
+        raw = frame_jitter(self.frames(0.0))
+        averaged = frame_jitter(self.frames(80.0))
+        self.assertLess(averaged, 0.4 * raw)
+
+    def test_analyzer_matches_stateless_on_first_frame_and_resets(self) -> None:
+        sine = tone(1000.0)
+        analyzer = spectrum.SpectrumAnalyzer()
+        first = analyzer.process(sine, 48000, 1024 / 48000)
+        self.assertEqual(first, spectrum.compute_spectrum_bins(sine, 48000))
+        analyzer.process(np.zeros(spectrum.WINDOW_SAMPLES), 48000, 1024 / 48000)
+        analyzer.reset()
+        self.assertEqual(analyzer.process(sine, 48000, 1024 / 48000), first)
+
+
 class SpectrumConfigTests(unittest.TestCase):
     def test_defaults_match_the_spec(self) -> None:
         self.assertEqual(
             spectrum.normalize_config(None),
-            {"bins": 96, "tilt_db_per_oct": 3.0, "floor_db": -90.0},
+            {"bins": 96, "tilt_db_per_oct": 3.0, "floor_db": -90.0, "average_ms": 80.0},
         )
         self.assertEqual(spectrum.normalize_config("nope"), spectrum.DEFAULT_CONFIG)
 
     def test_values_are_clamped(self) -> None:
         high = spectrum.normalize_config(
-            {"bins": 1000, "tilt_db_per_oct": 100, "floor_db": -500}
+            {"bins": 1000, "tilt_db_per_oct": 100, "floor_db": -500, "average_ms": 9999}
         )
-        self.assertEqual(high, {"bins": 160, "tilt_db_per_oct": 12.0, "floor_db": -120.0})
+        self.assertEqual(
+            high,
+            {"bins": 160, "tilt_db_per_oct": 12.0, "floor_db": -120.0, "average_ms": 1000.0},
+        )
         low = spectrum.normalize_config(
-            {"bins": 1, "tilt_db_per_oct": -100, "floor_db": 10}
+            {"bins": 1, "tilt_db_per_oct": -100, "floor_db": 10, "average_ms": -5}
         )
-        self.assertEqual(low, {"bins": 32, "tilt_db_per_oct": -6.0, "floor_db": -20.0})
+        self.assertEqual(
+            low,
+            {"bins": 32, "tilt_db_per_oct": -6.0, "floor_db": -20.0, "average_ms": 0.0},
+        )
 
     def test_snapshot_exposes_spectrum_config_and_bands(self) -> None:
         snapshot = app.get_full_snapshot()
@@ -121,7 +199,7 @@ class SpectrumConfigTests(unittest.TestCase):
         merged = app.deep_merge(app.DEFAULT_CONFIG, {"audio": {"bands": {}}})
         self.assertEqual(
             merged["audio"]["spectrum"],
-            {"bins": 96, "tilt_db_per_oct": 3.0, "floor_db": -90.0},
+            {"bins": 96, "tilt_db_per_oct": 3.0, "floor_db": -90.0, "average_ms": 80.0},
         )
 
 

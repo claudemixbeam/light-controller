@@ -62,7 +62,7 @@ check("max is at least base + 5%", near(lib.audWashLevel(1, 1, 1, { ...base, min
 
 // Spectrum shape: sharp is raw and instant, smooth spreads more than soft.
 check("unknown shape falls back to soft", eq.eqShapeOf("blobby") === "soft" && eq.eqShapeOf(null) === "soft");
-check("sharp has no easing", eq.eqShapeTiming("sharp", false).attackTau === 0 && eq.eqShapeTiming("sharp", false).releaseTau === 0);
+check("sharp rises instantly but has a short release", eq.eqShapeTiming("sharp", false).attackTau === 0 && eq.eqShapeTiming("sharp", false).releaseTau > 0 && eq.eqShapeTiming("sharp", false).releaseTau < eq.eqShapeTiming("soft", false).releaseTau);
 check("smooth falls slower than soft", eq.eqShapeTiming("smooth", false).releaseTau > eq.eqShapeTiming("soft", false).releaseTau);
 {
   const spike = [0, 0, 0, 1, 0, 0, 0];

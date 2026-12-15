@@ -8523,8 +8523,8 @@
       ];
     }
 
-    // Spectrum shape. Sharp: raw bins, no easing, straight segments, and the
-    // canvas only redraws when telemetry arrives (cheapest). Soft: the
+    // Spectrum shape. Sharp: raw bins, instant rise, straight segments, and
+    // the canvas only redraws when telemetry arrives (cheapest). Soft: the
     // original look. Smooth: wider blur and a slower fall.
     const EQ_SHAPES = ["sharp", "soft", "smooth"];
 
@@ -8533,7 +8533,9 @@
     }
 
     function eqShapeTiming(shape, reducedMotion) {
-      if (shape === "sharp") return { attackTau: 0, releaseTau: 0 };
+      // Sharp rises instantly but still falls over ~0.1 s, like an analyzer's
+      // release, so quiet moments do not snap to the floor between frames.
+      if (shape === "sharp") return { attackTau: 0, releaseTau: 0.1 };
       if (shape === "smooth") return { attackTau: 0.06, releaseTau: reducedMotion ? 0.45 : 0.3 };
       return { attackTau: 0.035, releaseTau: reducedMotion ? 0.35 : 0.18 };
     }
@@ -8882,9 +8884,10 @@
       eqUi.draws += 1;
       window.__eqDraws = eqUi.draws;
       if (!live) return;
-      // Sharp has no easing, so it draws once per telemetry frame and stops.
-      const quiet = eqUi.shape === "sharp" || now - eqUi.lastDataAt > 300;
-      const settled = quiet && eqSettled() && !peaksMoving;
+      // Sharp steps its release once per telemetry frame, so it draws when
+      // data arrives and never runs its own animation loop.
+      if (eqUi.shape === "sharp" && !peaksMoving) return;
+      const settled = now - eqUi.lastDataAt > 300 && eqSettled() && !peaksMoving;
       if (!settled) eqUi.raf = requestAnimationFrame(eqDraw);
     }
 

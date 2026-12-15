@@ -1158,6 +1158,23 @@ class RigState:
     def set_manual_channel(self, global_ch: int, value: int) -> None:
         self.manual_channels[channel_key(global_ch)] = max(0, min(255, int(value)))
 
+    def release_manual_channels(self, channels: list[int]) -> list[tuple[int, int]]:
+        """Drop desk overrides so the show drives these channels again.
+
+        Returns zeroes for released channels that nothing else drives, so a
+        channel with no engine owner goes dark instead of keeping the last
+        desk value.
+        """
+        driven = self.engine_channel_keys() if self.audio_enabled else set()
+        zeros: list[tuple[int, int]] = []
+        for global_ch in channels:
+            key = channel_key(global_ch)
+            if self.manual_channels.pop(key, None) is None:
+                continue
+            if key not in driven:
+                zeros.append(((key[0] - 1) * 512 + key[1], 0))
+        return zeros
+
     def clear_white_universe(self, universe: int) -> None:
         """Blackout for one universe also releases that universe's white."""
         self.white_universes.discard(int(universe))
@@ -3664,6 +3681,16 @@ async def dashboard_ws(ws: WebSocket):
                 pairs = [(int(u["channel"]), int(u["value"])) for u in msg.get("updates", [])]
                 for ch, val in pairs:
                     state.set_manual_channel(ch, val)
+
+            elif mtype == "release_channels":
+                try:
+                    channels = [int(ch) for ch in msg.get("channels", [])]
+                except (TypeError, ValueError):
+                    channels = []
+                zeros = state.release_manual_channels(channels)
+                if zeros:
+                    async with qlc.frame_lock:
+                        await qlc.set_channels(zeros)
 
             elif mtype == "set_aim":
                 # Validation lives in AimState: bad input is ignored, never fatal.

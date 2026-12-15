@@ -6342,11 +6342,20 @@
       if (col) col.classList.remove("is-dragging");
     }
 
+    // Hands the channel back to the show: the engine (node graph or look)
+    // drives it again; a channel nothing drives goes to 0.
     function resetFaderChannel(channel) {
       if (!liveConnected) return;
-      const input = document.querySelector(`#fadersGrid input[data-global-ch="${channel}"]`);
-      if (input) input.value = 0;
-      onFader(channel, 0, true);
+      if (protectedKeySet().has(channel)) return;
+      const sendState = faderSendState[channel];
+      if (sendState) {
+        if (sendState.timer) clearTimeout(sendState.timer);
+        sendState.timer = null;
+        sendState.pending = null;
+      }
+      heldFaderChannels.delete(channel);
+      faderHoldUntil[channel] = 0;
+      sendMsg({ type: "release_channels", channels: [channel] });
     }
 
     function handleFaderLabelTap(event, channel) {
@@ -6418,7 +6427,7 @@
               oninput="onFader(Number(this.dataset.globalCh), this.value)"
             />
           </div>
-          <div class="fader-footer"><span class="fader-ch" title="Double-click to set this channel to 0" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
+          <div class="fader-footer"><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
           <div class="fader-glow" style="opacity:${level}"></div>
         </div>
       `;

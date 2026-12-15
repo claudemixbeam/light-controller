@@ -2589,7 +2589,7 @@
                     <input id="aimAudienceDepth" type="number" min="0" max="200" step="0.5" value="14" onchange="aimRoomChanged()" />
                   </div>
                 </div>
-                <label class="check" data-aim-hall-field><input id="aimGuard" type="checkbox" checked onchange="aimRoomChanged()" /> Keep beams off the seating</label>
+                <label class="check" data-aim-hall-field><input id="aimGuard" type="checkbox" onchange="aimRoomChanged()" /> Keep beams off the seating</label>
                 <h4 data-aim-hall-field>Podium</h4>
                 <div class="aim-cal-grid" data-aim-hall-field>
                   <div class="ctrl-box">
@@ -8555,7 +8555,7 @@
       podium_z_m: 1.5,
       podium_height_m: 1.4,
       podium_radius_m: 0.6,
-      guard_audience: true
+      guard_audience: false
     };
     const AIM_CONFIG_DEFAULTS = {
       stage_width_m: 8.0,
@@ -9295,7 +9295,7 @@
       if (!hall.enabled) return side;
       const out = v * D - D;
       if (out <= hall.front_m && out >= 0) return `Front floor · ${side} · ${out.toFixed(1)} m out`;
-      if (out > hall.front_m) return `Seating · ${side} · row area ${(out - hall.front_m).toFixed(1)} m in`;
+      if (out > hall.front_m) return `Seating · ${side} · ${(out - hall.front_m).toFixed(1)} m past the first row`;
       return `Beside stage · ${side}`;
     }
 
@@ -13365,7 +13365,7 @@
       aimHallWidth: ["Hall width", "Room width from wall to wall, centred on the stage, in metres."],
       aimFrontDepth: ["Front floor", "Open floor between the stage edge and the first row of seats, in metres. The podium stands here."],
       aimAudienceDepth: ["Seating", "Depth of the seating area, in metres."],
-      aimGuard: ["Keep beams off the seating", "Stops targets at the first seat row so the 300 W beams never hit faces. Untick only for an empty hall."],
+      aimGuard: ["Keep beams off the seating", "Stops targets at the first seat row so the 300 W beams never hit faces. Tick it when people are seated; leave it off when the chairs are cleared."],
       aimPodiumX: ["Podium across", "Podium position from the stage centre line, in metres. Negative is audience left.", "-5.5"],
       aimPodiumZ: ["Podium out", "How far the podium stands in front of the stage edge, in metres.", "1.5"],
       aimPodiumH: ["Podium aim height", "Height above the hall floor the heads aim at on the podium, for example a speaker's chest.", "1.4"],

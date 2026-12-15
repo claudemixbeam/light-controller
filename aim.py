@@ -51,7 +51,9 @@ DEFAULT_HALL: dict[str, Any] = {
     "podium_z_m": 1.5,        # in front of the stage edge
     "podium_height_m": 1.4,   # aim point above the hall floor (a speaker)
     "podium_radius_m": 0.6,   # targets this close snap to podium height
-    "guard_audience": True,   # keep beams out of the seating
+    # Keep beams out of the seating. Off by default: Ubali clears the
+    # chairs for some events, so the heads may sweep the whole floor.
+    "guard_audience": False,
 }
 
 DEFAULT_CALIBRATION: dict[str, Any] = {

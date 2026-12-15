@@ -11,7 +11,7 @@ import aim
 import app
 
 
-HALL_CFG = aim.normalize_config({"hall": {"enabled": True}})
+HALL_CFG = aim.normalize_config({"hall": {"enabled": True, "guard_audience": True}})
 STAGE_CFG = aim.normalize_config({})
 CAL = aim.normalize_calibration({})
 
@@ -46,7 +46,9 @@ class HallConfigTests(unittest.TestCase):
     def test_app_default_is_the_ubali_hall(self):
         cfg = aim.normalize_config(app.DEFAULT_CONFIG["aim"])
         self.assertTrue(cfg["hall"]["enabled"])
-        self.assertTrue(cfg["hall"]["guard_audience"])
+        # Chairs are cleared for some events, so the heads may reach the seating.
+        self.assertFalse(cfg["hall"]["guard_audience"])
+        self.assertAlmostEqual(aim.target_bounds(cfg)[3], (6.0 + 3.0 + 14.0) / 6.0)
 
     def test_bad_values_fall_back(self):
         cfg = aim.normalize_config(

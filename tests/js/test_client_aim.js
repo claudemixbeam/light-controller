@@ -78,7 +78,7 @@ const AIM_PLAN_V_MAX = 40;
 const AIM_HALL_DEFAULTS = {
   enabled: false, width_m: 16, front_m: 3, audience_m: 14, stage_height_m: 1,
   podium_x_m: -5.5, podium_z_m: 1.5, podium_height_m: 1.4, podium_radius_m: 0.6,
-  guard_audience: true,
+  guard_audience: false,
 };
 const AIM_CONFIG_DEFAULTS = { stage_width_m: 8, stage_depth_m: 6 };
 for (const name of [
@@ -198,7 +198,7 @@ async function main() {
   aimUi.cfg = { stage_width_m: 8, stage_depth_m: 6, target_height_m: 0, spread: "same" };
   let b = aimTargetBounds();
   check("hall off: stage box", b.uMin === 0 && b.uMax === 1 && b.vMax === 1, b);
-  aimUi.cfg.hall = { enabled: true };
+  aimUi.cfg.hall = { enabled: true, guard_audience: true };
   b = aimTargetBounds();
   check("hall on: room width", Math.abs(b.uMin - -0.5) < 1e-9 && Math.abs(b.uMax - 1.5) < 1e-9, b);
   check("hall on: guard stops at first seats", Math.abs(b.vMax - 1.5) < 1e-9, b);

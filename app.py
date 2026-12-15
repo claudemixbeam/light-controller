@@ -241,7 +241,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "podium_z_m": 1.5,
             "podium_height_m": 1.4,
             "podium_radius_m": 0.6,
-            "guard_audience": True,
+            "guard_audience": False,
         },
     },
     "fixtures": [

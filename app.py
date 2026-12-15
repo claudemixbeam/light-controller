@@ -2269,6 +2269,11 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     # against the level one reference step ago, as it did with whole blocks,
     # so small hop-to-hop wiggles on a held bass note cannot retrigger it.
     bass_history: list[float] = []
+    # Kick onsets come from a steep sub-bass band, with snares filtered out
+    # (audio_bands.KickDetector); ``kick_wait`` holds a cracking hit while
+    # its sub bass is measured: (clock time, pulse).
+    kicks: audio_bands.KickDetector | None = None
+    kick_wait: tuple[float, float] | None = None
     last_audio_time = 0.0
     presence = 0.0
     last_sound_time = 0.0
@@ -2355,6 +2360,8 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 (state.bass_hz, state.mid_hz, state.high_hz),
                                 band_mode,
                             )
+                            kicks = audio_bands.KickDetector(active_rate, block_size, band_mode)
+                            kick_wait = None
 
                         data = mic.record(numframes=hop)
                         if data is None or len(data) != hop:
@@ -2364,6 +2371,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         # Raw band levels and the gate RMS over the last
                         # block_size samples, refreshed every hop.
                         raw_bass, raw_mid, raw_high, rms = bands.process(mono)
+                        raw_sub = kicks.process(mono)  # sub-bass level, for the snare test
 
                         chunk = mono[-spectrum_ring.size:]
                         n_new = chunk.size
@@ -2466,20 +2474,54 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                             prev_raw_bass = (
                                 bass_history[-steps_back] if len(bass_history) >= steps_back else 0.0
                             )
+                            # Rise over the lowest level around one reference
+                            # step back: a new bass note over a sounding one
+                            # rises only a few dB, a kick much more.
+                            before = bass_history[-steps_back - 2:-steps_back + 1 or None]
+                            bass_rise_db = 20.0 * math.log10(
+                                (raw_bass + 1e-9) / ((min(before) if before else 0.0) + 1e-9)
+                            )
                             onset = False
+                            # A kick to act on this hop: (clock time, pulse).
+                            kick_hit: tuple[float, float] | None = None
                             if (
                                 raw_bass > kick_baseline * (1.0 + ratio)
                                 and raw_bass > prev_raw_bass * 1.03  # rising edge: no drone retriggers
                                 and norm_bass > 0.15
                                 and (now - last_kick_time) > 0.12
+                                and bass_rise_db >= audio_bands.KICK_MIN_RISE_DB
                             ):
                                 last_kick_time = now
                                 threshold = kick_baseline * (1.0 + ratio)
                                 strength = (raw_bass - threshold) / (kick_baseline * ratio + 1e-6)
                                 pulse = min(0.98, 1.0 - math.exp(-max(0.0, strength)))
+                                onset = True
+                                if kicks.onset(steps_back, raw_bass) == "kick":
+                                    kick_hit = (audio_clock, pulse)
+                                else:
+                                    # Snare or clap crack: a kick only if its sub
+                                    # bass gets as strong as the kicks' (kick +
+                                    # clap), decided KICK_CONFIRM_SEC later.
+                                    kick_wait = (audio_clock, pulse)
+                            elif now - last_kick_time < BEAT_PEAK_WINDOW_SEC:
+                                # Onset size for the clock = its bass peak
+                                # (kicks peak well above off-beat bass notes).
+                                tracker.raise_strength(raw_bass)
+                            verdict = kicks.poll()
+                            if verdict is not None and kick_wait is not None:
+                                # A cracking hit right on a running kick grid
+                                # is kick + clap (four on the floor), even
+                                # when that kick is softer than most.
+                                if verdict == "kick" or (
+                                    tracker.driving and tracker.on_grid(kick_wait[0])
+                                ):
+                                    kick_hit = kick_wait
+                                kick_wait = None
+                            if kick_hit is not None:
+                                hit_at, pulse = kick_hit
                                 was_locked = tracker.locked
                                 holding = tracker.holding
-                                matched = tracker.observe(audio_clock, 1.0, raw_bass)
+                                matched = tracker.observe(hit_at, 1.0, raw_bass)
                                 if matched:
                                     clock_strength += 0.3 * (pulse - clock_strength)
                                 # Locked: the clock flashes on the grid instead.
@@ -2492,14 +2534,9 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                         kick_env = pulse
                                     if not ml_driving:
                                         beat_total += 1
-                                onset = True
                                 if DEBUG_KICK:
                                     dbg_onsets += 1
-                            elif now - last_kick_time < BEAT_PEAK_WINDOW_SEC:
-                                # Onset size for the clock = its bass peak
-                                # (kicks peak well above off-beat bass notes).
-                                tracker.raise_strength(raw_bass)
-                            if not onset:
+                            if not onset and kick_hit is None:
                                 kick_env *= math.exp(-dt / kick_tau)
                             bass_history.append(raw_bass)
                             if len(bass_history) > 16:
@@ -2515,22 +2552,23 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 smooth_high, norm_high, attack, decay, curve, hold_high, now, dt
                             )
 
-                        # ML beats are always drained; they only drive the
-                        # Kick envelope (and node beat hits) while trusted.
+                        # ML beats are always drained; they drive the Kick
+                        # envelope (and node beat hits) only when Kick from
+                        # is "ML beats": a beat tracker pulses every beat,
+                        # snare beats and empty ones included, so it is not
+                        # fed to the kick clock either.
                         ml_env *= math.exp(-dt / kick_tau)
                         for strength in music.take_beats(now):
-                            # ML beats are predicted on time: half-weight
-                            # observations for the clock.
-                            tracker.observe(now, 0.5, 0.5 * strength)
-                            if ml_driving and not tracker.locked:
+                            if ml_driving:
                                 ml_env = max(ml_env, strength)
                                 beat_total += 1
                         tracker.retempo(now)
                         for _due in tracker.advance(now):
-                            beat_total += 1
+                            if not ml_driving:
+                                beat_total += 1
                         if rms < state.noise_gate and now - last_sound_time > 1.0:
                             tracker.reset()
-                        if tracker.locked and tracker.period is not None:
+                        if tracker.locked and tracker.period is not None and not ml_driving:
                             # A missed kick (breakdown, drop) stops the grid
                             # flashes until a kick lands on the grid again.
                             state.beat_clock = (

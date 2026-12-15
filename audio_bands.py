@@ -184,6 +184,197 @@ class BandAnalyzer:
         )
 
 
+# Kick vs snare. Onsets are found on the Bass band (fast), but that band
+# (often 25-150 Hz, gentle filter) also rises with a snare's body and any 808
+# layer under it. A snare or clap "cracks" at 2-8 kHz; a kick does not, and
+# its sub bass (steep low-pass at 100 Hz) peaks above a snare's.
+KICK_SUB_HZ = 100.0
+KICK_NOISE_HZ = (2000.0, 8000.0)
+# Peak windows: about one cycle of the sub band, a few ms for the crack.
+_KICK_SUB_WINDOW_SEC = 0.02
+_KICK_NOISE_WINDOW_SEC = 0.004
+# A kick onset must rise at least this much (dB) over the bass level ~20 ms
+# before (a new 808 note over a sounding one rises only a few dB).
+KICK_MIN_RISE_DB = 6.0
+# A hit "cracks" (snare, clap) when the 2-8 kHz band jumps at least this
+# much (dB; a held cymbal does not)...
+CRACK_RISE_DB = 6.0
+# ...to at least this share of the bass level at the same moment. Measured
+# at onsets: kicks (with hats) 0.02-0.3, snares 0.6-1.6.
+CRACK_RATIO = 0.45
+# A cracking hit still counts as a kick when its sub bass reaches this share
+# of recent kicks' (kick + clap on 2 and 4). The snare's own low end (an 808
+# layer, its body) stays well under the kick's.
+KICK_LIKE_SUB = 0.85
+# Clean hits teach the kick level only if their sub rose at least this much.
+KICK_TEACH_RISE_DB = 15.0
+# How long after the onset a cracking hit's sub bass is measured.
+KICK_CONFIRM_SEC = 0.03
+
+
+class KickDetector:
+    """Tells kicks from snares and claps at the onsets the caller finds.
+
+    Feed every hop to ``process``. At an onset, ``onset`` answers "kick" at
+    once when the hit has no crack (most kicks: no added delay), or
+    "pending" when it cracks; ``poll`` then answers "kick" or "snare" once
+    ``KICK_CONFIRM_SEC`` has passed, from how strong the hit's sub bass got
+    compared with recent clean kicks (which ``process`` keeps learning).
+    """
+
+    def __init__(self, rate: float, block_size: int = 1024, mode: str = "iir") -> None:
+        self.rate = float(rate)
+        self.mode = normalize_mode(mode)
+        self.block_size = int(block_size)
+        nyq = self.rate / 2.0
+        self.history = np.zeros(self.block_size, dtype=np.float64)
+        self.window = np.hanning(self.block_size)
+        freqs = np.fft.rfftfreq(self.block_size, d=1.0 / self.rate)
+        self.masks = (
+            (freqs >= 20.0) & (freqs <= KICK_SUB_HZ),
+            (freqs >= KICK_NOISE_HZ[0]) & (freqs <= KICK_NOISE_HZ[1]),
+        )
+        self.sos: list[Any] = []
+        self.zi: list[Any] = []
+        self.rect: list[np.ndarray] = []
+        if self.mode == "iir":
+            # 4th order: about 24 dB/octave, so a snare's ~200 Hz body is
+            # ~24 dB down. Low-pass only: a high-pass would add delay.
+            filters = (
+                (_butter(4, KICK_SUB_HZ / nyq, btype="lowpass", output="sos"), _KICK_SUB_WINDOW_SEC),
+                (
+                    _butter(
+                        4,
+                        [KICK_NOISE_HZ[0] / nyq, min(KICK_NOISE_HZ[1] / nyq, 0.99)],
+                        btype="bandpass",
+                        output="sos",
+                    ),
+                    _KICK_NOISE_WINDOW_SEC,
+                ),
+            )
+            for sos, win in filters:
+                self.sos.append(sos)
+                self.zi.append(np.zeros((sos.shape[0], 2)))
+                self.rect.append(np.zeros(max(1, int(round(self.rate * win)))))
+        # Recent (sub, noise) levels, newest last, one per hop.
+        self.levels: list[tuple[float, float]] = []
+        # Sub peaks of the last clean kicks (see kick_sub).
+        self._kick_peaks: list[float] = []
+        # Open measurement after an onset:
+        # [hops left, sub peak so far, cracked, sub level before the onset].
+        self._window: list[Any] | None = None
+        self._verdict: str | None = None
+        self._last_hop = 256
+
+    def reset(self) -> None:
+        self.history[:] = 0.0
+        for zi in self.zi:
+            zi[:] = 0.0
+        for buf in self.rect:
+            buf[:] = 0.0
+        self.levels.clear()
+        self._window = None
+
+    def process(self, mono: np.ndarray) -> float:
+        """Feed one hop; returns the sub-bass level."""
+        x = np.asarray(mono, dtype=np.float64).reshape(-1)
+        n = x.size
+        if n:
+            self._last_hop = n
+        if self.mode == "iir":
+            out = []
+            for i, sos in enumerate(self.sos):
+                y, self.zi[i] = _sosfilt(sos, x, zi=self.zi[i])
+                buf = self.rect[i]
+                y = np.abs(y)
+                if y.size >= buf.size:
+                    buf[:] = y[-buf.size:]
+                else:
+                    buf[:-y.size] = buf[y.size:]
+                    buf[-y.size:] = y
+                out.append(float(buf.max()))
+            sub, noise = out
+        else:
+            if n >= self.block_size:
+                self.history[:] = x[-self.block_size:]
+            elif n:
+                self.history[:-n] = self.history[n:]
+                self.history[-n:] = x
+            spec = np.abs(np.fft.rfft(self.history * self.window))
+            sub, noise = (float(np.mean(spec[m])) if m.any() else 0.0 for m in self.masks)
+        self.levels.append((sub, noise))
+        if len(self.levels) > 64:
+            del self.levels[:-64]
+        self._verdict = None
+        if self._window is not None:
+            self._window[0] -= 1
+            self._window[1] = max(self._window[1], sub)
+            if self._window[0] <= 0:
+                _left, peak, cracked, sub_before = self._window
+                self._window = None
+                if not cracked:
+                    # Only clean hits whose sub rose like a kick teach the
+                    # kick level (a new 808 note over a sounding one rises
+                    # less).
+                    rise = 20.0 * math.log10((peak + 1e-9) / (sub_before + 1e-9))
+                    if rise >= KICK_TEACH_RISE_DB:
+                        self._learn(peak)
+                elif self.kick_sub is None or peak >= KICK_LIKE_SUB * self.kick_sub:
+                    self._verdict = "kick"
+                else:
+                    self._verdict = "snare"
+        return sub
+
+    @property
+    def kick_sub(self) -> float | None:
+        """Upper-quartile sub peak of the last clean kicks (None until two).
+
+        Upper, not median: a run of softer kicks must not pull the level
+        down to where a snare's 808 layer passes for a kick."""
+        if len(self._kick_peaks) < 2:
+            return None
+        ordered = sorted(self._kick_peaks)
+        return ordered[min(len(ordered) - 1, (3 * len(ordered)) // 4)]
+
+    def _learn(self, peak: float) -> None:
+        self._kick_peaks.append(peak)
+        if len(self._kick_peaks) > 8:
+            del self._kick_peaks[0]
+
+    def _before(self, steps_back: int, band: int) -> float:
+        """Lowest level of a band (0 sub, 1 crack) in the few hops around
+        ``steps_back`` hops ago, i.e. just before the hit started."""
+        lo = max(0, len(self.levels) - 2 - steps_back)
+        hi = max(1, len(self.levels) - steps_back + 1)
+        return min(lv[band] for lv in self.levels[lo:hi])
+
+    def onset(self, steps_back: int, bass: float) -> str:
+        """Classify an onset the caller just found: "kick" or "pending".
+
+        ``steps_back`` is how many hops back "before the hit" is (about
+        20 ms); ``bass`` the caller's Bass level now, which the crack is
+        compared with.
+        """
+        if not self.levels:
+            return "kick"
+        sub, noise = self.levels[-1]
+        crack_rise = 20.0 * math.log10((noise + 1e-9) / (self._before(steps_back, 1) + 1e-9))
+        cracked = (
+            crack_rise >= CRACK_RISE_DB
+            and noise >= CRACK_RATIO * bass
+            and self.kick_sub is not None  # until clean kicks are known, trust onsets
+        )
+        hops = max(1, int(math.ceil(KICK_CONFIRM_SEC * self.rate / self._last_hop)))
+        self._window = [hops, sub, cracked, self._before(steps_back, 0)]
+        return "pending" if cracked else "kick"
+
+    def poll(self) -> str | None:
+        """"kick" or "snare" once a pending onset's window has closed (else None)."""
+        verdict = self._verdict
+        self._verdict = None
+        return verdict
+
+
 class DelayLine:
     """Delays published audio values by a fixed time (Light delay knob).
 

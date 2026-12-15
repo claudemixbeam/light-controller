@@ -79,7 +79,7 @@ Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch). Universes 1 to 4.
 
 Kick flashes run on a beat clock, the way lighting consoles and DJ lighting
 tools sync to a BPM master instead of reacting to each hit (`beatclock.py`).
-Kick onsets (and ML beats, when they run) set the tempo and nudge the phase;
+Kick onsets set the tempo (88-176 BPM) and nudge the phase;
 once five of the last eight beats land on the grid, every flash fires on the
 predicted beat, so each one has the same timing. The Kick section of the Audio
 tab shows `124 BPM locked` while that is on.
@@ -91,13 +91,19 @@ tab shows `124 BPM locked` while that is on.
   the first two kicks after it lock it again.
 - Before the clock locks (song start, no steady beat), kicks flash as they
   are detected, like before.
+- Only kick drums count. A hit whose 2-8 kHz "crack" is strong next to its
+  bass is a snare or clap; it counts only if its sub bass (below 100 Hz) gets
+  as strong as recent clean kicks', or it lands on a running kick grid
+  (kick + clap on 2 and 4). A new bass note over a sounding one (808 lines)
+  does not count either (`audio_bands.KickDetector`).
 - **Light delay** below 0 fires locked beats early, to make up for slow
   fixtures or a slow output path. Above 0 it holds everything back to match a
   speaker or Bluetooth delay.
 
 `python tools/beat_timing_sim.py` runs the real audio loop on a synthetic
-track (uneven kicks, off-beat bass, a breakdown) and prints how far flashes
-land from the kicks. Direct output (Art-Net, sACN, USB) adds the least extra
+track (uneven kicks, off-beat bass, a breakdown; `--pattern clap` adds claps
+on 2 and 4, `--pattern halftime` has snares alone on 2 and 4) and prints how
+far flashes land from the kicks, and how many land on snares. Direct output (Art-Net, sACN, USB) adds the least extra
 jitter; through QLC+ each frame also waits for QLC+'s own 50 Hz timer.
 
 ## Music analysis (optional ML)
@@ -121,7 +127,7 @@ and the Audio tab shows the progress.
 
 | Part | Backends | What it does |
 | --- | --- | --- |
-| Beat tracker | BeatNet (causal particle filter, streamed every 20 ms) or madmom (RNN + DBN downbeat tracker on a sliding window) | Beats, downbeats, tempo. Both feed a predictive beat clock, so pulses land on the beat rather than when the tracker reports it. While locked it drives the Kick envelope and the node graph's beat hits |
+| Beat tracker | BeatNet (causal particle filter, streamed every 20 ms) or madmom (RNN + DBN downbeat tracker on a sliding window) | Beats, downbeats, tempo. Both feed a predictive beat clock, so pulses land on the beat rather than when the tracker reports it. With Kick from set to `Every beat (ML)` it drives the Kick envelope and the node graph's beat hits |
 | Sound tagger | PANNs (Cnn14) or YAMNet | AudioSet tags such as "Techno", "Rock music" or "Speech", every 2 s |
 | Auto scenes | Rule based, in the spirit of Oculizer | Picks a look from the tags, tempo and energy |
 
@@ -139,9 +145,10 @@ Settings live under `audio.ml` in `config/config.json` (defaults shown):
 ```
 
 - `beat_tracker`: `auto` (BeatNet, then madmom), `beatnet`, `madmom` or `off`.
-- `beat_source`: `auto` uses ML beats while the tracker found one in the last
-  2.5 s and falls back to the onset detector otherwise. `ml` always uses ML
-  beats, and `onset` always uses the onset detector.
+- `beat_source`: what triggers kick flashes. `auto` and `onset` use the kick
+  detector (real kick hits only). `ml` pulses on every beat the ML tracker
+  finds, snare beats and empty beats included, so it suits music with no
+  clear kick.
 - `classifier`: `auto` (PANNs, then YAMNet), `panns`, `yamnet` or `off`.
 - `device`: `cpu` or `cuda`.
 - `cpu_threads`: CPU threads for torch/TensorFlow (1 to 16). Keep it at 1;

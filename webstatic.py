@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+import version
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -82,5 +84,9 @@ def vendor_response(name: str) -> Response:
 def dashboard_response() -> Response:
     index = dashboard_index_path()
     if index is not None:
-        return FileResponse(index)
+        try:
+            html = index.read_text(encoding="utf-8")
+        except OSError:
+            return JSONResponse({"error": "index.html unavailable"}, status_code=500)
+        return HTMLResponse(html.replace("__APP_VERSION__", version.app_version()))
     return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)

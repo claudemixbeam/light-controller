@@ -828,6 +828,8 @@
       scrollbar-width: none;
     }
     .tabbar::-webkit-scrollbar { display: none; }
+    .tabbar-version { margin-left: auto; align-self: center; padding: 0 8px 0 16px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    body.layout-compact .tabbar-version { display: none; }
     .tab {
       position: relative;
       z-index: 1;
@@ -2268,6 +2270,7 @@
         <button id="tabBtn-settings" class="tab" role="tab" aria-selected="false" aria-controls="tab-settings" tabindex="-1" data-tab="settings" onclick="activateTab('settings')">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Settings</span>
         </button>
+        <span id="appVersionText" class="tabbar-version mono" role="note" aria-label="App version">__APP_VERSION__</span>
       </nav>
     </div>
 
@@ -3175,7 +3178,7 @@
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
-              <div><dt><kbd>1</kbd> - <kbd>6</kbd></dt><dd>Switch tabs</dd></div>
+              <div><dt><kbd>1</kbd> - <kbd>7</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Settings)</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or fullscreen faders</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -7661,12 +7664,11 @@
         return;
       }
       if (typing || event.ctrlKey || event.altKey || event.metaKey) return;
-      // Keep the historical 1..6 shortcuts; Aim is reached by click/arrows.
-      const shortcutOrder = TAB_ORDER.filter((tab) => tab !== "aim");
-      const idx = Number(event.key) - 1;
-      if (idx >= 0 && idx < shortcutOrder.length && !MODE_LOCKED) {
+      // 1..7 follow the tab bar order, so Aim is 2.
+      const idx = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
+      if (idx >= 0 && idx < TAB_ORDER.length && !MODE_LOCKED) {
         event.preventDefault();
-        activateTab(shortcutOrder[idx]);
+        activateTab(TAB_ORDER[idx]);
       }
     });
 

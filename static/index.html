@@ -2004,7 +2004,36 @@
     /* Tablet widths: the four mini meters make room for Master (the Audio
        tab still shows them in full). */
     @media (max-width: 760px) { .top-meters { display: none; } }
-    @media (max-width: 479px) { .top-master { display: none; } }
+    /* Phones: Master gets its own full-width row under the bar instead of
+       disappearing (dimming the room from a phone is a common need). */
+    @media (max-width: 479px) {
+      .topbar { flex-wrap: wrap; overflow: visible; row-gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+      .top-master { order: 10; flex: 1 1 100%; padding: 2px 8px; gap: 8px; }
+      .top-master label { display: inline; }
+      .top-master input[type=range] { flex: 1 1 auto; width: auto; }
+      .top-master output { display: inline; min-width: 36px; text-align: right; }
+      /* Eight tabs fit when only the open one shows its name. */
+      .tab:not(.is-active) > span { display: none; }
+      .tab { padding: 0 9px; }
+    }
+    /* Portrait phones and tablets: the stage is drawn wide, so give it a
+       matching box and show the rig list right under it instead of in a
+       drawer (no black bands above and below the stage). */
+    @media (max-width: 1099px) and (orientation: portrait) {
+      #appVersionText { display: none; }
+      #popoutStageBtn { display: none; }
+      .stage-workbench { display: flex; flex-direction: column; overflow-y: auto; }
+      .stage-main { flex: 0 0 auto; }
+      .stage-wrap { flex: 1 1 auto; aspect-ratio: 1.6 / 1; height: auto; }
+      .stage-side { position: static; transform: none; visibility: visible; height: auto; width: auto;
+        flex: 0 0 auto; overflow: visible; border-radius: var(--radius); }
+      .stage-side .inspector-drawer-bar { display: none; }
+      .inspector-toggle { display: none !important; }
+      .stage-toolbar-right { flex-wrap: wrap; row-gap: 6px; }
+    }
+    @media (max-width: 479px) and (orientation: portrait) {
+      .spread-control { flex: 1 1 100%; }
+    }
 
     /* Node graph editor (Phase 3) */
     .node-panel { display: flex; flex-direction: column; padding: var(--gap); overflow: hidden; }
@@ -10784,8 +10813,11 @@
     let inspectorAutoOpen = true;
     let inspectorSwipe = null;
 
+    // Portrait phones/tablets stack the rig list under the stage (CSS), no drawer.
+    const inspectorStackQuery = window.matchMedia("(max-width: 1099px) and (orientation: portrait)");
     function inspectorIsOverlay() {
-      return inspectorOverlayQuery.matches || document.body.classList.contains("layout-compact");
+      if (document.body.classList.contains("layout-compact")) return true;
+      return inspectorOverlayQuery.matches && !inspectorStackQuery.matches;
     }
 
     function inspectorSetHidden(hidden) {
@@ -10896,6 +10928,7 @@
       syncInspectorDrawer();
       if (typeof inspectorOverlayQuery.addEventListener === "function") {
         inspectorOverlayQuery.addEventListener("change", syncInspectorDrawer);
+        inspectorStackQuery.addEventListener("change", syncInspectorDrawer);
       } else if (typeof inspectorOverlayQuery.addListener === "function") {
         inspectorOverlayQuery.addListener(syncInspectorDrawer);
       }

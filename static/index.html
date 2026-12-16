@@ -1507,6 +1507,11 @@
     #tab-scenes .scenes-panel[hidden] { display: none; }
     #tab-scenes .looks-panel { flex: 1 1 60%; }
     #tab-scenes #scenesSection { flex: 1 1 40%; }
+    .flash-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .flash-label { font-size: 11.5px; color: var(--muted); }
+    .flash-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+    .flash-btn { min-height: 34px; padding: 4px 12px; user-select: none; -webkit-user-select: none; touch-action: none; }
+    .flash-btn.is-held { background: #f4f4f5; color: #09090b; border-color: #f4f4f5; }
     #looksGrid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
     .looks-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
     .looks-bar input[type="text"] { width: 180px; }
@@ -3269,6 +3274,10 @@
             <button onclick="looksSave()">Save Look</button>
             <span id="looksMsg" class="looks-msg" role="status" aria-live="polite"></span>
           </div>
+          <div class="flash-bar" role="group" aria-label="Flash buttons">
+            <span class="flash-label">Flash</span>
+            <div id="flashButtons" class="flash-buttons"></div>
+          </div>
           <div id="looksGrid" class="scenes-grid">
             <div class="empty-state">No Looks yet. Set up the lights, name it, then press Save Look.</div>
           </div>
@@ -3745,6 +3754,7 @@
               <div><dt><kbd>1</kbd> - <kbd>8</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Input/Output, Settings)</dd></div>
               <div><dt><kbd>B</kbd></dt><dd>Blackout all universes</dd></div>
               <div><dt><kbd>W</kbd></dt><dd>All white on or off</dd></div>
+              <div><dt>Hold <kbd>F</kbd></dt><dd>Flash: full white on every light while held (bar flashes are in the Scenes tab)</dd></div>
               <div><dt><kbd>T</kbd></dt><dd>Tap tempo: tap 2+ times to set the beat, once to re-sync it (Auto in the Audio tab hands it back)</dd></div>
               <div><dt><kbd>-</kbd> / <kbd>=</kbd></dt><dd>Master down or up 10%</dd></div>
               <div><dt>Double-click Master</dt><dd>Master back to 100%</dd></div>
@@ -4819,6 +4829,7 @@
             selectedFixtureId = state.fixtures[0].id;
           }
           looksRender();
+          flashRender();
           const configText = `Config: v${state.config_version || 1}`;
           const cfgBadge = document.getElementById("cfgBadge");
           cfgBadge.textContent = state.config_error ? "Config: problem" : configText;
@@ -9047,6 +9058,54 @@
       sendFixtureValues();
     }
 
+    // --- Flash buttons: full white while held (apply_flash on the engine) ---
+    const flashHolds = new Map(); // target -> renew timer
+    let flashRenderedKey = "";
+    function flashStart(target) {
+      if (flashHolds.has(target)) return;
+      if (!sendMsg({ type: "flash", target, on: true })) return;
+      // Renew while held; the engine drops a hold it stops hearing about.
+      flashHolds.set(target, setInterval(() => sendMsg({ type: "flash", target, on: true }), 400));
+      flashMark(target, true);
+    }
+    function flashStop(target) {
+      const timer = flashHolds.get(target);
+      if (timer === undefined) return;
+      clearInterval(timer);
+      flashHolds.delete(target);
+      sendMsg({ type: "flash", target, on: false });
+      flashMark(target, false);
+    }
+    function flashStopAll() { [...flashHolds.keys()].forEach(flashStop); }
+    function flashMark(target, held) {
+      document.querySelectorAll(".flash-btn").forEach((b) => {
+        if (b.dataset.target === target) b.classList.toggle("is-held", held);
+      });
+    }
+    function flashRender() {
+      const box = document.getElementById("flashButtons");
+      if (!box) return;
+      const trusses = Array.isArray(state.trusses) ? state.trusses : [];
+      const key = JSON.stringify(trusses.map((t) => [t.id, t.label]));
+      if (key === flashRenderedKey) return;
+      flashRenderedKey = key;
+      const items = [["*", "All lights"], ...trusses.map((t) => [String(t.id), String(t.label || t.id)])];
+      box.innerHTML = items.map(([id, label]) =>
+        `<button type="button" class="flash-btn" data-target="${looksEsc(id)}" title="Hold for full white${id === "*" ? " on every light (or hold F)" : ""}">${looksEsc(label)}</button>`
+      ).join("");
+      box.querySelectorAll(".flash-btn").forEach((b) => {
+        const target = b.dataset.target;
+        b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); flashStart(target); });
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, () => flashStop(target)));
+        b.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); flashStart(target); } });
+        b.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") flashStop(target); });
+        b.addEventListener("contextmenu", (e) => e.preventDefault());
+        if (flashHolds.has(target)) b.classList.add("is-held");
+      });
+    }
+    window.addEventListener("blur", flashStopAll);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) flashStopAll(); });
+
     // --- Built-in Looks (looks.py on the engine) ---
     let lookStatus = null;
     let looksRenderedJson = "";
@@ -11265,6 +11324,7 @@
         if (key === "b") { event.preventDefault(); triggerBlackoutAll(); return; }
         if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
         if (key === "t") { event.preventDefault(); tapTempo(); return; }
+        if (key === "f") { event.preventDefault(); flashStart("*"); return; }
       }
       // Shift+1..9 recall Looks in list order, Shift+0 releases.
       if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
@@ -11282,6 +11342,11 @@
         event.preventDefault();
         activateTab(TAB_ORDER[idx]);
       }
+    });
+
+    // Releasing F ends the all-lights flash (keydown starts it above).
+    document.addEventListener("keyup", (event) => {
+      if (String(event.key || "").toLowerCase() === "f") flashStop("*");
     });
 
     // ---- Responsive compact shell (replaces the old dock mode) ----

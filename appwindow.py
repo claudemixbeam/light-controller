@@ -1,9 +1,10 @@
 """Frameless app window helpers for ``run.py --window`` (pywebview).
 
-The window has no system title bar. The web UI draws its own minimize,
+The main window has no system title bar. The web UI draws its own minimize,
 maximize and close buttons in the top bar and calls :class:`WindowApi`
 through ``window.pywebview.api`` for them, for dragging the window by the
-top bar and for resizing it from its edges.
+top bar and for resizing it from its edges. The Stage pop-out is a second
+frameless window with the same custom chrome, driven by :class:`_PopoutWindow`.
 
 Windows-only extras (each is best effort and silently skipped elsewhere):
 
@@ -17,6 +18,7 @@ Windows-only extras (each is best effort and silently skipped elsewhere):
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -25,6 +27,10 @@ ICON_PNG = BASE_DIR / "static" / "app-icon.png"
 APP_USER_MODEL_ID = "LightController.App"
 MIN_WIDTH = 800
 MIN_HEIGHT = 500
+POPOUT_TITLE = "Stage Visualizer"
+POPOUT_WIDTH = 980
+POPOUT_HEIGHT = 620
+POPOUT_MIN_SIZE = (640, 360)
 
 
 def icon_path() -> str | None:
@@ -44,12 +50,62 @@ def set_app_user_model_id() -> None:
         pass
 
 
-def _clamp_size(width: float, height: float) -> tuple[int, int]:
-    return max(MIN_WIDTH, int(width)), max(MIN_HEIGHT, int(height))
+def _clamp_size(
+    width: float, height: float, minimum: tuple[int, int] = (MIN_WIDTH, MIN_HEIGHT)
+) -> tuple[int, int]:
+    return max(minimum[0], int(width)), max(minimum[1], int(height))
 
 
-class WindowApi:
-    """Exposed to the page as ``window.pywebview.api``.
+def _window_hwnd(window) -> int | None:
+    """Native window handle on Windows (pywebview WinForms), else None."""
+    if sys.platform != "win32" or window is None:
+        return None
+    try:
+        from webview.platforms.winforms import BrowserView
+
+        form = BrowserView.instances.get(window.uid)
+        return int(form.Handle.ToInt64()) if form is not None else None
+    except Exception:
+        return None
+
+
+def _window_scale(window) -> float:
+    try:
+        from webview.platforms.winforms import BrowserView
+
+        form = BrowserView.instances.get(window.uid)
+        return float(getattr(form, "_scale", 1.0) or 1.0)
+    except Exception:
+        return 1.0
+
+
+def popout_url(url: str) -> str | None:
+    """Return ``url`` when it is the local Stage page, otherwise ``None``.
+
+    The page passes its own location; only a loopback Stage view is allowed in
+    the floating window, never an arbitrary address.
+    """
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parts = urlsplit(str(url))
+    except (TypeError, ValueError):
+        return None
+    if parts.scheme not in ("http", "https"):
+        return None
+    if parts.username or parts.password:
+        return None
+    if (parts.hostname or "").lower() not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    if (parts.path or "/") not in ("", "/"):
+        return None
+    if parse_qs(parts.query).get("popout") != ["stage"]:
+        return None
+    return str(url)
+
+
+class _FramelessWindow:
+    """Window controls shared by the main window and the Stage pop-out.
 
     pywebview publishes public methods only, so state lives in ``_``-names.
     """
@@ -58,48 +114,14 @@ class WindowApi:
         self._window = None
         self._maximized = False
         self._restore_bounds: tuple[int, int, int, int] | None = None
-
-    def _attach(self, window) -> None:
-        self._window = window
-        try:
-            window.events.shown += self._on_shown
-            window.events.maximized += self._on_native_maximized
-            window.events.restored += self._on_native_restored
-        except Exception:
-            pass
-
-    # -- events ----------------------------------------------------------
-    def _on_shown(self) -> None:
-        hwnd = self._hwnd()
-        if hwnd:
-            try:
-                import ctypes
-
-                pref = ctypes.c_int(2)  # DWMWCP_ROUND
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
-            except Exception:
-                pass
-
-    def _on_native_maximized(self) -> None:
-        if self._hwnd() is None:
-            self._maximized = True
-
-    def _on_native_restored(self) -> None:
-        if self._hwnd() is None:
-            self._maximized = False
+        self._min_size: tuple[int, int] = (MIN_WIDTH, MIN_HEIGHT)
 
     # -- helpers ---------------------------------------------------------
     def _hwnd(self) -> int | None:
-        """Native window handle on Windows (pywebview WinForms), else None."""
-        if sys.platform != "win32" or self._window is None:
-            return None
-        try:
-            from webview.platforms.winforms import BrowserView
+        return _window_hwnd(self._window)
 
-            form = BrowserView.instances.get(self._window.uid)
-            return int(form.Handle.ToInt64()) if form is not None else None
-        except Exception:
-            return None
+    def _scale(self) -> float:
+        return _window_scale(self._window)
 
     @staticmethod
     def _work_area(hwnd: int) -> tuple[int, int, int, int] | None:
@@ -155,8 +177,13 @@ class WindowApi:
 
     # -- API for the page ------------------------------------------------
     def window_controls(self) -> dict:
-        """Tells the page to draw its own title bar buttons."""
-        return {"maximized": self._maximized, "platform": sys.platform}
+        """Tells the page to draw its own title bar buttons and its minimum size."""
+        return {
+            "maximized": self._maximized,
+            "platform": sys.platform,
+            "min_width": self._min_size[0],
+            "min_height": self._min_size[1],
+        }
 
     def minimize(self) -> None:
         if self._window is not None:
@@ -216,15 +243,6 @@ class WindowApi:
         self.toggle_maximize()
         return {"x": None, "y": None, "width": self._window.width}
 
-    def _scale(self) -> float:
-        try:
-            from webview.platforms.winforms import BrowserView
-
-            form = BrowserView.instances.get(self._window.uid)
-            return float(getattr(form, "_scale", 1.0) or 1.0)
-        except Exception:
-            return 1.0
-
     def move(self, x: float, y: float) -> None:
         if self._window is not None and not self._maximized:
             self._window.move(int(x), int(y))
@@ -233,7 +251,7 @@ class WindowApi:
         """Move and resize in one step (edge resize from the page). Logical pixels."""
         if self._window is None or self._maximized:
             return
-        width, height = _clamp_size(width, height)
+        width, height = _clamp_size(width, height, self._min_size)
         hwnd = self._hwnd()
         if hwnd:
             scale = self._scale()
@@ -242,3 +260,197 @@ class WindowApi:
                 return
         self._window.resize(width, height)
         self._window.move(int(x), int(y))
+
+
+class WindowApi(_FramelessWindow):
+    """Exposed to the main page as ``window.pywebview.api``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._popout = None
+        self._popout_opening = False
+        self._main_closed = False
+        self._popout_lock = threading.Lock()
+
+    def _attach(self, window) -> None:
+        self._window = window
+        try:
+            window.events.shown += self._on_shown
+            window.events.maximized += self._on_native_maximized
+            window.events.restored += self._on_native_restored
+            window.events.closed += self._on_main_closed
+        except Exception:
+            pass
+
+    # -- events ----------------------------------------------------------
+    def _on_shown(self) -> None:
+        hwnd = self._hwnd()
+        if hwnd:
+            try:
+                import ctypes
+
+                pref = ctypes.c_int(2)  # DWMWCP_ROUND
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+            except Exception:
+                pass
+
+    def _on_native_maximized(self) -> None:
+        if self._hwnd() is None:
+            self._maximized = True
+
+    def _on_native_restored(self) -> None:
+        if self._hwnd() is None:
+            self._maximized = False
+
+    def _on_popout_closed(self) -> None:
+        with self._popout_lock:
+            self._popout = None
+
+    def _on_main_closed(self) -> None:
+        """The main window owns the app: close the floating Stage with it."""
+        with self._popout_lock:
+            self._main_closed = True
+            popup = self._popout
+            self._popout = None
+        if popup is not None:
+            try:
+                popup.destroy()
+            except Exception:
+                pass
+
+    def _raise_window(self, window) -> None:
+        """Bring a window to the front without changing its maximized state."""
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                from webview.platforms.winforms import BrowserView
+
+                form = BrowserView.instances.get(window.uid)
+                if form is not None:
+                    hwnd = int(form.Handle.ToInt64())
+                    if ctypes.windll.user32.IsIconic(hwnd):
+                        ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    ctypes.windll.user32.SetForegroundWindow(hwnd)
+                    return
+            except Exception:
+                pass
+        try:
+            window.restore()
+        except Exception:
+            pass
+
+    def open_popout(self, url: str) -> dict:
+        """Open (or focus) the Stage visualizer in its own native window.
+
+        A browser pop-up is not available here: pywebview's WebView2 backend
+        answers ``window.open`` by opening the default browser and returns
+        ``null`` to the page (which then thinks it was blocked). A second
+        pywebview window gives the same floating Stage view as a browser tab.
+        """
+        if self._window is None:
+            return {"ok": False, "error": "The app window is not ready."}
+        target = popout_url(url)
+        if target is None:
+            return {"ok": False, "error": "Only the local Stage page can float in its own window."}
+        with self._popout_lock:
+            if self._main_closed:
+                return {"ok": False, "error": "The app window is closing."}
+            popup = self._popout
+            if popup is not None:
+                reuse = popup
+            elif self._popout_opening:
+                return {"ok": True, "reused": True}
+            else:
+                reuse = None
+                self._popout_opening = True
+        if reuse is not None:
+            self._raise_window(reuse)
+            return {"ok": True, "reused": True}
+
+        try:
+            import webview
+        except Exception as exc:  # no GUI backend available
+            with self._popout_lock:
+                self._popout_opening = False
+            return {"ok": False, "error": f"The window backend is not available ({exc})."}
+        bridge = _PopoutWindow(self)
+        try:
+            # Do not hold the lock here: creating a child window runs on the
+            # GUI thread, which may be waiting for the same lock to close the
+            # main window.
+            popup = webview.create_window(
+                POPOUT_TITLE,
+                target,
+                js_api=bridge,
+                width=POPOUT_WIDTH,
+                height=POPOUT_HEIGHT,
+                min_size=POPOUT_MIN_SIZE,
+                frameless=True,
+                easy_drag=False,
+                background_color="#0c0c10",
+                text_select=True,
+            )
+        except Exception as exc:
+            with self._popout_lock:
+                self._popout_opening = False
+            return {"ok": False, "error": f"Could not open the Stage window ({exc})."}
+        if popup is None:
+            with self._popout_lock:
+                self._popout_opening = False
+            return {"ok": False, "error": "Could not open the Stage window."}
+        bridge._bind(popup)
+
+        with self._popout_lock:
+            self._popout_opening = False
+            closing = self._main_closed
+            if not closing:
+                self._popout = popup
+        if closing:
+            try:
+                popup.destroy()
+            except Exception:
+                pass
+            return {"ok": False, "error": "The app window is closing."}
+        try:
+            popup.events.closed += self._on_popout_closed
+        except Exception:
+            pass
+        return {"ok": True, "reused": False}
+
+    def jump_to_desk(self, fixture_id: str) -> bool:
+        """Show a light's channels on the main window's Simple Desk.
+
+        The Stage pop-out has its own page and no ``window.opener``, so its
+        right-click "Show in Simple Desk" comes through here instead.
+        """
+        if self._window is None:
+            return False
+        try:
+            import json
+
+            argument = json.dumps(str(fixture_id))
+            jumped = self._window.evaluate_js(f"jumpToDeskForFixtureId({argument})")
+        except Exception:
+            return False
+        self._raise_window(self._window)
+        return bool(jumped)
+
+
+class _PopoutWindow(_FramelessWindow):
+    """Page API for the frameless Stage pop-out.
+
+    The same custom chrome drives this window; "Show in Simple Desk" still
+    belongs to the main window, so that one call is forwarded.
+    """
+
+    def __init__(self, owner: WindowApi) -> None:
+        super().__init__()
+        self._owner = owner
+        self._min_size = POPOUT_MIN_SIZE
+
+    def _bind(self, window) -> None:
+        self._window = window
+
+    def jump_to_desk(self, fixture_id: str) -> bool:
+        return self._owner.jump_to_desk(fixture_id)

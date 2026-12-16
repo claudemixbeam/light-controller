@@ -121,7 +121,168 @@ class WindowApiTests(unittest.TestCase):
         public = [n for n in dir(self.api) if not n.startswith("_")]
         self.assertNotIn("window", public)
         self.assertIn("toggle_maximize", public)
+        self.assertNotIn("set_fullscreen", public)
+
+    def test_window_controls_report_the_main_minimum_size(self):
+        info = self.api.window_controls()
+        self.assertEqual(
+            (info["min_width"], info["min_height"]),
+            (self.appwindow.MIN_WIDTH, self.appwindow.MIN_HEIGHT),
+        )
 
     def test_icon_files_exist(self):
         self.assertTrue(self.appwindow.ICON_ICO.is_file())
         self.assertTrue(self.appwindow.ICON_PNG.is_file())
+
+    def test_popout_url_only_accepts_the_local_stage_page(self):
+        good = [
+            "http://127.0.0.1:8000/?popout=stage",
+            "http://127.0.0.1:8123/?popout=stage#stage",
+            "https://localhost:9000/?popout=stage&x=1",
+            "http://[::1]:8000/?popout=stage",
+        ]
+        for url in good:
+            self.assertEqual(self.appwindow.popout_url(url), url)
+        bad = [
+            "http://example.com/?popout=stage",
+            "file:///C:/x.html?popout=stage",
+            "http://127.0.0.1:8000/?popout=other",
+            "http://127.0.0.1:8000/other?popout=stage",
+            "http://user:pass@127.0.0.1:8000/?popout=stage",
+            "/?popout=stage",
+            "",
+        ]
+        for url in bad:
+            self.assertIsNone(self.appwindow.popout_url(url), url)
+
+    def _fake_webview(self):
+        fake = types.ModuleType("webview")
+        popup = mock.MagicMock()
+        popup.uid = "child_test"
+        fake.create_window = mock.MagicMock(return_value=popup)
+        return fake, popup
+
+    def test_open_popout_creates_one_native_window_and_reuses_it(self):
+        fake, popup = self._fake_webview()
+        url = "http://127.0.0.1:8000/?popout=stage#stage"
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            first = self.api.open_popout(url)
+            second = self.api.open_popout(url)
+        self.assertEqual(first, {"ok": True, "reused": False})
+        self.assertEqual(second, {"ok": True, "reused": True})
+        fake.create_window.assert_called_once_with(
+            self.appwindow.POPOUT_TITLE,
+            url,
+            js_api=mock.ANY,
+            width=self.appwindow.POPOUT_WIDTH,
+            height=self.appwindow.POPOUT_HEIGHT,
+            min_size=self.appwindow.POPOUT_MIN_SIZE,
+            frameless=True,
+            easy_drag=False,
+            background_color="#0c0c10",
+            text_select=True,
+        )
+        bridge = fake.create_window.call_args.kwargs["js_api"]
+        self.assertIsInstance(bridge, self.appwindow._PopoutWindow)
+        self.assertIs(bridge._window, popup)
+        self.assertIs(bridge._owner, self.api)
+        popup.restore.assert_called()
+        self.assertIs(self.api._popout, popup)
+
+    def test_open_popout_after_main_closed_does_nothing(self):
+        api = self.appwindow.WindowApi()
+        api._attach(mock.MagicMock())
+        api._on_main_closed()
+        fake, _ = self._fake_webview()
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            result = api.open_popout("http://127.0.0.1:8000/?popout=stage")
+        self.assertFalse(result["ok"])
+        fake.create_window.assert_not_called()
+
+    def test_main_closing_during_window_creation_destroys_the_popout(self):
+        api = self.appwindow.WindowApi()
+        api._attach(mock.MagicMock())
+        fake, popup = self._fake_webview()
+
+        def closing_create(*args, **kwargs):
+            api._on_main_closed()
+            return popup
+
+        fake.create_window = mock.MagicMock(side_effect=closing_create)
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            result = api.open_popout("http://127.0.0.1:8000/?popout=stage")
+        self.assertFalse(result["ok"])
+        popup.destroy.assert_called_once()
+        self.assertIsNone(api._popout)
+
+    def test_jump_to_desk_runs_in_the_main_window(self):
+        with mock.patch.object(self.appwindow.sys, "platform", "linux"):
+            self.assertTrue(self.api.jump_to_desk('fx "1"'))
+        self.win.evaluate_js.assert_called_once_with('jumpToDeskForFixtureId("fx \\"1\\"")')
+        self.win.restore.assert_called_once()
+
+    def test_jump_to_desk_needs_a_window(self):
+        self.assertFalse(self.appwindow.WindowApi().jump_to_desk("fx1"))
+
+    def test_open_popout_rejects_foreign_urls_without_a_window(self):
+        fake, _ = self._fake_webview()
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            result = self.api.open_popout("https://example.com/?popout=stage")
+        self.assertFalse(result["ok"])
+        self.assertIn("Stage", result["error"])
+        fake.create_window.assert_not_called()
+
+    def test_closing_the_popout_or_the_main_window_clears_it(self):
+        fake, popup = self._fake_webview()
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            self.api.open_popout("http://127.0.0.1:8000/?popout=stage")
+        self.api._on_popout_closed()
+        self.assertIsNone(self.api._popout)
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            self.api.open_popout("http://127.0.0.1:8000/?popout=stage")
+            second = fake.create_window.return_value
+        self.api._on_main_closed()
+        self.assertIsNone(self.api._popout)
+        second.destroy.assert_called_once()
+
+class PopoutWindowTests(unittest.TestCase):
+    """The Stage pop-out drives its own window, never the main one."""
+
+    def setUp(self):
+        import appwindow
+
+        self.appwindow = appwindow
+        self.owner = appwindow.WindowApi()
+        self.owner._attach(mock.MagicMock())
+        self.popup = mock.MagicMock()
+        self.bridge = appwindow._PopoutWindow(self.owner)
+        self.bridge._bind(self.popup)
+
+    def test_window_controls_use_the_popout_minimum(self):
+        info = self.bridge.window_controls()
+        self.assertEqual(
+            (info["min_width"], info["min_height"]),
+            self.appwindow.POPOUT_MIN_SIZE,
+        )
+        self.assertFalse(info["maximized"])
+
+    def test_controls_target_the_popout_window(self):
+        with mock.patch.object(self.appwindow.sys, "platform", "linux"):
+            self.assertTrue(self.bridge.toggle_maximize())
+            self.popup.maximize.assert_called_once()
+            self.bridge.move(10, 10)
+            self.popup.move.assert_not_called()
+            self.assertFalse(self.bridge.toggle_maximize())
+            self.popup.restore.assert_called_once()
+            self.bridge.set_bounds(5, 6, 100, 100)
+        self.popup.resize.assert_called_once_with(*self.appwindow.POPOUT_MIN_SIZE)
+        self.popup.move.assert_called_once_with(5, 6)
+        self.bridge.minimize()
+        self.popup.minimize.assert_called_once()
+        self.bridge.close()
+        self.popup.destroy.assert_called_once()
+
+    def test_jump_to_desk_runs_in_the_main_window(self):
+        self.owner.jump_to_desk = mock.MagicMock(return_value=True)
+        self.assertTrue(self.bridge.jump_to_desk("fx1"))
+        self.owner.jump_to_desk.assert_called_once_with("fx1")

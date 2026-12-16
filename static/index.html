@@ -234,6 +234,25 @@
     body.popout-stage #popoutStageBtn {
       display: none;
     }
+    /* Frameless Stage pop-out: its own slim title bar (drag, minimize, maximize, close). */
+    .popout-bar { display: none; }
+    body.popout-stage.app-window .popout-bar {
+      display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between;
+      height: 30px; padding-left: 10px; background: #0c0c10;
+      border-bottom: 1px solid var(--border); position: relative;
+      user-select: none; -webkit-user-select: none;
+    }
+    body.popout-stage .popout-bar .popout-drag {
+      display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%;
+    }
+    body.popout-stage .popout-bar .popout-icon { width: 14px; height: 14px; color: var(--sky); }
+    body.popout-stage .popout-bar .popout-title {
+      font-size: 11.5px; color: var(--muted); white-space: nowrap;
+    }
+    body.popout-stage .popout-bar .win-controls {
+      position: static; height: 100%; background: transparent;
+    }
+    body.popout-stage .popout-bar .win-btn { width: 42px; }
 
     /* Standalone Simple Desk page (?page=faders) */
     body.faders-page {
@@ -2240,7 +2259,8 @@
     .win-controls { display: none; }
     body.app-window .chrome { position: relative; }
     body.app-window .topbar { padding-right: calc(var(--winctl-w) + 10px); }
-    body.app-window .topbar, body.app-window .brand, body.app-window .status-cluster { cursor: default; user-select: none; -webkit-user-select: none; }
+    body.app-window .topbar, body.app-window .brand, body.app-window .status-cluster,
+    body.app-window .popout-bar { cursor: default; user-select: none; -webkit-user-select: none; }
     body.app-window {
       --winctl-w: 138px;
     }
@@ -2309,6 +2329,24 @@
   <div id="offlineBanner" class="offline-banner" role="status" aria-live="polite" hidden>Offline. Reconnecting...</div>
 
   <div class="app">
+    <div id="popoutBar" class="popout-bar" hidden>
+      <div class="popout-drag">
+        <svg class="icon popout-icon" aria-hidden="true"><use href="#i-light"></use></svg>
+        <span class="popout-title">Stage Visualizer</span>
+      </div>
+      <div class="win-controls" role="group" aria-label="Window">
+        <button class="win-btn win-min" type="button" onclick="appWindow.minimize()" aria-label="Minimize">
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg>
+        </button>
+        <button class="win-btn win-max" type="button" onclick="appWindow.toggleMaximize()" aria-label="Maximize">
+          <svg class="win-ico-max" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9"/></svg>
+          <svg class="win-ico-restore" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V0.5h7v7h-2"/></svg>
+        </button>
+        <button class="win-btn win-close" type="button" onclick="appWindow.close()" aria-label="Close">
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg>
+        </button>
+      </div>
+    </div>
     <div class="chrome">
       <div id="winControls" class="win-controls" role="group" aria-label="Window">
         <button class="win-btn win-min" type="button" onclick="appWindow.minimize()" aria-label="Minimize">
@@ -3188,8 +3226,8 @@
               <button id="deskU1Btn" class="seg-btn is-active" onclick="setUniverse(1)">U1</button>
               <button id="deskU2Btn" class="seg-btn" onclick="setUniverse(2)">U2</button>
             </span>
-            <button id="fadersNavBtn" class="icon-text" onclick="toggleFadersPage()" title="Open the fullscreen Simple Desk page">
-              <svg class="icon" aria-hidden="true"><use href="#i-expand"></use></svg><span>Fullscreen</span>
+            <button id="fadersNavBtn" class="icon-text" onclick="toggleFadersPage()" title="Open the Simple Desk faders page">
+              <svg class="icon" aria-hidden="true"><use href="#i-expand"></use></svg><span>Faders</span>
             </button>
             <div class="segmented bank-stepper" role="group" aria-label="Channel bank">
               <button class="seg-btn bank-step" data-step="-1" onclick="stepBank(-1)" aria-label="Previous 16 channels">&lsaquo;</button>
@@ -3367,7 +3405,7 @@
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
               <div><dt><kbd>1</kbd> - <kbd>7</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Settings)</dd></div>
-              <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or fullscreen faders</dd></div>
+              <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or Simple Desk faders page</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
               <div><dt>Drag a light on the stage</dt><dd>Move it across truss rows</dd></div>
@@ -3445,12 +3483,16 @@
     let activeTab = IS_POPOUT_MODE ? "stage" : (PAGE_FADERS_MODE ? "desk" : "stage");
     let scenesDirty = true;
 
+    function nativeAppApi() {
+      return (window.pywebview && window.pywebview.api) || null;
+    }
+
     function toggleFadersPage() {
+      // The faders page uses the whole window it already has; the native
+      // window keeps its size and position.
       const url = new URL(window.location.href);
       url.search = "";
-      if (!PAGE_FADERS_MODE) {
-        url.searchParams.set("page", "faders");
-      }
+      if (!PAGE_FADERS_MODE) url.searchParams.set("page", "faders");
       window.location.href = url.toString();
     }
     let stagePopoutRef = null;
@@ -3458,6 +3500,22 @@
     function openStagePopout() {
       if (stagePopoutRef && !stagePopoutRef.closed) {
         stagePopoutRef.focus();
+        return;
+      }
+
+      const url = new URL(window.location.href);
+      url.search = "";
+      url.searchParams.set("popout", "stage");
+
+      const nativeApp = nativeAppApi();
+      if (nativeApp && typeof nativeApp.open_popout === "function") {
+        nativeApp.open_popout(url.toString()).then((result) => {
+          if (!result || !result.ok) {
+            alert((result && result.error) || "Could not open the floating stage window.");
+          }
+        }).catch((err) => {
+          alert("Could not open the floating stage window: " + err);
+        });
         return;
       }
 
@@ -3479,9 +3537,6 @@
         "resizable=yes",
         "scrollbars=no"
       ].join(",");
-
-      const url = new URL(window.location.href);
-      url.searchParams.set("popout", "stage");
 
       stagePopoutRef = window.open(url.toString(), "qlc_stage_popout", features);
       if (stagePopoutRef) {
@@ -6927,6 +6982,11 @@
       if (!fx) return false;
       // The pop-out window only shows the stage; send the jump to the main window.
       if (IS_POPOUT_MODE) {
+        const nativeApi = nativeAppApi();
+        if (nativeApi && typeof nativeApi.jump_to_desk === "function") {
+          nativeApi.jump_to_desk(id).catch(() => {});
+          return true;
+        }
         try {
           if (window.opener && !window.opener.closed && typeof window.opener.jumpToDeskForFixtureId === "function") {
             window.opener.jumpToDeskForFixtureId(id);
@@ -13363,6 +13423,8 @@
     // Popout must stay stage-only regardless of a stale hash.
     if (IS_POPOUT_MODE) {
       document.body.classList.add("popout-stage");
+      const popoutBar = document.getElementById("popoutBar");
+      if (popoutBar) popoutBar.hidden = false;
       document.title = "Stage Visualizer — Floating Window";
     }
 
@@ -13637,21 +13699,23 @@
     });
   </script>
   <script>
-    // App window (run.py --window): the window has no system title bar, so the
-    // top bar gets minimize/maximize/close, drags the window, and double-click
-    // maximizes. Edges resize. Does nothing in a normal browser tab.
+    // App window (run.py --window): the windows have no system title bar, so
+    // the main top bar and the Stage pop-out bar get minimize/maximize/close,
+    // drag the window, and double-click maximizes. Edges resize. Does nothing
+    // in a normal browser tab.
     const appWindow = (() => {
       let api = null;
+      let minW = 800, minH = 500;
       const NO_DRAG = "button, input, select, textarea, a, label, [role=group], .segmented, .top-meters, .win-controls";
       const setMax = (on) => {
         document.body.classList.toggle("app-maximized", !!on);
-        const btn = document.querySelector(".win-max");
+        const btn = document.querySelector(IS_POPOUT_MODE ? ".popout-bar .win-max" : ".chrome .win-max");
         if (btn) btn.setAttribute("aria-label", on ? "Restore" : "Maximize");
       };
       async function toggleMaximize() { if (api) setMax(await api.toggle_maximize()); }
       function inDragArea(ev) {
         if (ev.button !== 0) return false;
-        const bar = ev.target.closest(".topbar, .chrome");
+        const bar = ev.target.closest(".topbar, .chrome, .popout-bar");
         return !!bar && !ev.target.closest(NO_DRAG);
       }
       // Send only the newest position; wait for each call to finish.
@@ -13697,15 +13761,14 @@
         const sx = ev.screenX, sy = ev.screenY;
         const x0 = window.screenX, y0 = window.screenY;
         const w0 = window.outerWidth, h0 = window.outerHeight;
-        const MIN_W = 800, MIN_H = 500;
         const send = pump((x, y, w, h) => api.set_bounds(x, y, w, h));
         const onMove = (e) => {
           const dx = e.screenX - sx, dy = e.screenY - sy;
           let x = x0, y = y0, w = w0, h = h0;
-          if (edge.includes("e")) w = Math.max(MIN_W, w0 + dx);
-          if (edge.includes("s")) h = Math.max(MIN_H, h0 + dy);
-          if (edge.includes("w")) { w = Math.max(MIN_W, w0 - dx); x = x0 + (w0 - w); }
-          if (edge.includes("n")) { h = Math.max(MIN_H, h0 - dy); y = y0 + (h0 - h); }
+          if (edge.includes("e")) w = Math.max(minW, w0 + dx);
+          if (edge.includes("s")) h = Math.max(minH, h0 + dy);
+          if (edge.includes("w")) { w = Math.max(minW, w0 - dx); x = x0 + (w0 - w); }
+          if (edge.includes("n")) { h = Math.max(minH, h0 - dy); y = y0 + (h0 - h); }
           send(x, y, w, h);
         };
         const onUp = () => {
@@ -13723,6 +13786,8 @@
         let info;
         try { info = await candidate.window_controls(); } catch (e) { return; }
         api = candidate;
+        if (info && Number(info.min_width) > 0) minW = Number(info.min_width);
+        if (info && Number(info.min_height) > 0) minH = Number(info.min_height);
         document.body.classList.add("app-window");
         setMax(info && info.maximized);
         for (const edge of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
@@ -13732,9 +13797,10 @@
           el.addEventListener("mousedown", (e) => { if (e.button === 0) startResize(e, edge); });
           document.body.appendChild(el);
         }
-        const chrome = document.querySelector(".chrome");
-        chrome.addEventListener("mousedown", (e) => { if (inDragArea(e)) { e.preventDefault(); startDrag(e); } });
-        chrome.addEventListener("dblclick", (e) => { if (inDragArea(e)) toggleMaximize(); });
+        const bar = document.querySelector(IS_POPOUT_MODE ? ".popout-bar" : ".chrome");
+        if (!bar) return;
+        bar.addEventListener("mousedown", (e) => { if (inDragArea(e)) { e.preventDefault(); startDrag(e); } });
+        bar.addEventListener("dblclick", (e) => { if (inDragArea(e)) toggleMaximize(); });
       }
       window.addEventListener("pywebviewready", init);
       if (window.pywebview && window.pywebview.api) init();

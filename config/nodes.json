@@ -28,15 +28,6 @@
       }
     },
     {
-      "id": 16,
-      "type": "output.light",
-      "x": 1450.0,
-      "y": 44.0,
-      "params": {
-        "target": "all"
-      }
-    },
-    {
       "id": 17,
       "type": "math.math",
       "x": 1156.0,
@@ -44,6 +35,42 @@
       "params": {
         "op": "max",
         "clamp": false
+      }
+    },
+    {
+      "id": 19,
+      "type": "input.value",
+      "x": 430.0,
+      "y": -134.0,
+      "params": {
+        "value": 1.0
+      }
+    },
+    {
+      "id": 20,
+      "type": "input.value",
+      "x": 189.0,
+      "y": -119.0,
+      "params": {
+        "value": 0.929
+      }
+    },
+    {
+      "id": 21,
+      "type": "input.value",
+      "x": 304.0,
+      "y": -16.0,
+      "params": {
+        "value": 0.87058823529
+      }
+    },
+    {
+      "id": 16,
+      "type": "output.light",
+      "x": 1392.0,
+      "y": 53.0,
+      "params": {
+        "target": "all"
       }
     },
     {
@@ -60,20 +87,18 @@
     {
       "id": 2,
       "type": "output.light",
-      "x": 417.0,
-      "y": 87.0,
+      "x": 484.0,
+      "y": 132.0,
       "params": {
         "target": "all"
       }
     },
     {
-      "id": 14,
-      "type": "output.light",
-      "x": 1105.0,
-      "y": -26.0,
-      "params": {
-        "target": "all"
-      }
+      "id": 18,
+      "type": "color.combine_rgb",
+      "x": 719.0,
+      "y": -99.0,
+      "params": {}
     },
     {
       "id": 12,
@@ -83,6 +108,15 @@
       "params": {
         "op": "max",
         "clamp": false
+      }
+    },
+    {
+      "id": 14,
+      "type": "output.light",
+      "x": 1105.0,
+      "y": -26.0,
+      "params": {
+        "target": "all"
       }
     },
     {
@@ -108,16 +142,6 @@
     },
     {
       "from": [
-        12,
-        0
-      ],
-      "to": [
-        13,
-        0
-      ]
-    },
-    {
-      "from": [
         1,
         0
       ],
@@ -168,22 +192,32 @@
     },
     {
       "from": [
-        1,
+        19,
         0
       ],
       "to": [
-        14,
+        18,
         0
       ]
     },
     {
       "from": [
-        15,
+        20,
         0
       ],
       "to": [
-        14,
-        5
+        18,
+        1
+      ]
+    },
+    {
+      "from": [
+        21,
+        0
+      ],
+      "to": [
+        18,
+        2
       ]
     },
     {
@@ -204,6 +238,26 @@
       "to": [
         12,
         1
+      ]
+    },
+    {
+      "from": [
+        18,
+        0
+      ],
+      "to": [
+        14,
+        1
+      ]
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        13,
+        0
       ]
     }
   ]

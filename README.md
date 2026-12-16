@@ -76,6 +76,9 @@ same thing with the console minimized (it uses `.venv` if there is one).
 The window has no Windows title bar: minimize, maximize and close sit at the
 right end of the app's top bar, drag the top bar to move it (double-click to
 maximize) and drag an edge to resize. The taskbar shows the app icon.
+The Stage **pop-out** button opens a second frameless window with its own
+title bar. The Simple Desk **Faders** page uses all of the window it already
+has; it does not resize or maximize the window.
 Closing the window stops the engine and web server. The window uses the
 Microsoft WebView2 runtime that ships with Windows 10/11. If pywebview or
 WebView2 is missing (some debloated Windows installs remove WebView2), it

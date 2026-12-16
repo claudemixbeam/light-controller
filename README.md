@@ -235,9 +235,39 @@ beat with madmom and about 30 ms with BeatNet, which locks after about 2 s
 
 ## DMX output
 
-Pick the output in **Settings > Output** (saving restarts only the DMX engine
-when started with `run.py`), or set `output.backend` in `config/config.json`
-and restart.
+Patch outputs on the **Input/Output** tab, which works like QLC+'s: one row
+per universe (input, universe, output) plus the Global Audio row. Click a row,
+then click a device in the right-hand list (or drag it onto the row). The
+wrench lists USB dongles with their serial numbers, the eye opens a DMX
+monitor, and **P** turns on passthrough. Saving restarts only the DMX engine
+when started with `run.py`.
+
+Each universe gets its own output, so two dongles can drive two universes, or
+universe 1 can go to USB and universe 2 to an Art-Net node. The patch is saved
+as `output.universes` in `config/config.json`:
+
+```json
+"universes": [
+  { "universe": 1, "name": "FOH",  "output": { "plugin": "dmx_usb", "port": "COM3", "mode": "pro" } },
+  { "universe": 2, "name": "Back", "output": { "plugin": "artnet", "ip": "2.0.0.10", "universe": 1 },
+    "input": { "plugin": "sacn", "universe": 2 }, "passthrough": true }
+]
+```
+
+- Output plugins: `none`, `qlc` (QLC+ 5 bridge; QLC+ patches its own outputs, so
+  it can't be mixed with direct outputs), `artnet` (`ip`, Art-Net `universe`
+  from 0), `sacn` (`ip` empty = multicast, `universe` from 1, `priority`),
+  `dmx_usb` (`port` empty = auto-detect, `mode` `pro` = Pro TX for DMX USB Pro,
+  `open` = Open TX for Open DMX / FTDI cables). `enabled: false` turns an
+  output off without unpatching it.
+- Input plugins: `none`, `artnet`, `sacn` (DMX from a desk or another
+  controller). With `passthrough` the input is merged into the output, highest
+  value wins; without it the input only shows in the DMX monitor.
+- `audio.device` picks the speaker whose sound Global Audio captures (empty =
+  Windows default).
+
+Configs without `output.universes` still use the single `output.backend`
+below, sent to every universe (USB: only `usb.universe`).
 
 | `backend` | Sends to | Settings |
 | --- | --- | --- |

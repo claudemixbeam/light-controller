@@ -3797,6 +3797,8 @@ def start_audio_capture(stop_event: threading.Event) -> threading.Thread | None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Windows logs a traceback each time a browser drops its socket.
+    webstatic.quiet_connection_resets()
     stop_event = threading.Event()
     if start_audio_capture(stop_event) is not None:
         # ML workers only make sense with captured audio; each one loads its

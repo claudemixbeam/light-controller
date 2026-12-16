@@ -107,5 +107,34 @@ class LoopSurvivesErrorsTests(unittest.TestCase):
         self.assertEqual(printed.call_count, 1)
 
 
+class ConnectionResetNoiseTests(unittest.TestCase):
+    def run_with_handler(self, context):
+        import webstatic
+
+        seen = []
+
+        async def go():
+            loop = asyncio.get_running_loop()
+            loop.set_exception_handler(lambda _loop, ctx: seen.append(ctx))
+            webstatic.quiet_connection_resets(loop)
+            loop.call_exception_handler(context)
+
+        asyncio.run(go())
+        return seen
+
+    def test_windows_peer_reset_is_dropped(self):
+        seen = self.run_with_handler({
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost()",
+            "exception": ConnectionResetError(10054, "forcibly closed"),
+        })
+        self.assertEqual(seen, [])
+
+    def test_other_errors_still_reported(self):
+        seen = self.run_with_handler({"message": "boom", "exception": ValueError("x")})
+        self.assertEqual(len(seen), 1)
+        seen = self.run_with_handler({"message": "Task exception", "exception": ConnectionResetError()})
+        self.assertEqual(len(seen), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

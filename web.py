@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections
+import contextlib
 import http.client
 import json
 import os
@@ -75,7 +76,14 @@ def engine_status_message(connected: bool) -> str:
     return json.dumps({"type": "engine_status", "connected": connected, "supervised": SUPERVISED})
 
 
-app = FastAPI(title="Light Controller web")
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Windows logs a traceback each time a browser drops its socket.
+    webstatic.quiet_connection_resets()
+    yield
+
+
+app = FastAPI(title="Light Controller web", lifespan=lifespan)
 
 
 @app.get("/")

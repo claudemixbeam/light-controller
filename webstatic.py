@@ -6,7 +6,9 @@ its own) and ``web.py`` (the separate web server started by ``run.py``).
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from typing import Any
 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
@@ -90,3 +92,33 @@ def dashboard_response() -> Response:
             return JSONResponse({"error": "index.html unavailable"}, status_code=500)
         return HTMLResponse(html.replace("__APP_VERSION__", version.app_version()))
     return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
+
+
+def _is_peer_reset_noise(context: dict[str, Any]) -> bool:
+    """A client that vanished mid-close (tab closed, PC asleep, engine restart).
+
+    On Windows the Proactor loop logs these from
+    `_ProactorBasePipeTransport._call_connection_lost` as a scary traceback
+    (WinError 10054). The socket is gone either way; nothing to handle.
+    """
+    exc = context.get("exception")
+    if not isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+        return False
+    text = f"{context.get('message', '')} {context.get('handle', '')}"
+    return "_call_connection_lost" in text or "connection_lost" in text
+
+
+def quiet_connection_resets(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Drop asyncio's peer-reset noise; every other loop error is still logged."""
+    loop = loop or asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+
+    def handler(the_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        if _is_peer_reset_noise(context):
+            return
+        if previous is not None:
+            previous(the_loop, context)
+        else:
+            the_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(handler)

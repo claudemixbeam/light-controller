@@ -16,10 +16,11 @@ Source: https://registry.npmjs.org/three/-/three-0.187.0.tgz
 Downloaded: 2026-12-16
 
 Files:
-- three-stage.min.js  SHA-256 2d3e259baf6ebab00c1fa24360ca576d77d5c7b3aadd73308f85e8c6f5c608fe
-  (605632 bytes) ES module bundle of the three.js parts the Stage 3D view
+- three-stage.min.js  SHA-256 4ed1009876249eddad6e08d523be15809ffb550408708c8a228319efa9ec2a2e
+  (616153 bytes) ES module bundle of the three.js parts the Stage 3D view
   uses plus examples/jsm OrbitControls and the EffectComposer, RenderPass,
-  UnrealBloomPass and OutputPass post-processing passes, built with esbuild 0.28.2:
+  UnrealBloomPass and OutputPass post-processing passes and
+  examples/jsm/lighting/LightProbeGridWebGL (bounce light), built with esbuild 0.28.2:
   npx esbuild tools/three_vendor/entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=static/vendor/three-stage.min.js
   (run in a folder with three@0.187.0 installed). Loaded only when 3D view is turned on.
 - LICENSE-three.txt  SHA-256 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc

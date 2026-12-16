@@ -2796,8 +2796,8 @@
                   <label class="stage3d-haze" title="How bright the real spot lights paint the room">Lamps
                     <input id="stage3dCfg-lamp" type="range" min="0" max="300" oninput="stage3dSetCfg('lamp', this.value / 100)" />
                   </label>
-                  <label class="stage3d-haze" title="Bounce: light the lit floor and stage reflect back, in their colour, onto walls, seats and the rig. 0 = only direct light.">Bounce
-                    <input id="stage3dCfg-bounce" type="range" min="0" max="300" oninput="stage3dSetCfg('bounce', this.value / 100)" />
+                  <label class="stage3d-haze" title="Bounce: light that hits the floor, stage and walls reflects back in their colour onto the room and rig (light probes). 0 = only direct light.">Bounce
+                    <input id="stage3dCfg-bounce" type="range" min="0" max="500" oninput="stage3dSetCfg('bounce', this.value / 100)" />
                   </label>
                   <label class="stage3d-haze" title="How far bright light bleeds into a glow">Bloom
                     <input id="stage3dCfg-bloom" type="range" min="0" max="150" oninput="stage3dSetCfg('bloom', this.value / 100)" />
@@ -7998,11 +7998,15 @@
     const STAGE3D_REAL_CFG_KEY = "lc.stage3dRealCfg";
     // Defaults fit a laptop with Intel UHD graphics (e.g. IdeaPad Slim 3):
     // shadows off. bounce = how much light the lit floor throws back up.
-    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, bounce: 1, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
-    // Fake bounce light: this many point lights sit just above the
-    // brightest landings and spill their colour onto walls, seats and rig.
-    const STAGE3D_BOUNCE_LIGHTS = 4;
-    const STAGE3D_BOUNCE_CD = 6;
+    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, bounce: 2.5, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
+    // Bounce light: a grid of irradiance probes (three.js LightProbeGridWebGL,
+    // L2 spherical harmonics) over the hall. Each probe renders a tiny
+    // cubemap of the lit room, so light that lands on the floor, deck,
+    // podium or walls comes back off them in their colour onto everything
+    // near. A few probes are refreshed every frame, so the bounce follows
+    // the show without stalling a laptop GPU.
+    const STAGE3D_PROBES = { x: 8, y: 3, z: 10 };
+    const STAGE3D_PROBES_PER_FRAME = 16;
     function stage3dLoadCfg() {
       const cfg = { ...STAGE3D_REAL_DEFAULTS };
       try {
@@ -8024,7 +8028,10 @@
       composer: null,
       bloom: null,
       spots: [],
-      bounces: [],
+      probes: null,
+      probeCursor: 0,
+      bakeScene: null,
+      bakeSpots: [],
       hemi: null,
       glowTex: null,
       on: (() => { try { return localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
@@ -8523,7 +8530,7 @@
       // Real spot lights, reused every frame (a fixed count keeps the
       // shaders from recompiling while lights change).
       stage3d.spots = [];
-      stage3d.bounces = [];
+      stage3dDisposeProbes();
       if (real) {
         for (let i = 0; i < STAGE3D_REAL_SPOTS; i++) {
           const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
@@ -8537,14 +8544,107 @@
           g.add(spot, spot.target);
           stage3d.spots.push(spot);
         }
-        for (let i = 0; i < STAGE3D_BOUNCE_LIGHTS; i++) {
-          const pt = new T.PointLight(0xffffff, 0, 14, 2);
-          g.add(pt);
-          stage3d.bounces.push(pt);
-        }
       }
       stage3d.scene.add(g);
       stage3d.rig = g;
+      if (real) stage3dBuildProbes();
+    }
+
+    // Probe range to refresh this frame: n probes from the cursor, wrapping.
+    function stage3dProbeRange(cursor, total, n) {
+      const start = total > 0 ? ((cursor % total) + total) % total : 0;
+      const count = Math.max(0, Math.min(n, total - start));
+      return { start, count, next: total > 0 ? (start + count) % total : 0 };
+    }
+
+    function stage3dDisposeProbes() {
+      if (stage3d.probes) {
+        if (stage3d.probes.parent) stage3d.probes.parent.remove(stage3d.probes);
+        stage3d.probes.dispose();
+      }
+      stage3d.probes = null;
+      if (stage3d.bakeScene) {
+        stage3d.bakeScene.traverse((o) => { if (o.material && o.userData.bakeCopy) o.material.dispose(); });
+      }
+      stage3d.bakeScene = null;
+      stage3d.bakeSpots = [];
+      stage3d.probeCursor = 0;
+    }
+
+    // The probes look at a light copy of the room: its surfaces (same
+    // colours) and a copy of the 12 lamps, without beams, bodies or the
+    // probes themselves, so each probe capture is a handful of draws.
+    function stage3dBuildProbes() {
+      const T = stage3d.T;
+      if (!T.LightProbeGridWebGL || !stage3d.room) return;
+      const room = seRoom();
+      const floorY = stage3dHallFloorY();
+      const halfW = room.on ? Math.max(room.W, room.hall.width_m) / 2 : room.xHalf + 4;
+      const depth = room.on ? room.D + room.hall.front_m + room.hall.audience_m : room.zMax + 6;
+      const height = 9;
+      const grid = new T.LightProbeGridWebGL(halfW * 2, height, depth, STAGE3D_PROBES.x, STAGE3D_PROBES.y, STAGE3D_PROBES.z);
+      grid.position.set(0, floorY + height / 2, depth / 2);
+      grid.updateMatrixWorld();
+      stage3d.scene.add(grid);
+      stage3d.probes = grid;
+      const bake = new T.Scene();
+      const copy = stage3d.room.clone(true);
+      copy.traverse((o) => {
+        if (o.isMesh && o.material) {
+          o.material = o.material.clone();
+          o.userData.bakeCopy = true;
+          o.castShadow = false;
+        }
+        if (o.isLineSegments) o.visible = false;
+      });
+      bake.add(copy);
+      stage3d.bakeSpots = stage3d.spots.map(() => {
+        const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
+        bake.add(spot, spot.target);
+        return spot;
+      });
+      bake.updateMatrixWorld(true);
+      stage3d.bakeScene = bake;
+      // Compile the probe scene's shaders off the main thread first.
+      stage3d.bakeReady = typeof stage3d.renderer.compileAsync !== "function";
+      if (!stage3d.bakeReady) {
+        stage3d.renderer.compileAsync(bake, stage3d.camera).catch(() => {}).then(() => {
+          if (stage3d.bakeScene === bake) { stage3d.bakeReady = true; requestStageDraw(); }
+        });
+      }
+    }
+
+    // Copy the lamps into the probe scene (scaled by Bounce) and refresh
+    // the next few probes.
+    function stage3dUpdateProbes() {
+      const grid = stage3d.probes;
+      if (!grid || !stage3d.bakeScene || !stage3d.bakeReady) return;
+      const k = stage3d.cfg.bounce;
+      stage3d.bakeSpots.forEach((b, i) => {
+        const s = stage3d.spots[i];
+        if (!s) return;
+        b.position.copy(s.position);
+        b.target.position.copy(s.target.position);
+        b.color.copy(s.color);
+        b.angle = s.angle;
+        b.penumbra = s.penumbra;
+        b.intensity = s.intensity * k;
+        b.updateMatrixWorld();
+        b.target.updateMatrixWorld();
+      });
+      const r = STAGE3D_PROBES;
+      const range = stage3dProbeRange(stage3d.probeCursor, r.x * r.y * r.z, STAGE3D_PROBES_PER_FRAME);
+      if (!range.count) return;
+      try {
+        grid.bake(stage3d.renderer, stage3d.bakeScene, {
+          start: range.start, count: range.count, cubemapSize: 8, near: 0.1, far: 60
+        });
+      } catch (err) {
+        console.warn("[3D] probe bake failed, bounce off:", err);
+        stage3dDisposeProbes();
+        return;
+      }
+      stage3d.probeCursor = range.next;
     }
 
     function stage3dResize(canvas) {
@@ -8572,8 +8672,18 @@
       }
     }
 
-    // Realistic surfaces: the dark-theme colours lifted so real light shows.
+    // Realistic surfaces: real-world colours (albedo) for the hall, so light
+    // that lands on them can bounce. Plain mode keeps its dark-theme tones.
+    const STAGE3D_REAL_ALBEDO = {
+      0x14151b: 0x8a7a66, // hall floor: light wood / vinyl
+      0x1c1d24: 0x3a3836, // stage deck: worn dark paint
+      0x0b0c11: 0x8c867c, // back wall: painted plaster
+      0x0a0b0f: 0x7d776e, // side walls
+      0x1a1b22: 0x5a3c3c, // seats: red-brown fabric
+      0x2a2b33: 0x7a5a3c  // podium: wood
+    };
     function stage3dRealTone(hex) {
+      if (hex in STAGE3D_REAL_ALBEDO) return STAGE3D_REAL_ALBEDO[hex];
       const r = Math.min(255, ((hex >> 16) & 255) * 2.4);
       const g = Math.min(255, ((hex >> 8) & 255) * 2.4);
       const b = Math.min(255, (hex & 255) * 2.4);
@@ -8595,8 +8705,7 @@
       }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
       r.toneMappingExposure = cfg.exposure;
-      // Realistic: no house light. The hemisphere carries the bounce
-      // (set per frame in stage3dDraw from the light hitting the floor).
+      // Realistic: no house light, only the rig and its bounce (probes).
       if (stage3d.hemi && !real) {
         stage3d.hemi.color.setHex(0xaab3c8);
         stage3d.hemi.groundColor.setHex(0x101018);
@@ -8665,42 +8774,6 @@
 
     const STAGE3D_SPOT_CD = 16;
 
-    // Fake one-bounce light (no ray tracing): light that lands on the floor
-    // or deck reflects back up in its own colour. A point light just above
-    // each of the brightest landings spills that colour onto nearby walls,
-    // seats and light bodies; the hemisphere's ground colour carries the
-    // rest as a soft fill from below. With the rig off the room is black.
-    function stage3dBounceFill(beams) {
-      let e = 0, r = 0, g = 0, b = 0;
-      for (const beam of beams) {
-        if (!beam.floor) continue;
-        e += beam.intensity;
-        r += beam.r * beam.intensity;
-        g += beam.g * beam.intensity;
-        b += beam.b * beam.intensity;
-      }
-      if (e <= 0) return { energy: 0, r: 0, g: 0, b: 0 };
-      return { energy: e, r: r / e, g: g / e, b: b / e };
-    }
-
-    function stage3dApplyBounce(clusters, beams) {
-      const T = stage3d.T;
-      const k = stage3d.cfg.bounce * stage3d.cfg.lamp;
-      const floorHits = clusters.filter((c) => c.seed.floor).sort((a, b) => b.total - a.total);
-      stage3d.bounces.forEach((pt, i) => {
-        const c = floorHits[i];
-        if (!c || k <= 0) { pt.intensity = 0; return; }
-        pt.position.set(c.seed.end.x, c.seed.end.y + 1.6, c.seed.end.z);
-        pt.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
-        pt.intensity = STAGE3D_BOUNCE_CD * k * c.total;
-      });
-      const fill = stage3dBounceFill(beams);
-      const hemi = stage3d.hemi;
-      if (!hemi) return;
-      hemi.groundColor.setRGB(fill.r / 255, fill.g / 255, fill.b / 255, T.SRGBColorSpace);
-      hemi.color.setRGB(fill.r / 255 * 0.3, fill.g / 255 * 0.3, fill.b / 255 * 0.3, T.SRGBColorSpace);
-      hemi.intensity = k * 0.05 * Math.min(40, fill.energy);
-    }
     const stage3dDown = { x: 0, y: -1, z: 0 };
     function stage3dDraw(now) {
       const canvas = document.getElementById("stage3dCanvas");
@@ -8714,7 +8787,11 @@
       stage3dApplyReal();
       stage3dResize(canvas);
       const roomKey = stage3dRoomKey();
-      if (roomKey !== stage3d.roomKey) { stage3dBuildRoom(); stage3d.roomKey = roomKey; }
+      if (roomKey !== stage3d.roomKey) {
+        stage3dBuildRoom();
+        stage3d.roomKey = roomKey;
+        stage3d.rigKey = ""; // the probes copy the room: rebuild them too
+      }
       const rigKey = stage3dRigKey();
       if (rigKey !== stage3d.rigKey) { stage3dBuildRig(); stage3d.rigKey = rigKey; }
       if (!stage3d.viewSet) stage3dSetView("front");
@@ -8804,7 +8881,8 @@
           const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
           spot.intensity = STAGE3D_SPOT_CD * stage3d.cfg.lamp * c.total * Math.max(1, narrow);
         });
-        stage3dApplyBounce(clusters, litBeams);
+        if (stage3d.hemi) stage3d.hemi.intensity = 0;
+        stage3dUpdateProbes();
       }
       // First Realistic frame: shaders with 12 lamps and shadows can take
       // seconds to compile (Windows / ANGLE), which used to hang the page.

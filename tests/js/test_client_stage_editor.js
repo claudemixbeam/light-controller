@@ -50,7 +50,7 @@ const names = [
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dBounceFill"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
@@ -216,14 +216,20 @@ test("Realistic spots carry the whole rig's light", () => {
   assert.deepStrictEqual(env.stage3dClusterSpots([beam(0, 0, 0)], 12), []);
 });
 
-test("bounce fill follows the light on the floor", () => {
-  const hit = (intensity, r, g, b, floor = true) => ({ floor, intensity, r, g, b });
-  const fill = env.stage3dBounceFill([hit(1, 255, 0, 0), hit(1, 0, 0, 255), hit(5, 0, 255, 0, false)]);
-  near(fill.energy, 2, 1e-9, "only floor hits bounce");
-  near(fill.r, 127.5, 1e-9, "red half");
-  near(fill.b, 127.5, 1e-9, "blue half");
-  near(fill.g, 0, 1e-9, "beam into the air adds nothing");
-  assert.strictEqual(env.stage3dBounceFill([]).energy, 0, "rig off: no bounce, room stays black");
+test("bounce probes refresh in slices that cover the whole grid", () => {
+  const total = 240;
+  const seen = new Array(total).fill(0);
+  let cursor = 0;
+  for (let frame = 0; frame < 15; frame++) {
+    const r = env.stage3dProbeRange(cursor, total, 16);
+    assert.ok(r.count > 0 && r.start + r.count <= total, "range inside the grid");
+    for (let i = r.start; i < r.start + r.count; i++) seen[i]++;
+    cursor = r.next;
+  }
+  assert.ok(seen.every((n) => n === 1), "every probe once per 15 frames");
+  assert.strictEqual(cursor, 0, "wraps to the start");
+  const tail = env.stage3dProbeRange(235, total, 16);
+  assert.deepStrictEqual([tail.start, tail.count, tail.next], [235, 5, 0], "last slice stops at the end");
 });
 
 console.log(`\n${passed} passed`);

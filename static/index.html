@@ -1507,6 +1507,10 @@
     #tab-scenes .scenes-panel[hidden] { display: none; }
     #tab-scenes .looks-panel { flex: 1 1 60%; }
     #tab-scenes #scenesSection { flex: 1 1 40%; }
+    .remote-block { margin-top: 16px; }
+    .remote-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
+    .remote-info p { margin: 8px 0 0; font-size: 12.5px; word-break: break-all; }
+    .remote-info button, #remoteApply button { min-height: 24px; padding: 2px 9px; font-size: 11.5px; margin-left: 6px; }
     .midi-connect { display: flex; align-items: center; gap: 10px; }
     .midi-table { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 12px; }
     .midi-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 8px 4px 0; }
@@ -3756,6 +3760,22 @@
               <span id="restartStatus" class="output-status" role="status"></span>
             </div>
             <p id="restartHint" class="hint">Start the app with <code>python run.py</code> to restart either part from here.</p>
+            <div class="setting-block remote-block">
+              <div class="setting-copy">
+                <h3>Phone remote</h3>
+                <p>A simple page for your phone: Master, Blackout, White, Tap, Flash and Looks. The phone must be on the same Wi-Fi. Only links with the key below get in.</p>
+              </div>
+              <div>
+                <label class="remote-toggle"><input id="remoteLan" type="checkbox" onchange="remoteSetLan(this.checked)"> Let phones on this network connect</label>
+                <div id="remoteInfo" class="remote-info" hidden>
+                  <p>Open on the phone: <span id="remoteUrls" class="mono"></span></p>
+                  <p class="muted">Key <span id="remoteKey" class="mono"></span>
+                    <button type="button" onclick="remoteNewKey()" title="Old links stop working">New key</button></p>
+                </div>
+                <p id="remoteApply" class="hint" hidden>Restart the web server to apply.
+                  <button type="button" onclick="restartWebServer()">Restart web server</button></p>
+              </div>
+            </div>
           </section>
 
           <section id="settingsPane-midi" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-midi" data-settings-pane="midi" hidden>
@@ -4866,6 +4886,7 @@
           looksRender();
           flashRender();
           midiRender();
+          remoteSync(msg.remote);
           const configText = `Config: v${state.config_version || 1}`;
           const cfgBadge = document.getElementById("cfgBadge");
           cfgBadge.textContent = state.config_error ? "Config: problem" : configText;
@@ -6047,6 +6068,34 @@
       const el = document.getElementById("restartStatus");
       if (el) el.textContent = "Restarting engine...";
       sendMsg({ type: "restart_engine" });
+    }
+
+    // ---- Phone remote (/remote; engine set_remote, web.py key gate) ----
+    let remoteServing = null; // host mode the web server started with (this page's view)
+    // Under run.py the web server says what it is serving now.
+    fetch("/_web/status").then((r) => r.ok ? r.json() : null).then((body) => {
+      if (body && body.remote) { remoteServing = { lan: !!body.remote.lan, key: body.remote.key || "" }; remoteSync(state.remote); }
+    }).catch(() => {});
+    function remoteSetLan(on) { sendMsg({ type: "set_remote", lan: !!on }); }
+    function remoteNewKey() { sendMsg({ type: "set_remote", lan: true, new_key: true }); }
+    function remoteSync(info) {
+      if (!info || typeof info !== "object") return;
+      if (remoteServing === null) remoteServing = { lan: !!info.lan, key: info.key || "" };
+      const box = document.getElementById("remoteLan");
+      if (box) box.checked = !!info.lan;
+      const panel = document.getElementById("remoteInfo");
+      if (panel) panel.hidden = !info.lan;
+      const urls = document.getElementById("remoteUrls");
+      if (urls) {
+        const list = Array.isArray(info.urls) ? info.urls : [];
+        urls.innerHTML = list.length
+          ? list.map((u) => `<a href="${looksEsc(u)}" target="_blank" rel="noopener">${looksEsc(u)}</a>`).join("<br>")
+          : "no network address found";
+      }
+      const key = document.getElementById("remoteKey");
+      if (key) key.textContent = info.key || "";
+      const apply = document.getElementById("remoteApply");
+      if (apply) apply.hidden = !(remoteServing.lan !== !!info.lan || remoteServing.key !== (info.key || ""));
     }
 
     async function restartWebServer() {

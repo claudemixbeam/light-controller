@@ -5,6 +5,7 @@ import ctypes
 import json
 import math
 import os
+import secrets
 import threading
 import time
 import traceback
@@ -167,7 +168,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # "port" is the web UI. With run.py the DMX engine (this file) runs on
     # its own local "engine_port" and web.py serves the UI and relays to it,
     # so either one can restart while the other keeps working.
-    "server": {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True},
+    # remote_key: other devices on the network (the phone remote) must bring
+    # it; empty means they are refused. host 0.0.0.0 lets them reach the UI.
+    "server": {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True, "remote_key": ""},
     "qlc": {
         "ws_url": "ws://127.0.0.1:9999/qlcplusWS",
         "reconnect_interval_sec": 2.0,
@@ -3736,6 +3739,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_source": state.config_source,
         "config_error": state.config_error,
         "looks": looks_payload(),
+        "remote": remote_payload(),
         "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
@@ -4019,9 +4023,58 @@ async def serve_vendor(name: str):
     return webstatic.vendor_response(name)
 
 
+# Same gate as web.py, for `python app.py` on its own (the engine behind
+# web.py only listens on 127.0.0.1, so it never sees another device).
+app.add_middleware(
+    webstatic.RemoteKeyGate,
+    get_key=lambda: str(state.config.get("server", {}).get("remote_key") or ""),
+)
+
+
 @app.get("/")
 async def serve_dashboard():
     return webstatic.dashboard_response()
+
+
+@app.get("/remote")
+async def serve_remote():
+    return webstatic.remote_response()
+
+
+_REMOTE_IPS: tuple[float, list[str]] = (-1e9, [])
+
+
+def remote_ips() -> list[str]:
+    """This computer's LAN addresses, looked up at most every 30 s (a
+    snapshot goes out often and the lookup can be slow on Windows)."""
+    global _REMOTE_IPS
+    now = time.monotonic()
+    if now - _REMOTE_IPS[0] > 30.0:
+        _REMOTE_IPS = (now, [ip for ip in universe_io.local_ipv4_addresses() if not ip.startswith("127.")])
+    return _REMOTE_IPS[1]
+
+
+def remote_payload() -> dict[str, Any]:
+    """Phone remote settings for Settings > Connection."""
+    srv = state.config.get("server", {})
+    lan = str(srv.get("host", "127.0.0.1")) in ("0.0.0.0", "::", "")
+    key = str(srv.get("remote_key") or "")
+    port = int(srv.get("port", 8000))
+    urls = (
+        [f"http://{ip}:{port}/remote?key={key}" for ip in remote_ips()]
+        if lan and key else []
+    )
+    return {"lan": lan, "key": key, "urls": urls, "supervised": SUPERVISED}
+
+
+def set_remote_access(lan: bool, new_key: bool = False) -> dict[str, Any]:
+    """Open or close the web UI to the network; a new key locks out old links."""
+    srv = state.config.setdefault("server", {})
+    srv["host"] = "0.0.0.0" if lan else "127.0.0.1"
+    if lan and (new_key or not srv.get("remote_key")):
+        srv["remote_key"] = f"{secrets.randbelow(10**6):06d}"
+    state.persist_runtime_to_config()
+    return remote_payload()
 
 
 @app.get("/api/state")
@@ -4757,6 +4810,12 @@ async def dashboard_ws(ws: WebSocket):
                     result = await handle_look_message(mtype, msg)
                     await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
                     if result.get("ok"):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "set_remote":
+                    if isinstance(msg.get("lan"), bool):
+                        result = set_remote_access(msg["lan"], bool(msg.get("new_key")))
+                        await ws.send_text(json.dumps({"type": "remote_result", "ok": True, **result}))
                         await ui_hub.broadcast(get_full_snapshot())
 
                 elif mtype == "flash":

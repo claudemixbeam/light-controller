@@ -1,0 +1,88 @@
+"""Phone remote: the LAN key gate, the /remote page and the engine setting."""
+
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import app
+import webstatic
+
+
+async def inner(scope, receive, send):
+    if scope["type"] == "websocket":
+        await send({"type": "websocket.accept"})
+        return
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b"ok"})
+
+
+def call(scope, key="123456"):
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        sent.append(message)
+
+    gate = webstatic.RemoteKeyGate(inner, get_key=lambda: key)
+    asyncio.run(gate(scope, receive, send))
+    return sent
+
+
+def http(client, query=b"", cookie=None):
+    headers = [(b"cookie", cookie.encode())] if cookie else []
+    return {"type": "http", "client": (client, 5000), "query_string": query, "headers": headers,
+            "method": "GET", "path": "/remote"}
+
+
+class GateTests(unittest.TestCase):
+    def test_this_computer_is_always_let_in(self):
+        self.assertEqual(call(http("127.0.0.1"), key="")[0]["status"], 200)
+
+    def test_other_devices_need_the_key(self):
+        self.assertEqual(call(http("192.168.1.20"))[0]["status"], 403)
+        self.assertEqual(call(http("192.168.1.20", b"key=999999"))[0]["status"], 403)
+        ok = call(http("192.168.1.20", b"key=123456"))
+        self.assertEqual(ok[0]["status"], 200)
+        cookies = [v for k, v in ok[0]["headers"] if k == b"set-cookie"]
+        self.assertTrue(cookies and cookies[0].startswith(b"lc_remote=123456"))
+        self.assertEqual(call(http("192.168.1.20", cookie="a=1; lc_remote=123456"))[0]["status"], 200)
+
+    def test_no_key_refuses_everyone_else(self):
+        self.assertEqual(call(http("192.168.1.20", b"key="), key="")[0]["status"], 403)
+
+    def test_websocket_without_key_is_closed(self):
+        ws = {"type": "websocket", "client": ("10.0.0.5", 1), "query_string": b"", "headers": []}
+        self.assertEqual(call(ws)[0]["type"], "websocket.close")
+        ws["headers"] = [(b"cookie", b"lc_remote=123456")]
+        self.assertEqual(call(ws)[0]["type"], "websocket.accept")
+
+
+class RemoteSettingTests(unittest.TestCase):
+    def test_turning_on_sets_host_and_a_key(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(app, "CONFIG_FILE", Path(tmp) / "config.json"), \
+                mock.patch.dict(app.state.config, {"server": dict(app.DEFAULT_CONFIG["server"])}), \
+                mock.patch.object(app, "remote_ips", lambda: ["192.168.1.9"]):
+            info = app.set_remote_access(True)
+            self.assertTrue(info["lan"])
+            self.assertRegex(info["key"], r"^\d{6}$")
+            self.assertEqual(info["urls"], [f"http://192.168.1.9:8000/remote?key={info['key']}"])
+            again = app.set_remote_access(True)
+            self.assertEqual(again["key"], info["key"])
+            off = app.set_remote_access(False)
+            self.assertFalse(off["lan"])
+            self.assertEqual(off["urls"], [])
+            self.assertEqual(app.state.config["server"]["host"], "127.0.0.1")
+
+    def test_remote_page_is_served(self):
+        self.assertEqual(webstatic.remote_response().status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

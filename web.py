@@ -49,7 +49,7 @@ ENGINE_HTTP_TIMEOUT_SEC = 10.0
 # step this soon keeps the API's "restarting" answer and the page's reconnect
 # to a restarted engine quick.
 ENGINE_CONNECT_TIMEOUT_SEC = 0.5
-SERVER_DEFAULTS = {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True}
+SERVER_DEFAULTS = {"host": "127.0.0.1", "port": 8000, "engine_port": 8001, "open_browser": True, "remote_key": ""}
 
 ENGINE_PORT = SERVER_DEFAULTS["engine_port"]
 WEB_SERVER: Any = None
@@ -84,6 +84,16 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Light Controller web", lifespan=lifespan)
+# Phone remote: devices other than this computer need server.remote_key
+# (read at start; changing it restarts the web server).
+REMOTE_KEY = ""
+SERVING_HOST = "127.0.0.1"
+app.add_middleware(webstatic.RemoteKeyGate, get_key=lambda: REMOTE_KEY)
+
+
+@app.get("/remote")
+async def serve_remote():
+    return webstatic.remote_response()
 
 
 @app.get("/")
@@ -108,7 +118,12 @@ async def web_status():
         engine = True
     except (OSError, http.client.HTTPException):
         engine = False
-    return JSONResponse({"web": True, "engine": engine, "supervised": SUPERVISED})
+    return JSONResponse({
+        "web": True, "engine": engine, "supervised": SUPERVISED,
+        # What this server started with (the phone remote needs a restart
+        # to follow a changed setting).
+        "remote": {"lan": SERVING_HOST in ("0.0.0.0", "::", ""), "key": REMOTE_KEY},
+    })
 
 
 @app.post("/_web/restart")
@@ -267,7 +282,7 @@ async def proxy_ws(ws: WebSocket) -> None:
 
 
 def main() -> None:
-    global ENGINE_PORT, WEB_SERVER
+    global ENGINE_PORT, WEB_SERVER, REMOTE_KEY, SERVING_HOST
     parser = argparse.ArgumentParser(description="Light Controller web server")
     parser.add_argument("--port", type=int, default=None, help="web UI port (default server.port)")
     parser.add_argument("--engine-port", type=int, default=None, help="engine port (default server.engine_port)")
@@ -275,10 +290,13 @@ def main() -> None:
     args = parser.parse_args()
     srv = read_server_config()
     ENGINE_PORT = int(args.engine_port or srv["engine_port"])
+    REMOTE_KEY = str(srv.get("remote_key") or "")
     host = str(srv["host"])
+    SERVING_HOST = host
     port = int(args.port or srv["port"])
     if srv.get("open_browser", True) and not args.no_browser and not os.environ.get("LC_NO_BROWSER"):
-        threading.Timer(1.0, lambda: webbrowser.open(f"http://{host}:{port}")).start()
+        local = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+        threading.Timer(1.0, lambda: webbrowser.open(f"http://{local}:{port}")).start()
     print(f"[Web] Dashboard on http://{host}:{port} (engine on port {ENGINE_PORT})")
     config = uvicorn.Config(
         app,

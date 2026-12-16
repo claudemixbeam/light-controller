@@ -122,3 +122,89 @@ def quiet_connection_resets(loop: asyncio.AbstractEventLoop | None = None) -> No
             the_loop.default_exception_handler(context)
 
     loop.set_exception_handler(handler)
+
+
+# ---------------------------------------------------------------------------
+# Phone remote: /remote page and the LAN key gate
+# ---------------------------------------------------------------------------
+
+REMOTE_COOKIE = "lc_remote"
+
+
+def remote_response() -> Response:
+    path = static_file_path("remote.html")
+    if path is None:
+        return Response("remote.html missing", status_code=404)
+    return FileResponse(path, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
+def _is_loopback(host: str | None) -> bool:
+    return host in ("127.0.0.1", "::1", "localhost") or bool(host and host.startswith("127."))
+
+
+def _query_key(scope: dict[str, Any]) -> str | None:
+    from urllib.parse import parse_qs
+
+    raw = scope.get("query_string", b"").decode("latin-1")
+    values = parse_qs(raw).get("key")
+    return values[0] if values else None
+
+
+def _cookie_key(scope: dict[str, Any]) -> str | None:
+    for name, value in scope.get("headers", []):
+        if name == b"cookie":
+            for part in value.decode("latin-1").split(";"):
+                key, _, val = part.strip().partition("=")
+                if key == REMOTE_COOKIE:
+                    return val
+    return None
+
+
+class RemoteKeyGate:
+    """ASGI middleware: other devices on the network need the remote key.
+
+    This computer (loopback) is always let in. Anyone else must bring the
+    key once as ``?key=...`` (the link shown in Settings > Connection), which
+    is then kept as a cookie for the page, its socket and its API calls.
+    With no key set, other devices are refused outright.
+    """
+
+    def __init__(self, app: Any, get_key: Any) -> None:
+        self.app = app
+        self.get_key = get_key
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client") or (None, None)
+        if _is_loopback(client[0]):
+            await self.app(scope, receive, send)
+            return
+        key = str(self.get_key() or "")
+        given = _query_key(scope)
+        ok = bool(key) and (given == key or _cookie_key(scope) == key)
+        if not ok:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 4403})
+                return
+            response = Response(
+                "This Light Controller needs the remote link from Settings > Connection.",
+                status_code=403,
+                media_type="text/plain",
+            )
+            await response(scope, receive, send)
+            return
+        if given == key and scope["type"] == "http":
+            cookie = f"{REMOTE_COOKIE}={key}; Path=/; Max-Age=31536000; SameSite=Strict; HttpOnly"
+
+            async def send_with_cookie(message: dict[str, Any]) -> None:
+                if message.get("type") == "http.response.start":
+                    headers = list(message.get("headers", []))
+                    headers.append((b"set-cookie", cookie.encode("latin-1")))
+                    message = {**message, "headers": headers}
+                await send(message)
+
+            await self.app(scope, receive, send_with_cookie)
+            return
+        await self.app(scope, receive, send)

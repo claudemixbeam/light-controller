@@ -116,6 +116,44 @@ class _FramelessWindow:
         self._restore_bounds: tuple[int, int, int, int] | None = None
         self._min_size: tuple[int, int] = (MIN_WIDTH, MIN_HEIGHT)
 
+    # -- window style (shared by both windows) ---------------------------
+    def _attach_window(self, window) -> None:
+        """Bind ``window`` and give it the app's frameless look."""
+        self._window = window
+        try:
+            window.events.shown += self._on_shown
+            window.events.maximized += self._on_native_maximized
+            window.events.restored += self._on_native_restored
+        except Exception:
+            pass
+
+    def _on_shown(self) -> None:
+        self._round_corners()
+
+    def _round_corners(self) -> None:
+        """Windows 11 rounded corners, like a normal window (DWMWCP_ROUND).
+
+        A frameless WinForms window is square by default; the main window
+        always got this on ``shown``. Harmless to call more than once.
+        """
+        hwnd = self._hwnd()
+        if hwnd:
+            try:
+                import ctypes
+
+                pref = ctypes.c_int(2)  # DWMWCP_ROUND
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+            except Exception:
+                pass
+
+    def _on_native_maximized(self) -> None:
+        if self._hwnd() is None:
+            self._maximized = True
+
+    def _on_native_restored(self) -> None:
+        if self._hwnd() is None:
+            self._maximized = False
+
     # -- helpers ---------------------------------------------------------
     def _hwnd(self) -> int | None:
         return _window_hwnd(self._window)
@@ -273,35 +311,13 @@ class WindowApi(_FramelessWindow):
         self._popout_lock = threading.Lock()
 
     def _attach(self, window) -> None:
-        self._window = window
+        self._attach_window(window)
         try:
-            window.events.shown += self._on_shown
-            window.events.maximized += self._on_native_maximized
-            window.events.restored += self._on_native_restored
             window.events.closed += self._on_main_closed
         except Exception:
             pass
 
     # -- events ----------------------------------------------------------
-    def _on_shown(self) -> None:
-        hwnd = self._hwnd()
-        if hwnd:
-            try:
-                import ctypes
-
-                pref = ctypes.c_int(2)  # DWMWCP_ROUND
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
-            except Exception:
-                pass
-
-    def _on_native_maximized(self) -> None:
-        if self._hwnd() is None:
-            self._maximized = True
-
-    def _on_native_restored(self) -> None:
-        if self._hwnd() is None:
-            self._maximized = False
-
     def _on_popout_closed(self) -> None:
         with self._popout_lock:
             self._popout = None
@@ -450,7 +466,13 @@ class _PopoutWindow(_FramelessWindow):
         self._min_size = POPOUT_MIN_SIZE
 
     def _bind(self, window) -> None:
-        self._window = window
+        """Same look as the main window (rounded corners, maximize state).
+
+        On Windows ``create_window`` only returns once the window is shown,
+        so the ``shown`` event has already fired: round the corners now too.
+        """
+        self._attach_window(window)
+        self._round_corners()
 
     def jump_to_desk(self, fixture_id: str) -> bool:
         return self._owner.jump_to_desk(fixture_id)

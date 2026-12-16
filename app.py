@@ -4157,6 +4157,24 @@ async def api_blackout(universe: int):
     return {"ok": True, "universe": target}
 
 
+# Bad UI messages per socket in the last WS_ERROR_WINDOW_SEC; a client past
+# the limit is dropped (it is looping on something broken).
+WS_ERROR_WINDOW_SEC = 10.0
+WS_ERROR_LIMIT = 50
+_ws_errors: dict[int, list[float]] = {}
+
+
+def note_ws_message_error(ws: Any, raw: str, exc: BaseException) -> bool:
+    """Log one bad message; False once this socket sent too many to keep."""
+    now = time.monotonic()
+    stamps = [t for t in _ws_errors.get(id(ws), []) if now - t < WS_ERROR_WINDOW_SEC]
+    stamps.append(now)
+    _ws_errors[id(ws)] = stamps
+    if len(stamps) <= 3 or len(stamps) % 10 == 0:
+        print(f"[WS] Ignored a bad message ({type(exc).__name__}: {exc}): {raw[:120]!r}")
+    return len(stamps) <= WS_ERROR_LIMIT
+
+
 @app.websocket("/ws")
 async def dashboard_ws(ws: WebSocket):
     await ui_hub.connect(ws)
@@ -4165,504 +4183,520 @@ async def dashboard_ws(ws: WebSocket):
         await ws.send_text(json.dumps(get_full_snapshot()))
         while True:
             raw = await ws.receive_text()
-            msg = json.loads(raw)
-            mtype = msg.get("type")
+            try:
+                msg = json.loads(raw)
+                mtype = msg.get("type")
 
-            if mtype == "client_perf" and APP_PERF:
-                try:
-                    cp = {k: float(msg.get(k, 0) or 0) for k in (
-                        "b_rate", "gap_mean", "gap_std", "gap_max", "r_rate",
-                        "apply_rate", "apply_avg", "apply_max", "long_rate",
-                        "long_max", "writes_rate",
-                    )}
-                except (TypeError, ValueError):
-                    cp = None
-                if cp is not None:
-                    print(
-                        f"[ClientPerf] tab={str(msg.get('tab', '?'))[:8]} "
-                        f"vis={str(msg.get('vis', '?'))[:8]} "
-                        f"focus={bool(msg.get('focus'))} "
-                        f"B/s={cp['b_rate']:.1f} "
-                        f"gaps={cp['gap_mean']:.1f}/{cp['gap_std']:.1f}/{cp['gap_max']:.0f}ms "
-                        f"R/s={cp['r_rate']:.1f} apply/s={cp['apply_rate']:.1f} "
-                        f"({cp['apply_avg']:.2f}/{cp['apply_max']:.2f}ms) "
-                        f"long/s={cp['long_rate']:.1f} max={cp['long_max']:.0f}ms "
-                        f"writes/s={cp['writes_rate']:.0f}"
-                    )
+                if mtype == "client_perf" and APP_PERF:
+                    try:
+                        cp = {k: float(msg.get(k, 0) or 0) for k in (
+                            "b_rate", "gap_mean", "gap_std", "gap_max", "r_rate",
+                            "apply_rate", "apply_avg", "apply_max", "long_rate",
+                            "long_max", "writes_rate",
+                        )}
+                    except (TypeError, ValueError):
+                        cp = None
+                    if cp is not None:
+                        print(
+                            f"[ClientPerf] tab={str(msg.get('tab', '?'))[:8]} "
+                            f"vis={str(msg.get('vis', '?'))[:8]} "
+                            f"focus={bool(msg.get('focus'))} "
+                            f"B/s={cp['b_rate']:.1f} "
+                            f"gaps={cp['gap_mean']:.1f}/{cp['gap_std']:.1f}/{cp['gap_max']:.0f}ms "
+                            f"R/s={cp['r_rate']:.1f} apply/s={cp['apply_rate']:.1f} "
+                            f"({cp['apply_avg']:.2f}/{cp['apply_max']:.2f}ms) "
+                            f"long/s={cp['long_rate']:.1f} max={cp['long_max']:.0f}ms "
+                            f"writes/s={cp['writes_rate']:.0f}"
+                        )
 
-            elif mtype == "node_select_preview":
-                now_preview = time.monotonic()
-                preview_times[:] = [
-                    stamp for stamp in preview_times if now_preview - stamp < 1.0
-                ]
-                if len(preview_times) < 20:
-                    preview_times.append(now_preview)
-                    req = msg.get("req")
-                    universe = msg.get("universe")
-                    channel = msg.get("channel")
-                    if not isinstance(universe, str) or not isinstance(channel, str):
-                        result = {
-                            "ok": False,
-                            "errors": {
-                                "universe": None if isinstance(universe, str) else "must be text",
-                                "channel": None if isinstance(channel, str) else "must be text",
-                            },
-                            "count": 0,
-                            "summary": "",
-                        }
-                    else:
-                        try:
-                            limit_from = int(msg.get("limit_from", 1))
-                            limit_to = int(msg.get("limit_to", 512))
-                        except (TypeError, ValueError):
-                            limit_from, limit_to = 1, 512
-                        try:
-                            result = nodegraph.preview_selection(
-                                universe, channel, limit_from, limit_to
-                            )
-                        except Exception as exc:
+                elif mtype == "node_select_preview":
+                    now_preview = time.monotonic()
+                    preview_times[:] = [
+                        stamp for stamp in preview_times if now_preview - stamp < 1.0
+                    ]
+                    if len(preview_times) < 20:
+                        preview_times.append(now_preview)
+                        req = msg.get("req")
+                        universe = msg.get("universe")
+                        channel = msg.get("channel")
+                        if not isinstance(universe, str) or not isinstance(channel, str):
                             result = {
                                 "ok": False,
-                                "errors": {"universe": str(exc), "channel": str(exc)},
+                                "errors": {
+                                    "universe": None if isinstance(universe, str) else "must be text",
+                                    "channel": None if isinstance(channel, str) else "must be text",
+                                },
                                 "count": 0,
                                 "summary": "",
                             }
-                    try:
-                        await ws.send_text(json.dumps({
-                            "type": "node_select_preview",
-                            "req": req,
-                            **result,
-                        }))
-                    except Exception:
-                        pass
+                        else:
+                            try:
+                                limit_from = int(msg.get("limit_from", 1))
+                                limit_to = int(msg.get("limit_to", 512))
+                            except (TypeError, ValueError):
+                                limit_from, limit_to = 1, 512
+                            try:
+                                result = nodegraph.preview_selection(
+                                    universe, channel, limit_from, limit_to
+                                )
+                            except Exception as exc:
+                                result = {
+                                    "ok": False,
+                                    "errors": {"universe": str(exc), "channel": str(exc)},
+                                    "count": 0,
+                                    "summary": "",
+                                }
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_select_preview",
+                                "req": req,
+                                **result,
+                            }))
+                        except Exception:
+                            pass
 
-            elif mtype == "upload_config":
-                raw_json = str(msg.get("raw_json", ""))
-                filename = str(msg.get("filename", "config.json"))
-                persist = bool(msg.get("persist", True))
-                ok, err = state.apply_uploaded_config(raw_json, filename=filename, persist_to_disk=persist)
-                await ws.send_text(json.dumps({
-                    "type": "config_upload_result",
-                    "ok": ok,
-                    "filename": filename,
-                    "version": state.config_version,
-                    "error": err,
-                }))
-                if ok:
-                    await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "set_channels":
-                pairs = [(int(u["channel"]), int(u["value"])) for u in msg.get("updates", [])]
-                # A fader moved during a Look fade: the desk wins that channel.
-                state.look_player.touch([ch for ch, _val in pairs])
-                for ch, val in pairs:
-                    state.set_manual_channel(ch, val)
-
-            elif mtype == "release_channels":
-                try:
-                    channels = [int(ch) for ch in msg.get("channels", [])]
-                except (TypeError, ValueError):
-                    channels = []
-                state.look_player.touch(channels)
-                zeros = state.release_manual_channels(channels)
-                if zeros:
-                    async with qlc.frame_lock:
-                        await qlc.set_channels(zeros)
-
-            elif mtype == "set_aim":
-                # Validation lives in AimState: bad input is ignored, never fatal.
-                before_aim = state.aim.snapshot()
-                if state.aim.set(
-                    msg.get("mode"),
-                    msg.get("u"),
-                    msg.get("v"),
-                    aim.target_bounds(state.aim_config),
-                ):
-                    after_aim = state.aim.snapshot()
-                    if after_aim["mode"] != before_aim["mode"]:
-                        vlog(
-                            1,
-                            f"[Aim] mode {before_aim['mode']} -> {after_aim['mode']} "
-                            f"target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
-                            "aim_mode",
-                        )
-                    elif (after_aim["u"], after_aim["v"]) != (before_aim["u"], before_aim["v"]):
-                        vlog(
-                            1,
-                            f"[Aim] target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
-                            "aim_target",
-                        )
-                else:
-                    vlog(
-                        1,
-                        f"[Aim] rejected set_aim mode={msg.get('mode')!r} "
-                        f"u={msg.get('u')!r} v={msg.get('v')!r}",
-                        "aim_reject",
-                    )
-
-            elif mtype == "aim_calibrate":
-                # Read-only: solve and reply, never touch the fixture or config.
-                await ws.send_text(json.dumps(aim_calibrate_reply(msg)))
-
-            elif mtype == "set_spectrum":
-                enabled = msg.get("enabled")
-                if isinstance(enabled, bool):
-                    ui_hub.set_spectrum(ws, enabled)
-
-            elif mtype == "set_ml":
-                apply_ml_settings(msg)
-                await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "set_node_graph":
-                try:
-                    state.nodes.set_graph(msg.get("graph"))
+                elif mtype == "upload_config":
+                    raw_json = str(msg.get("raw_json", ""))
+                    filename = str(msg.get("filename", "config.json"))
+                    persist = bool(msg.get("persist", True))
+                    ok, err = state.apply_uploaded_config(raw_json, filename=filename, persist_to_disk=persist)
                     await ws.send_text(json.dumps({
-                        "type": "node_graph_result",
-                        "ok": True,
-                        "error": None,
-                        "graph_rev": state.nodes.graph_rev,
+                        "type": "config_upload_result",
+                        "ok": ok,
+                        "filename": filename,
+                        "version": state.config_version,
+                        "error": err,
                     }))
-                    changed = json.dumps({
-                        "type": "node_graph_changed",
-                        "graph_rev": state.nodes.graph_rev,
-                    })
-                    for client in list(ui_hub.clients):
-                        if client is ws:
-                            continue
-                        try:
-                            await client.send_text(changed)
-                        except Exception:
-                            pass
-                except Exception as exc:
-                    try:
-                        await ws.send_text(json.dumps({
-                            "type": "node_graph_result",
-                            "ok": False,
-                            "error": str(exc),
-                            "graph_rev": state.nodes.graph_rev,
-                        }))
-                    except Exception:
-                        pass
+                    if ok:
+                        await ui_hub.broadcast(get_full_snapshot())
 
-            elif mtype == "set_node_param":
-                try:
-                    value = state.nodes.set_param(
-                        msg.get("id"),
-                        msg.get("key"),
-                        msg.get("value"),
-                    )
-                    updated = json.dumps({
-                        "type": "node_param",
-                        "id": msg.get("id"),
-                        "key": msg.get("key"),
-                        "value": value,
-                    })
-                    for client in list(ui_hub.clients):
-                        if client is ws:
-                            continue
-                        try:
-                            await client.send_text(updated)
-                        except Exception:
-                            pass
-                except Exception as exc:
-                    try:
-                        await ws.send_text(json.dumps({
-                            "type": "node_graph_result",
-                            "ok": False,
-                            "error": str(exc),
-                            "graph_rev": state.nodes.graph_rev,
-                        }))
-                    except Exception:
-                        pass
+                elif mtype == "set_channels":
+                    pairs = [(int(u["channel"]), int(u["value"])) for u in msg.get("updates", [])]
+                    # A fader moved during a Look fade: the desk wins that channel.
+                    state.look_player.touch([ch for ch, _val in pairs])
+                    for ch, val in pairs:
+                        state.set_manual_channel(ch, val)
 
-            elif mtype == "set_nodes_enabled":
-                try:
+                elif mtype == "release_channels":
+                    try:
+                        channels = [int(ch) for ch in msg.get("channels", [])]
+                    except (TypeError, ValueError):
+                        channels = []
+                    state.look_player.touch(channels)
+                    zeros = state.release_manual_channels(channels)
+                    if zeros:
+                        async with qlc.frame_lock:
+                            await qlc.set_channels(zeros)
+
+                elif mtype == "set_aim":
+                    # Validation lives in AimState: bad input is ignored, never fatal.
+                    before_aim = state.aim.snapshot()
+                    if state.aim.set(
+                        msg.get("mode"),
+                        msg.get("u"),
+                        msg.get("v"),
+                        aim.target_bounds(state.aim_config),
+                    ):
+                        after_aim = state.aim.snapshot()
+                        if after_aim["mode"] != before_aim["mode"]:
+                            vlog(
+                                1,
+                                f"[Aim] mode {before_aim['mode']} -> {after_aim['mode']} "
+                                f"target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
+                                "aim_mode",
+                            )
+                        elif (after_aim["u"], after_aim["v"]) != (before_aim["u"], before_aim["v"]):
+                            vlog(
+                                1,
+                                f"[Aim] target ({after_aim['u']:.3f}, {after_aim['v']:.3f})",
+                                "aim_target",
+                            )
+                    else:
+                        vlog(
+                            1,
+                            f"[Aim] rejected set_aim mode={msg.get('mode')!r} "
+                            f"u={msg.get('u')!r} v={msg.get('v')!r}",
+                            "aim_reject",
+                        )
+
+                elif mtype == "aim_calibrate":
+                    # Read-only: solve and reply, never touch the fixture or config.
+                    await ws.send_text(json.dumps(aim_calibrate_reply(msg)))
+
+                elif mtype == "set_spectrum":
                     enabled = msg.get("enabled")
-                    if not isinstance(enabled, bool):
-                        raise ValueError("enabled must be true or false")
-                    state.nodes.set_enabled(enabled)
-                except Exception as exc:
+                    if isinstance(enabled, bool):
+                        ui_hub.set_spectrum(ws, enabled)
+
+                elif mtype == "set_ml":
+                    apply_ml_settings(msg)
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "set_node_graph":
                     try:
+                        state.nodes.set_graph(msg.get("graph"))
                         await ws.send_text(json.dumps({
                             "type": "node_graph_result",
-                            "ok": False,
-                            "error": str(exc),
+                            "ok": True,
+                            "error": None,
                             "graph_rev": state.nodes.graph_rev,
                         }))
-                    except Exception:
-                        pass
+                        changed = json.dumps({
+                            "type": "node_graph_changed",
+                            "graph_rev": state.nodes.graph_rev,
+                        })
+                        for client in list(ui_hub.clients):
+                            if client is ws:
+                                continue
+                            try:
+                                await client.send_text(changed)
+                            except Exception:
+                                pass
+                    except Exception as exc:
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_graph_result",
+                                "ok": False,
+                                "error": str(exc),
+                                "graph_rev": state.nodes.graph_rev,
+                            }))
+                        except Exception:
+                            pass
 
-            elif mtype == "node_button":
-                try:
-                    node_id = msg.get("id")
-                    down = msg.get("down")
-                    if isinstance(node_id, bool) or not isinstance(node_id, int):
-                        raise ValueError("id must be an integer")
-                    if not isinstance(down, bool):
-                        raise ValueError("down must be true or false")
-                    state.nodes.buttons[node_id] = down
-                except Exception as exc:
+                elif mtype == "set_node_param":
+                    try:
+                        value = state.nodes.set_param(
+                            msg.get("id"),
+                            msg.get("key"),
+                            msg.get("value"),
+                        )
+                        updated = json.dumps({
+                            "type": "node_param",
+                            "id": msg.get("id"),
+                            "key": msg.get("key"),
+                            "value": value,
+                        })
+                        for client in list(ui_hub.clients):
+                            if client is ws:
+                                continue
+                            try:
+                                await client.send_text(updated)
+                            except Exception:
+                                pass
+                    except Exception as exc:
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_graph_result",
+                                "ok": False,
+                                "error": str(exc),
+                                "graph_rev": state.nodes.graph_rev,
+                            }))
+                        except Exception:
+                            pass
+
+                elif mtype == "set_nodes_enabled":
+                    try:
+                        enabled = msg.get("enabled")
+                        if not isinstance(enabled, bool):
+                            raise ValueError("enabled must be true or false")
+                        state.nodes.set_enabled(enabled)
+                    except Exception as exc:
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_graph_result",
+                                "ok": False,
+                                "error": str(exc),
+                                "graph_rev": state.nodes.graph_rev,
+                            }))
+                        except Exception:
+                            pass
+
+                elif mtype == "node_button":
+                    try:
+                        node_id = msg.get("id")
+                        down = msg.get("down")
+                        if isinstance(node_id, bool) or not isinstance(node_id, int):
+                            raise ValueError("id must be an integer")
+                        if not isinstance(down, bool):
+                            raise ValueError("down must be true or false")
+                        state.nodes.buttons[node_id] = down
+                    except Exception as exc:
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_graph_result",
+                                "ok": False,
+                                "error": str(exc),
+                                "graph_rev": state.nodes.graph_rev,
+                            }))
+                        except Exception:
+                            pass
+
+                elif mtype == "get_node_graph":
                     try:
                         await ws.send_text(json.dumps({
-                            "type": "node_graph_result",
-                            "ok": False,
-                            "error": str(exc),
+                            "type": "node_graph",
+                            "graph": state.nodes.graph,
                             "graph_rev": state.nodes.graph_rev,
                         }))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        try:
+                            await ws.send_text(json.dumps({
+                                "type": "node_graph_result",
+                                "ok": False,
+                                "error": str(exc),
+                                "graph_rev": state.nodes.graph_rev,
+                            }))
+                        except Exception:
+                            pass
 
-            elif mtype == "get_node_graph":
-                try:
+                elif mtype == "blackout":
+                    state.set_audio_enabled(False, blackout=True)
+                    univ = clamp_universe(int(msg.get("universe", 1)))
+                    count = blackout_channel_count(
+                        univ,
+                        state.fixtures,
+                        int(state.config["qlc"].get("blackout_channels", 64)),
+                    )
+                    offset = (univ - 1) * 512
+                    zeros = [(offset + i + 1, 0) for i in range(count)]
+                    async with qlc.frame_lock:
+                        zeros.extend(state.take_raw_dmx_release())
+                        state.look_player.cancel()
+                        state.manual_channels.clear()
+                        state.clear_white_universe(univ)
+                        await qlc.set_channels(zeros, force=True)
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "all_white":
+                    # Explicit boolean: idempotent, safe with several clients.
+                    if isinstance(msg.get("on"), bool):
+                        await handle_all_white(msg["on"])
+
+                elif mtype == "set_master":
+                    try:
+                        level = float(msg.get("level"))
+                    except (TypeError, ValueError):
+                        level = None
+                    if level is not None and math.isfinite(level):
+                        state.master = max(0.0, min(1.0, level))
+                        # Other open windows pick it up from the next telemetry.
+
+                elif mtype == "set_protected_channels":
+                    accepted = await apply_protected_channel_entries(msg.get("entries"))
+                    if not accepted:
+                        await ws.send_text(json.dumps({
+                            "type": "protected_channels_result",
+                            "ok": False,
+                            "error": "Invalid protected channel entry — the saved setting was kept.",
+                        }))
+                    else:
+                        await ws.send_text(json.dumps({
+                            "type": "protected_channels_result",
+                            "ok": True,
+                            "error": None,
+                        }))
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "set_channel_copies":
+                    copies, error = channel_copy.validate(msg.get("copies"))
+                    if copies is None:
+                        await ws.send_text(json.dumps({
+                            "type": "channel_copies_result", "ok": False, "error": error,
+                        }))
+                        continue
+                    await apply_channel_copies(copies)
                     await ws.send_text(json.dumps({
-                        "type": "node_graph",
-                        "graph": state.nodes.graph,
-                        "graph_rev": state.nodes.graph_rev,
+                        "type": "channel_copies_result", "ok": True, "error": None,
                     }))
-                except Exception as exc:
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "toggle_function":
+                    fid = int(msg["id"])
+                    active = bool(msg["active"])
+                    await qlc.set_function_status(fid, active)
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "sync_functions":
+                    await qlc.refresh_functions()
+
+                elif mtype == "update_audio_config":
+                    if "audio_enabled" in msg:
+                        state.set_audio_enabled(bool(msg["audio_enabled"]))
+                    if "audio_mode" in msg:
+                        state.audio_mode = str(msg["audio_mode"])
+                    if "beat_sensitivity" in msg:
+                        state.beat_sensitivity = finite_float(msg["beat_sensitivity"], state.beat_sensitivity)
+                    if "attack_rate" in msg:
+                        state.attack_rate = finite_float(msg["attack_rate"], state.attack_rate)
+                    if "decay" in msg:
+                        state.decay = finite_float(msg["decay"], state.decay)
+                    if "beat_decay" in msg:
+                        state.beat_decay = finite_float(msg["beat_decay"], state.beat_decay)
+                    if "peak_hold_ms" in msg:
+                        state.peak_hold_ms = int(finite_float(msg["peak_hold_ms"], state.peak_hold_ms))
+                    if "decay_curve" in msg:
+                        state.decay_curve = str(msg["decay_curve"])
+                    if "noise_gate" in msg:
+                        state.noise_gate = finite_float(msg["noise_gate"], state.noise_gate)
+                    if "band_mode" in msg:
+                        mode = str(msg["band_mode"]).strip().lower()
+                        if mode in ("auto",) + audio_bands.BAND_MODES:
+                            state.band_mode_setting = mode
+                    if "light_delay_ms" in msg:
+                        state.light_delay_ms = clamp_light_delay(msg["light_delay_ms"])
+                    if "min_brightness" in msg:
+                        state.min_brightness = finite_float(msg["min_brightness"], state.min_brightness)
+                    if "max_brightness" in msg:
+                        state.max_brightness = finite_float(msg["max_brightness"], state.max_brightness)
+                    if "kick_boost" in msg:
+                        state.kick_boost = finite_float(msg["kick_boost"], state.kick_boost)
+                    if "beam_spread" in msg:
+                        state.beam_spread = int(finite_float(msg["beam_spread"], state.beam_spread))
+                    if "trusses" in msg:
+                        state.trusses = normalize_trusses(msg["trusses"])
+                    if "fixtures" in msg:
+                        state.replace_fixtures(normalize_fixtures(msg["fixtures"], state.trusses))
+                    if isinstance(msg.get("aim"), dict):
+                        merged = dict(state.aim_config)
+                        patch = dict(msg["aim"])
+                        if isinstance(patch.get("hall"), dict):
+                            # Partial hall edits keep the other room sizes.
+                            patch["hall"] = {**state.aim_config.get("hall", {}), **patch["hall"]}
+                        merged.update(patch)
+                        state.aim_config = aim.normalize_config(merged)
+                        state.config["aim"] = copy.deepcopy(state.aim_config)
+                        # A smaller room / audience guard pulls the target in.
+                        state.aim.u, state.aim.v = aim.clamp_target(
+                            state.aim_config, state.aim.u, state.aim.v
+                        )
+                    await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "set_output":
                     try:
+                        new_output = dmx_output.apply_output_settings(
+                            state.config.get("output"), msg.get("output") or {}
+                        )
+                    except ValueError as exc:
                         await ws.send_text(json.dumps({
-                            "type": "node_graph_result",
-                            "ok": False,
-                            "error": str(exc),
-                            "graph_rev": state.nodes.graph_rev,
+                            "type": "output_result", "ok": False, "error": str(exc),
                         }))
-                    except Exception:
-                        pass
-
-            elif mtype == "blackout":
-                state.set_audio_enabled(False, blackout=True)
-                univ = clamp_universe(int(msg.get("universe", 1)))
-                count = blackout_channel_count(
-                    univ,
-                    state.fixtures,
-                    int(state.config["qlc"].get("blackout_channels", 64)),
-                )
-                offset = (univ - 1) * 512
-                zeros = [(offset + i + 1, 0) for i in range(count)]
-                async with qlc.frame_lock:
-                    zeros.extend(state.take_raw_dmx_release())
-                    state.look_player.cancel()
-                    state.manual_channels.clear()
-                    state.clear_white_universe(univ)
-                    await qlc.set_channels(zeros, force=True)
-                await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "all_white":
-                # Explicit boolean: idempotent, safe with several clients.
-                if isinstance(msg.get("on"), bool):
-                    await handle_all_white(msg["on"])
-
-            elif mtype == "set_master":
-                try:
-                    level = float(msg.get("level"))
-                except (TypeError, ValueError):
-                    level = None
-                if level is not None and math.isfinite(level):
-                    state.master = max(0.0, min(1.0, level))
-                    # Other open windows pick it up from the next telemetry.
-
-            elif mtype == "set_protected_channels":
-                accepted = await apply_protected_channel_entries(msg.get("entries"))
-                if not accepted:
+                        continue
+                    new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                    # A single-backend edit replaces the per-universe patch.
+                    new_output.pop("universes", None)
+                    state.config["output"] = new_output
+                    state.persist_runtime_to_config()
+                    restarting = bool(msg.get("restart")) and request_engine_restart()
                     await ws.send_text(json.dumps({
-                        "type": "protected_channels_result",
-                        "ok": False,
-                        "error": "Invalid protected channel entry — the saved setting was kept.",
-                    }))
-                else:
-                    await ws.send_text(json.dumps({
-                        "type": "protected_channels_result",
+                        "type": "output_result",
                         "ok": True,
                         "error": None,
+                        "restarting": restarting,
+                        "supervised": SUPERVISED,
                     }))
-                await ui_hub.broadcast(get_full_snapshot())
+                    await ui_hub.broadcast(get_full_snapshot())
 
-            elif mtype == "set_channel_copies":
-                copies, error = channel_copy.validate(msg.get("copies"))
-                if copies is None:
+                elif mtype == "set_io":
+                    try:
+                        new_output = universe_io.apply_io_settings(
+                            state.config.get("output"), msg.get("io") or {}
+                        )
+                    except ValueError as exc:
+                        await ws.send_text(json.dumps({
+                            "type": "io_result", "ok": False, "error": str(exc),
+                        }))
+                        continue
+                    new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                    state.config["output"] = new_output
+                    if "audio_device" in msg:
+                        state.config.setdefault("audio", {})["device"] = str(msg.get("audio_device") or "").strip()[:200]
+                    state.persist_runtime_to_config()
+                    restarting = bool(msg.get("restart")) and request_engine_restart()
                     await ws.send_text(json.dumps({
-                        "type": "channel_copies_result", "ok": False, "error": error,
+                        "type": "io_result",
+                        "ok": True,
+                        "error": None,
+                        "restarting": restarting,
+                        "supervised": SUPERVISED,
                     }))
-                    continue
-                await apply_channel_copies(copies)
-                await ws.send_text(json.dumps({
-                    "type": "channel_copies_result", "ok": True, "error": None,
-                }))
-                await ui_hub.broadcast(get_full_snapshot())
+                    await ui_hub.broadcast(get_full_snapshot())
 
-            elif mtype == "toggle_function":
-                fid = int(msg["id"])
-                active = bool(msg["active"])
-                await qlc.set_function_status(fid, active)
-                await ui_hub.broadcast(get_full_snapshot())
+                elif mtype == "io_query":
+                    monitor = msg.get("monitor")
+                    try:
+                        monitor_u = int(monitor) if monitor is not None else None
+                    except (TypeError, ValueError):
+                        monitor_u = None
+                    await ws.send_text(json.dumps(
+                        io_state_payload(scan=bool(msg.get("scan")), monitor=monitor_u)
+                    ))
 
-            elif mtype == "sync_functions":
-                await qlc.refresh_functions()
-
-            elif mtype == "update_audio_config":
-                if "audio_enabled" in msg:
-                    state.set_audio_enabled(bool(msg["audio_enabled"]))
-                if "audio_mode" in msg:
-                    state.audio_mode = str(msg["audio_mode"])
-                if "beat_sensitivity" in msg:
-                    state.beat_sensitivity = finite_float(msg["beat_sensitivity"], state.beat_sensitivity)
-                if "attack_rate" in msg:
-                    state.attack_rate = finite_float(msg["attack_rate"], state.attack_rate)
-                if "decay" in msg:
-                    state.decay = finite_float(msg["decay"], state.decay)
-                if "beat_decay" in msg:
-                    state.beat_decay = finite_float(msg["beat_decay"], state.beat_decay)
-                if "peak_hold_ms" in msg:
-                    state.peak_hold_ms = int(finite_float(msg["peak_hold_ms"], state.peak_hold_ms))
-                if "decay_curve" in msg:
-                    state.decay_curve = str(msg["decay_curve"])
-                if "noise_gate" in msg:
-                    state.noise_gate = finite_float(msg["noise_gate"], state.noise_gate)
-                if "band_mode" in msg:
-                    mode = str(msg["band_mode"]).strip().lower()
-                    if mode in ("auto",) + audio_bands.BAND_MODES:
-                        state.band_mode_setting = mode
-                if "light_delay_ms" in msg:
-                    state.light_delay_ms = clamp_light_delay(msg["light_delay_ms"])
-                if "min_brightness" in msg:
-                    state.min_brightness = finite_float(msg["min_brightness"], state.min_brightness)
-                if "max_brightness" in msg:
-                    state.max_brightness = finite_float(msg["max_brightness"], state.max_brightness)
-                if "kick_boost" in msg:
-                    state.kick_boost = finite_float(msg["kick_boost"], state.kick_boost)
-                if "beam_spread" in msg:
-                    state.beam_spread = int(finite_float(msg["beam_spread"], state.beam_spread))
-                if "trusses" in msg:
-                    state.trusses = normalize_trusses(msg["trusses"])
-                if "fixtures" in msg:
-                    state.replace_fixtures(normalize_fixtures(msg["fixtures"], state.trusses))
-                if isinstance(msg.get("aim"), dict):
-                    merged = dict(state.aim_config)
-                    patch = dict(msg["aim"])
-                    if isinstance(patch.get("hall"), dict):
-                        # Partial hall edits keep the other room sizes.
-                        patch["hall"] = {**state.aim_config.get("hall", {}), **patch["hall"]}
-                    merged.update(patch)
-                    state.aim_config = aim.normalize_config(merged)
-                    state.config["aim"] = copy.deepcopy(state.aim_config)
-                    # A smaller room / audience guard pulls the target in.
-                    state.aim.u, state.aim.v = aim.clamp_target(
-                        state.aim_config, state.aim.u, state.aim.v
-                    )
-                await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "set_output":
-                try:
-                    new_output = dmx_output.apply_output_settings(
-                        state.config.get("output"), msg.get("output") or {}
-                    )
-                except ValueError as exc:
+                elif mtype == "restart_engine":
+                    restarting = request_engine_restart()
                     await ws.send_text(json.dumps({
-                        "type": "output_result", "ok": False, "error": str(exc),
+                        "type": "output_result",
+                        "ok": restarting,
+                        "error": None if restarting else "Start the app with run.py to restart the engine from here.",
+                        "restarting": restarting,
+                        "supervised": SUPERVISED,
                     }))
-                    continue
-                new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
-                # A single-backend edit replaces the per-universe patch.
-                new_output.pop("universes", None)
-                state.config["output"] = new_output
-                state.persist_runtime_to_config()
-                restarting = bool(msg.get("restart")) and request_engine_restart()
-                await ws.send_text(json.dumps({
-                    "type": "output_result",
-                    "ok": True,
-                    "error": None,
-                    "restarting": restarting,
-                    "supervised": SUPERVISED,
-                }))
-                await ui_hub.broadcast(get_full_snapshot())
 
-            elif mtype == "set_io":
+                elif mtype == "save_preset":
+                    name = str(msg.get("name", "")).strip()
+                    if name:
+                        state.presets[name] = {
+                            "audio_mode": state.audio_mode,
+                            "beat_sensitivity": state.beat_sensitivity,
+                            "attack_rate": state.attack_rate,
+                            "decay": state.decay,
+                            "beat_decay": state.beat_decay,
+                            "peak_hold_ms": state.peak_hold_ms,
+                            "decay_curve": state.decay_curve,
+                            "min_brightness": state.min_brightness,
+                            "max_brightness": state.max_brightness,
+                            "kick_boost": state.kick_boost,
+                            "beam_spread": state.beam_spread,
+                            "trusses": copy.deepcopy(state.trusses),
+                            "fixtures": copy.deepcopy(state.fixtures),
+                        }
+                        state.active_preset = name
+                        write_json_atomic(PRESETS_FILE, state.presets)
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "load_preset":
+                    name = str(msg.get("name", ""))
+                    if apply_preset(name):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):
+                    result = await handle_look_message(mtype, msg)
+                    await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
+                    if result.get("ok"):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "delete_preset":
+                    name = str(msg.get("name", ""))
+                    if name in state.presets and len(state.presets) > 1:
+                        del state.presets[name]
+                        if state.active_preset == name:
+                            apply_preset(next(iter(state.presets.keys())))
+                        write_json_atomic(PRESETS_FILE, state.presets)
+                        await ui_hub.broadcast(get_full_snapshot())
+            except (WebSocketDisconnect, asyncio.CancelledError):
+                raise
+            except Exception as exc:  # noqa: BLE001 - one bad message must not drop the page
+                # Before, any bad field ended the whole socket: the page blinked
+                # "Reconnecting" and lost its place. Answer and keep listening.
+                if not note_ws_message_error(ws, raw, exc):
+                    raise
                 try:
-                    new_output = universe_io.apply_io_settings(
-                        state.config.get("output"), msg.get("io") or {}
-                    )
-                except ValueError as exc:
                     await ws.send_text(json.dumps({
-                        "type": "io_result", "ok": False, "error": str(exc),
+                        "type": "error",
+                        "error": f"Message ignored ({type(exc).__name__}: {exc})"[:300],
                     }))
-                    continue
-                new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
-                state.config["output"] = new_output
-                if "audio_device" in msg:
-                    state.config.setdefault("audio", {})["device"] = str(msg.get("audio_device") or "").strip()[:200]
-                state.persist_runtime_to_config()
-                restarting = bool(msg.get("restart")) and request_engine_restart()
-                await ws.send_text(json.dumps({
-                    "type": "io_result",
-                    "ok": True,
-                    "error": None,
-                    "restarting": restarting,
-                    "supervised": SUPERVISED,
-                }))
-                await ui_hub.broadcast(get_full_snapshot())
+                except Exception:  # noqa: BLE001 - the socket may be gone
+                    raise WebSocketDisconnect()
 
-            elif mtype == "io_query":
-                monitor = msg.get("monitor")
-                try:
-                    monitor_u = int(monitor) if monitor is not None else None
-                except (TypeError, ValueError):
-                    monitor_u = None
-                await ws.send_text(json.dumps(
-                    io_state_payload(scan=bool(msg.get("scan")), monitor=monitor_u)
-                ))
-
-            elif mtype == "restart_engine":
-                restarting = request_engine_restart()
-                await ws.send_text(json.dumps({
-                    "type": "output_result",
-                    "ok": restarting,
-                    "error": None if restarting else "Start the app with run.py to restart the engine from here.",
-                    "restarting": restarting,
-                    "supervised": SUPERVISED,
-                }))
-
-            elif mtype == "save_preset":
-                name = str(msg.get("name", "")).strip()
-                if name:
-                    state.presets[name] = {
-                        "audio_mode": state.audio_mode,
-                        "beat_sensitivity": state.beat_sensitivity,
-                        "attack_rate": state.attack_rate,
-                        "decay": state.decay,
-                        "beat_decay": state.beat_decay,
-                        "peak_hold_ms": state.peak_hold_ms,
-                        "decay_curve": state.decay_curve,
-                        "min_brightness": state.min_brightness,
-                        "max_brightness": state.max_brightness,
-                        "kick_boost": state.kick_boost,
-                        "beam_spread": state.beam_spread,
-                        "trusses": copy.deepcopy(state.trusses),
-                        "fixtures": copy.deepcopy(state.fixtures),
-                    }
-                    state.active_preset = name
-                    write_json_atomic(PRESETS_FILE, state.presets)
-                    await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "load_preset":
-                name = str(msg.get("name", ""))
-                if apply_preset(name):
-                    await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):
-                result = await handle_look_message(mtype, msg)
-                await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
-                if result.get("ok"):
-                    await ui_hub.broadcast(get_full_snapshot())
-
-            elif mtype == "delete_preset":
-                name = str(msg.get("name", ""))
-                if name in state.presets and len(state.presets) > 1:
-                    del state.presets[name]
-                    if state.active_preset == name:
-                        apply_preset(next(iter(state.presets.keys())))
-                    write_json_atomic(PRESETS_FILE, state.presets)
-                    await ui_hub.broadcast(get_full_snapshot())
 
     except WebSocketDisconnect:
         pass
@@ -4671,6 +4705,7 @@ async def dashboard_ws(ws: WebSocket):
         # client set, where every telemetry broadcast would keep hitting it.
         print(f"[WS] Client error ({type(exc).__name__}: {exc})")
     finally:
+        _ws_errors.pop(id(ws), None)
         ui_hub.disconnect(ws)
         if not ui_hub.clients:
             state.nodes.buttons.clear()

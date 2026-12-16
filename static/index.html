@@ -1276,6 +1276,10 @@
     .aud-state[data-state="live"]::before { background: var(--emerald); }
     .aud-state[data-state="paused"]::before, .aud-state[data-state="na"]::before { background: var(--amber); }
     .aud-tempo { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+    .aud-tap { display: inline-flex; align-items: center; gap: 4px; }
+    .aud-tap button { min-height: 24px; padding: 2px 9px; }
+    .aud-tap input { width: 64px; min-height: 24px; padding: 2px 5px; }
+    .aud-tap.is-on #tapBtn { border-color: var(--amber); color: var(--amber); }
     .aud-beat-dot { width: 8px; height: 8px; border-radius: 50%; background: #3f3f46; transition: background-color 0.16s ease-out; }
     .aud-beat-dot.is-on { background: var(--amber); transition: none; }
     .aud-spectrum .eq-canvas-wrap { flex: 1 1 auto; height: auto; min-height: 150px; }
@@ -3047,6 +3051,12 @@
                 <span class="aud-head-right">
                   <span id="audState" class="aud-state" data-state="off">Off</span>
                   <span class="aud-tempo" title="Tempo from the beat tracker"><span id="audBeatDot" class="aud-beat-dot" aria-hidden="true"></span><span id="audBpm" class="mono">-- BPM</span></span>
+                  <span class="aud-tap" role="group" aria-label="Tap tempo">
+                    <button id="tapBtn" type="button" onpointerdown="tapTempo(event)" onkeydown="if (event.key === 'Enter' || event.key === ' ') tapTempo(event)">Tap</button>
+                    <input id="tapBpm" type="number" min="40" max="240" step="0.1" placeholder="BPM" aria-label="Tap tempo BPM"
+                      onchange="setTapBpm(this.value)">
+                    <button id="tapClear" type="button" onclick="clearTapTempo()" disabled>Auto</button>
+                  </span>
                   <label class="eq-peaks" title="Sharp reacts instantly and redraws only when new audio arrives, the lightest on the CPU. Smooth is the softest.">Shape
                     <select id="eqShape" onchange="eqSetShape(this.value)">
                       <option value="sharp">Sharp</option>
@@ -3735,6 +3745,7 @@
               <div><dt><kbd>1</kbd> - <kbd>8</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Input/Output, Settings)</dd></div>
               <div><dt><kbd>B</kbd></dt><dd>Blackout all universes</dd></div>
               <div><dt><kbd>W</kbd></dt><dd>All white on or off</dd></div>
+              <div><dt><kbd>T</kbd></dt><dd>Tap tempo: tap 2+ times to set the beat, once to re-sync it (Auto in the Audio tab hands it back)</dd></div>
               <div><dt><kbd>-</kbd> / <kbd>=</kbd></dt><dd>Master down or up 10%</dd></div>
               <div><dt>Double-click Master</dt><dd>Master back to 100%</dd></div>
               <div><dt><kbd>Shift</kbd>+<kbd>1</kbd> - <kbd>9</kbd></dt><dd>Fade to Look 1 to 9 (Scenes tab order)</dd></div>
@@ -4270,12 +4281,39 @@
       audUi.beatTimer = setTimeout(() => dot.classList.remove("is-on"), 90);
     }
 
+    // ---- Tap tempo (beatclock.TapTempo on the engine) ----
+    let tapBpmShown = null;
+    function tapTempo(event) {
+      if (event && event.preventDefault) event.preventDefault();
+      sendMsg({ type: "tap_tempo" });
+      const btn = document.getElementById("tapBtn");
+      if (btn) { btn.classList.add("is-active"); setTimeout(() => btn.classList.remove("is-active"), 90); }
+    }
+    function setTapBpm(value) {
+      const bpm = Number(value);
+      if (Number.isFinite(bpm) && bpm > 0) sendMsg({ type: "set_tap_bpm", bpm });
+    }
+    function clearTapTempo() { sendMsg({ type: "clear_tap_tempo" }); }
+    function tapSync(bpm) {
+      const value = typeof bpm === "number" ? bpm : null;
+      if (value === tapBpmShown) return;
+      tapBpmShown = value;
+      const group = document.querySelector(".aud-tap");
+      if (group) group.classList.toggle("is-on", value !== null);
+      const clear = document.getElementById("tapClear");
+      if (clear) clear.disabled = value === null;
+      const input = document.getElementById("tapBpm");
+      if (input && document.activeElement !== input) input.value = value === null ? "" : value.toFixed(1);
+    }
+
     function audSyncBeatLock(msg) {
       const el = document.getElementById("audBeatLock");
       if (!el) return;
       const bpm = typeof msg.bpm === "number" ? msg.bpm : null;
       let text = "";
-      if (bpm && msg.beat_lock === "locked") text = `${Math.round(bpm)} BPM locked`;
+      tapSync(msg.tap_bpm);
+      if (typeof msg.tap_bpm === "number") text = `${msg.tap_bpm.toFixed(1)} BPM tap`;
+      else if (bpm && msg.beat_lock === "locked") text = `${Math.round(bpm)} BPM locked`;
       else if (bpm && msg.beat_lock === "hold") text = `${Math.round(bpm)} BPM hold`;
       if (el.textContent !== text) el.textContent = text;
     }
@@ -11226,6 +11264,7 @@
         const key = event.key.toLowerCase();
         if (key === "b") { event.preventDefault(); triggerBlackoutAll(); return; }
         if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
+        if (key === "t") { event.preventDefault(); tapTempo(); return; }
       }
       // Shift+1..9 recall Looks in list order, Shift+0 releases.
       if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
@@ -16095,6 +16134,8 @@
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
+      tapBtn: ["Tap tempo", "Tap on the beat (or press T anywhere). Two or more taps set the tempo and kick flashes follow it, even when the music is too quiet to detect. One tap after a pause moves the beat onto that tap. Auto gives timing back to the detector.", "Tap 4 times on the kick"],
+      tapBpm: ["Tempo", "Type a tempo, 40 to 240 BPM. Tap once afterwards to put the beat in place."],
       lookSource: ["Save from", "What the rig shows now: every patched channel as it is this moment, so an audio-driven moment becomes a still Look. Desk faders only: just the channels you set on the Desk; the rest stays with the show."],
       lookFade: ["Fade time", "Seconds a new Look takes to fade in, 0 to 60. Each Look keeps its own fade, which you can change on its card."],
       ioRefreshHz: ["DMX refresh", "Frames sent per second on every direct output, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or dongle drops frames.", "40"],

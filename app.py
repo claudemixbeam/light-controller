@@ -1145,6 +1145,11 @@ class RigState:
         # never saved to config or presets, a server restart means off.
         self.white_universes: set[int] = set()
 
+        # Grand Master, 0.0-1.0: scales every fixture's intensity (its dimmer,
+        # or R/G/B/W when it has no dimmer) on the way out. Runtime-only like
+        # All White: a restart is back at full.
+        self.master: float = 1.0
+
         # Channels the app must never drive (Settings > Protected channels).
         # Bumped on every change so QlcBridge can rebuild its lookup map.
         self.protected_channels: list[dict[str, Any]] = []
@@ -2901,6 +2906,48 @@ def all_white_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
     return (base, base + 1, base + 2, base + 3, base + 4)
 
 
+def master_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
+    """Intensity channels the Grand Master scales for one fixture.
+
+    The dimmer when the fixture has one (scaling R/G/B too would square the
+    fade), else its colour channels. Never pan/tilt, gobo, shutter or holds.
+    """
+    base = (int(fixture.get("universe", 1)) - 1) * 512 + int(fixture.get("start_addr", 1))
+    roles = fixture_profiles.get(fixture.get("mode")).roles
+    if "dimmer" in roles:
+        return (base + roles["dimmer"],)
+    return tuple(base + roles[role] for role in ("r", "g", "b", "w") if role in roles)
+
+
+_master_cache: tuple[Any, frozenset[int]] = (None, frozenset())
+
+
+def apply_master(
+    updates: list[tuple[int, int]],
+    fixtures: list[dict[str, Any]],
+    level: float,
+) -> list[tuple[int, int]]:
+    """Scale intensity channels in a DMX frame by the Grand Master level."""
+    if level >= 1.0 or not updates:
+        return updates
+    global _master_cache
+    # Keyed on the patch itself: fixtures can be edited in place.
+    key = tuple(
+        (fx.get("universe", 1), fx.get("start_addr", 1), fx.get("mode")) for fx in fixtures
+    )
+    if _master_cache[0] != key:
+        chans: set[int] = set()
+        for fixture in fixtures:
+            chans.update(master_channels_for_fixture(fixture))
+        _master_cache = (key, frozenset(chans))
+    chans = _master_cache[1]
+    level = max(0.0, level)
+    return [
+        (ch, int(round(value * level)) if ch in chans else value)
+        for ch, value in updates
+    ]
+
+
 def all_white_frame(
     fixtures: list[dict[str, Any]],
     universes: set[int] | None,
@@ -3154,6 +3201,9 @@ async def dmx_loop() -> None:
             held = qlc.held_channels()
             if held:
                 updates = drop_held_channels(updates, held)
+            # Grand Master dims everything this app drives (engine, Aim,
+            # desk); All White below still means full white.
+            updates = apply_master(updates, state.fixtures, state.master)
             # All White runs last: it beats engine, Aim, manual and holds.
             updates = apply_all_white(
                 updates, state.fixtures, state.white_universes
@@ -3246,6 +3296,7 @@ async def telemetry_loop() -> None:
             "audio_enabled": state.audio_enabled,
             "audio_paused_by_blackout": state.audio_paused_by_blackout,
             "all_white": sorted(state.white_universes),
+            "master": round(state.master, 3),
             "audio_device": state.audio_device_name,
             "audio_error": state.audio_error,
             "audio_available": state.audio_available,
@@ -3408,6 +3459,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
         "all_white": sorted(state.white_universes),
+        "master": round(state.master, 3),
         "protected_channels": state.protected_channels,
         "protected_keys": sorted(qlc.protected_map()),
         "channel_copies": state.channel_copies,
@@ -4112,6 +4164,15 @@ async def dashboard_ws(ws: WebSocket):
                 # Explicit boolean: idempotent, safe with several clients.
                 if isinstance(msg.get("on"), bool):
                     await handle_all_white(msg["on"])
+
+            elif mtype == "set_master":
+                try:
+                    level = float(msg.get("level"))
+                except (TypeError, ValueError):
+                    level = None
+                if level is not None and math.isfinite(level):
+                    state.master = max(0.0, min(1.0, level))
+                    # Other open windows pick it up from the next telemetry.
 
             elif mtype == "set_protected_channels":
                 accepted = await apply_protected_channel_entries(msg.get("entries"))

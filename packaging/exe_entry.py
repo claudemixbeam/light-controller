@@ -105,7 +105,9 @@ def _files(root: Path) -> dict[str, Path]:
     if not root.is_dir():
         return found
     for path in root.rglob("*"):
-        if path.is_file() and not path.name.endswith(PART_SUFFIX):
+        # .tmp: the app's own atomic-save files (write_json_atomic), only
+        # there for a moment and never worth mirroring.
+        if path.is_file() and not path.name.endswith((PART_SUFFIX, ".tmp")):
             found[path.relative_to(root).as_posix()] = path
     return found
 

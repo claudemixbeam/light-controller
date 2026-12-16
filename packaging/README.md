@@ -11,6 +11,14 @@ python -m pip install pyinstaller
 python -m PyInstaller packaging/LightController.spec --noconfirm
 ```
 
+**Download instead of building:** GitHub builds the exe from every push to
+`main` and every pull request (`.github/workflows/build-exe.yml`). Open the
+repository's **Actions** tab, pick the latest **Build exe** run and download the
+**LightController-exe** artifact (a zip with the exe inside). Pushing a tag such
+as `v0.21.0` also publishes a **Release** with the exe attached. The build
+starts the exe and checks that it serves the UI before keeping it. The exe is
+not committed to git any more, so it is never older than the code.
+
 The result is `dist/LightController.exe` (`build/` holds the intermediate
 files). Start it like the scripts it replaces:
 

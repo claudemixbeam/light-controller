@@ -2796,6 +2796,9 @@
                   <label class="stage3d-haze" title="How bright the real spot lights paint the room">Lamps
                     <input id="stage3dCfg-lamp" type="range" min="0" max="300" oninput="stage3dSetCfg('lamp', this.value / 100)" />
                   </label>
+                  <label class="stage3d-haze" title="House lights: how much the hall is lit apart from the rig">Room
+                    <input id="stage3dCfg-room" type="range" min="0" max="150" oninput="stage3dSetCfg('room', this.value / 100)" />
+                  </label>
                   <label class="stage3d-haze" title="How far bright light bleeds into a glow">Bloom
                     <input id="stage3dCfg-bloom" type="range" min="0" max="150" oninput="stage3dSetCfg('bloom', this.value / 100)" />
                   </label>
@@ -7993,12 +7996,14 @@
     const STAGE3D_REAL_SPOTS = 12;
     const STAGE3D_SHADOW_SPOTS = 4;
     const STAGE3D_REAL_CFG_KEY = "lc.stage3dRealCfg";
-    const STAGE3D_REAL_DEFAULTS = { lamp: 1, bloom: 0.3, glow: 0.22, exposure: 0.95, shadows: true };
+    // Defaults fit a laptop with Intel UHD graphics (e.g. IdeaPad Slim 3):
+    // shadows off, the room dimly lit so the lights read as strong.
+    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, room: 0.45, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
     function stage3dLoadCfg() {
       const cfg = { ...STAGE3D_REAL_DEFAULTS };
       try {
         const raw = JSON.parse(localStorage.getItem(STAGE3D_REAL_CFG_KEY) || "{}");
-        for (const k of ["lamp", "bloom", "glow", "exposure"]) {
+        for (const k of ["lamp", "room", "bloom", "glow", "exposure"]) {
           if (Number.isFinite(Number(raw[k]))) cfg[k] = Number(raw[k]);
         }
         if (typeof raw.shadows === "boolean") cfg.shadows = raw.shadows;
@@ -8579,7 +8584,9 @@
       }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
       r.toneMappingExposure = cfg.exposure;
-      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0.22 : 1.6;
+      // Room light: house lights left on low, so the hall is never pitch
+      // black and the rig reads against it.
+      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0.12 + cfg.room * 1.8 : 1.6;
       if (real && !stage3d.composer) {
         const size = r.getSize(new T.Vector2());
         const composer = new T.EffectComposer(r);
@@ -8695,8 +8702,7 @@
         }
 
         it.beam.visible = on;
-        // Realistic: the spot lights paint the floor, so no fake pools.
-        it.poolRoot.visible = on && b.floor && !real;
+        it.poolRoot.visible = on && b.floor;
         if (it.glow) it.glow.visible = on;
         if (!on) continue;
         const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
@@ -8715,13 +8721,15 @@
           it.glow.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
           it.glow.material.opacity = Math.min(1, live.intensity * stage3d.cfg.glow);
         }
-        if (b.floor && !real) {
+        if (b.floor) {
           const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
           it.poolRoot.position.set(b.end.x, b.end.y + 0.01, b.end.z);
           it.poolRoot.rotation.y = Math.atan2(b.d.x, b.d.z);
           it.poolRoot.scale.set(radius * 2.4, 1, radius * 2.4 * stretch);
           it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-          it.pool.material.opacity = Math.min(1, live.intensity * 0.6 * crowd);
+          // Realistic: the lamps light the floor too, the pool only marks
+          // each beam's own landing.
+          it.pool.material.opacity = Math.min(1, live.intensity * crowd * (real ? 0.35 * stage3d.cfg.lamp : 0.6));
         }
         if (real) litBeams.push({ ...b, intensity: live.intensity, r: live.r, g: live.g, b: live.b });
       }
@@ -8885,7 +8893,7 @@
       const realRow = document.getElementById("stage3dRealRow");
       if (realRow) realRow.hidden = !stage3d.real;
       const cfg = stage3d.cfg;
-      for (const k of ["lamp", "bloom", "glow", "exposure"]) {
+      for (const k of ["lamp", "room", "bloom", "glow", "exposure"]) {
         const el = document.getElementById(`stage3dCfg-${k}`);
         if (el) el.value = String(Math.round(cfg[k] * 100));
       }

@@ -2796,8 +2796,8 @@
                   <label class="stage3d-haze" title="How bright the real spot lights paint the room">Lamps
                     <input id="stage3dCfg-lamp" type="range" min="0" max="300" oninput="stage3dSetCfg('lamp', this.value / 100)" />
                   </label>
-                  <label class="stage3d-haze" title="House lights: how much the hall is lit apart from the rig">Room
-                    <input id="stage3dCfg-room" type="range" min="0" max="150" oninput="stage3dSetCfg('room', this.value / 100)" />
+                  <label class="stage3d-haze" title="Bounce: light the lit floor and stage reflect back, in their colour, onto walls, seats and the rig. 0 = only direct light.">Bounce
+                    <input id="stage3dCfg-bounce" type="range" min="0" max="300" oninput="stage3dSetCfg('bounce', this.value / 100)" />
                   </label>
                   <label class="stage3d-haze" title="How far bright light bleeds into a glow">Bloom
                     <input id="stage3dCfg-bloom" type="range" min="0" max="150" oninput="stage3dSetCfg('bloom', this.value / 100)" />
@@ -7997,13 +7997,17 @@
     const STAGE3D_SHADOW_SPOTS = 4;
     const STAGE3D_REAL_CFG_KEY = "lc.stage3dRealCfg";
     // Defaults fit a laptop with Intel UHD graphics (e.g. IdeaPad Slim 3):
-    // shadows off, the room dimly lit so the lights read as strong.
-    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, room: 0.45, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
+    // shadows off. bounce = how much light the lit floor throws back up.
+    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, bounce: 1, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
+    // Fake bounce light: this many point lights sit just above the
+    // brightest landings and spill their colour onto walls, seats and rig.
+    const STAGE3D_BOUNCE_LIGHTS = 4;
+    const STAGE3D_BOUNCE_CD = 6;
     function stage3dLoadCfg() {
       const cfg = { ...STAGE3D_REAL_DEFAULTS };
       try {
         const raw = JSON.parse(localStorage.getItem(STAGE3D_REAL_CFG_KEY) || "{}");
-        for (const k of ["lamp", "room", "bloom", "glow", "exposure"]) {
+        for (const k of ["lamp", "bounce", "bloom", "glow", "exposure"]) {
           if (Number.isFinite(Number(raw[k]))) cfg[k] = Number(raw[k]);
         }
         if (typeof raw.shadows === "boolean") cfg.shadows = raw.shadows;
@@ -8020,6 +8024,7 @@
       composer: null,
       bloom: null,
       spots: [],
+      bounces: [],
       hemi: null,
       glowTex: null,
       on: (() => { try { return localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
@@ -8518,6 +8523,7 @@
       // Real spot lights, reused every frame (a fixed count keeps the
       // shaders from recompiling while lights change).
       stage3d.spots = [];
+      stage3d.bounces = [];
       if (real) {
         for (let i = 0; i < STAGE3D_REAL_SPOTS; i++) {
           const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
@@ -8530,6 +8536,11 @@
           }
           g.add(spot, spot.target);
           stage3d.spots.push(spot);
+        }
+        for (let i = 0; i < STAGE3D_BOUNCE_LIGHTS; i++) {
+          const pt = new T.PointLight(0xffffff, 0, 14, 2);
+          g.add(pt);
+          stage3d.bounces.push(pt);
         }
       }
       stage3d.scene.add(g);
@@ -8584,9 +8595,13 @@
       }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
       r.toneMappingExposure = cfg.exposure;
-      // Room light: house lights left on low, so the hall is never pitch
-      // black and the rig reads against it.
-      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0.12 + cfg.room * 1.8 : 1.6;
+      // Realistic: no house light. The hemisphere carries the bounce
+      // (set per frame in stage3dDraw from the light hitting the floor).
+      if (stage3d.hemi && !real) {
+        stage3d.hemi.color.setHex(0xaab3c8);
+        stage3d.hemi.groundColor.setHex(0x101018);
+        stage3d.hemi.intensity = 1.6;
+      }
       if (real && !stage3d.composer) {
         const size = r.getSize(new T.Vector2());
         const composer = new T.EffectComposer(r);
@@ -8649,6 +8664,43 @@
     }
 
     const STAGE3D_SPOT_CD = 16;
+
+    // Fake one-bounce light (no ray tracing): light that lands on the floor
+    // or deck reflects back up in its own colour. A point light just above
+    // each of the brightest landings spills that colour onto nearby walls,
+    // seats and light bodies; the hemisphere's ground colour carries the
+    // rest as a soft fill from below. With the rig off the room is black.
+    function stage3dBounceFill(beams) {
+      let e = 0, r = 0, g = 0, b = 0;
+      for (const beam of beams) {
+        if (!beam.floor) continue;
+        e += beam.intensity;
+        r += beam.r * beam.intensity;
+        g += beam.g * beam.intensity;
+        b += beam.b * beam.intensity;
+      }
+      if (e <= 0) return { energy: 0, r: 0, g: 0, b: 0 };
+      return { energy: e, r: r / e, g: g / e, b: b / e };
+    }
+
+    function stage3dApplyBounce(clusters, beams) {
+      const T = stage3d.T;
+      const k = stage3d.cfg.bounce * stage3d.cfg.lamp;
+      const floorHits = clusters.filter((c) => c.seed.floor).sort((a, b) => b.total - a.total);
+      stage3d.bounces.forEach((pt, i) => {
+        const c = floorHits[i];
+        if (!c || k <= 0) { pt.intensity = 0; return; }
+        pt.position.set(c.seed.end.x, c.seed.end.y + 1.6, c.seed.end.z);
+        pt.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
+        pt.intensity = STAGE3D_BOUNCE_CD * k * c.total;
+      });
+      const fill = stage3dBounceFill(beams);
+      const hemi = stage3d.hemi;
+      if (!hemi) return;
+      hemi.groundColor.setRGB(fill.r / 255, fill.g / 255, fill.b / 255, T.SRGBColorSpace);
+      hemi.color.setRGB(fill.r / 255 * 0.3, fill.g / 255 * 0.3, fill.b / 255 * 0.3, T.SRGBColorSpace);
+      hemi.intensity = k * 0.05 * Math.min(40, fill.energy);
+    }
     const stage3dDown = { x: 0, y: -1, z: 0 };
     function stage3dDraw(now) {
       const canvas = document.getElementById("stage3dCanvas");
@@ -8752,6 +8804,7 @@
           const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
           spot.intensity = STAGE3D_SPOT_CD * stage3d.cfg.lamp * c.total * Math.max(1, narrow);
         });
+        stage3dApplyBounce(clusters, litBeams);
       }
       // First Realistic frame: shaders with 12 lamps and shadows can take
       // seconds to compile (Windows / ANGLE), which used to hang the page.
@@ -8893,7 +8946,7 @@
       const realRow = document.getElementById("stage3dRealRow");
       if (realRow) realRow.hidden = !stage3d.real;
       const cfg = stage3d.cfg;
-      for (const k of ["lamp", "room", "bloom", "glow", "exposure"]) {
+      for (const k of ["lamp", "bounce", "bloom", "glow", "exposure"]) {
         const el = document.getElementById(`stage3dCfg-${k}`);
         if (el) el.value = String(Math.round(cfg[k] * 100));
       }

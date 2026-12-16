@@ -50,7 +50,7 @@ const names = [
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dBounceFill"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
@@ -214,6 +214,16 @@ test("Realistic spots carry the whole rig's light", () => {
   }
   assert.ok(minGap >= 1.6, `seeds ${minGap} m apart`);
   assert.deepStrictEqual(env.stage3dClusterSpots([beam(0, 0, 0)], 12), []);
+});
+
+test("bounce fill follows the light on the floor", () => {
+  const hit = (intensity, r, g, b, floor = true) => ({ floor, intensity, r, g, b });
+  const fill = env.stage3dBounceFill([hit(1, 255, 0, 0), hit(1, 0, 0, 255), hit(5, 0, 255, 0, false)]);
+  near(fill.energy, 2, 1e-9, "only floor hits bounce");
+  near(fill.r, 127.5, 1e-9, "red half");
+  near(fill.b, 127.5, 1e-9, "blue half");
+  near(fill.g, 0, 1e-9, "beam into the air adds nothing");
+  assert.strictEqual(env.stage3dBounceFill([]).energy, 0, "rig off: no bounce, room stays black");
 });
 
 console.log(`\n${passed} passed`);

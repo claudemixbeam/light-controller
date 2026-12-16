@@ -2,7 +2,7 @@ export {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Object3D,
   BoxGeometry, CylinderGeometry, ConeGeometry, PlaneGeometry, CircleGeometry, SphereGeometry,
   MeshLambertMaterial, MeshBasicMaterial, MeshStandardMaterial, ShaderMaterial, LineBasicMaterial, LineSegments, EdgesGeometry,
-  HemisphereLight, SpotLight, Sprite, SpriteMaterial, Color, Vector2, Vector3, Quaternion, Raycaster, CanvasTexture, Fog,
+  HemisphereLight, SpotLight, PointLight, Sprite, SpriteMaterial, Color, Vector2, Vector3, Quaternion, Raycaster, CanvasTexture, Fog,
   AdditiveBlending, DoubleSide, FrontSide, SRGBColorSpace, MOUSE, TOUCH, REVISION,
   ACESFilmicToneMapping, NoToneMapping, PCFShadowMap
 } from "three";

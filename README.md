@@ -21,6 +21,14 @@ presets, moving-head aiming, and a node graph editor.
 - For audio-reactive mode: Windows (WASAPI loopback via the `soundcard` package).
   The app still runs without audio.
 
+## Download (Windows, no Python needed)
+
+GitHub builds `LightController.exe` from the latest code on every push:
+**Actions** tab > latest **Build exe** run > **LightController-exe** artifact.
+Tagged versions are also on the **Releases** page. See
+[packaging/README.md](packaging/README.md) for what the exe does and how to
+build it yourself.
+
 ## Setup
 
 ```bash

@@ -14946,11 +14946,15 @@
   <script>
     // App window (run.py --window): the windows have no system title bar, so
     // the main top bar and the Stage pop-out bar get minimize/maximize/close,
-    // drag the window, and double-click maximizes. Edges resize. Does nothing
+    // drag the window, and double-click maximizes. Edges resize. On Windows
+    // the drag and edge resize go to the system (native_drag), so the window
+    // snaps like any other (Win+Arrow, drag to a screen edge). Does nothing
     // in a normal browser tab.
     const appWindow = (() => {
       let api = null;
       let minW = 800, minH = 500;
+      let nativeDrag = false;
+      let lastDown = { t: 0, x: 0, y: 0 };
       const NO_DRAG = "button, input, select, textarea, a, label, [role=group], .segmented, .top-meters, .win-controls";
       const setMax = (on) => {
         document.body.classList.toggle("app-maximized", !!on);
@@ -14958,6 +14962,28 @@
         if (btn) btn.setAttribute("aria-label", on ? "Restore" : "Maximize");
       };
       async function toggleMaximize() { if (api) setMax(await api.toggle_maximize()); }
+      // Win+Arrow and snapping change the size without our buttons: read the
+      // state back on each resize.
+      let stateTimer = 0;
+      function refreshState() {
+        clearTimeout(stateTimer);
+        stateTimer = setTimeout(async () => {
+          if (!api || typeof api.window_state !== "function") return;
+          try {
+            const st = await api.window_state();
+            if (st) { setMax(st.maximized); nativeDrag = !!st.native_drag; }
+          } catch (e) {}
+        }, 80);
+      }
+      // The system drag loop swallows the mouse-up, so the page never sees a
+      // dblclick: count two presses close in time and place as one.
+      function isDoubleDown(ev) {
+        const now = performance.now();
+        const dbl = now - lastDown.t < 450 &&
+          Math.abs(ev.screenX - lastDown.x) < 6 && Math.abs(ev.screenY - lastDown.y) < 6;
+        lastDown = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: ev.screenX, y: ev.screenY };
+        return dbl;
+      }
       function inDragArea(ev) {
         if (ev.button !== 0) return false;
         const bar = ev.target.closest(".topbar, .chrome, .popout-bar");
@@ -15033,19 +15059,36 @@
         api = candidate;
         if (info && Number(info.min_width) > 0) minW = Number(info.min_width);
         if (info && Number(info.min_height) > 0) minH = Number(info.min_height);
+        nativeDrag = !!(info && info.native_drag);
+        window.addEventListener("resize", refreshState);
+        if (!nativeDrag) setTimeout(refreshState, 500);
         document.body.classList.add("app-window");
         setMax(info && info.maximized);
         for (const edge of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
           const el = document.createElement("div");
           el.className = "win-edge";
           el.dataset.edge = edge;
-          el.addEventListener("mousedown", (e) => { if (e.button === 0) startResize(e, edge); });
+          el.addEventListener("mousedown", (e) => {
+            if (e.button !== 0) return;
+            if (nativeDrag && !document.body.classList.contains("app-maximized")) {
+              e.preventDefault();
+              api.begin_native_drag(edge);
+              return;
+            }
+            startResize(e, edge);
+          });
           document.body.appendChild(el);
         }
         const bar = document.querySelector(IS_POPOUT_MODE ? ".popout-bar" : ".chrome");
         if (!bar) return;
-        bar.addEventListener("mousedown", (e) => { if (inDragArea(e)) { e.preventDefault(); startDrag(e); } });
-        bar.addEventListener("dblclick", (e) => { if (inDragArea(e)) toggleMaximize(); });
+        bar.addEventListener("mousedown", (e) => {
+          if (!inDragArea(e)) return;
+          e.preventDefault();
+          if (!nativeDrag) { startDrag(e); return; }
+          if (isDoubleDown(e)) { toggleMaximize(); return; }
+          api.begin_native_drag("move");
+        });
+        bar.addEventListener("dblclick", (e) => { if (!nativeDrag && inDragArea(e)) toggleMaximize(); });
       }
       window.addEventListener("pywebviewready", init);
       if (window.pywebview && window.pywebview.api) init();

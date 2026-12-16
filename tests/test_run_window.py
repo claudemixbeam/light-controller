@@ -130,6 +130,51 @@ class WindowApiTests(unittest.TestCase):
             (self.appwindow.MIN_WIDTH, self.appwindow.MIN_HEIGHT),
         )
 
+    def test_no_native_drag_off_windows(self):
+        self.api._on_shown()
+        self.assertIsNone(self.api._snap)
+        self.assertFalse(self.api.window_controls()["native_drag"])
+        self.assertFalse(self.api.begin_native_drag("move"))
+        self.assertEqual(self.api.window_state(), {"maximized": False, "native_drag": False})
+
+    def _fake_snap(self, zoomed=False):
+        snap = mock.MagicMock()
+        snap.active = True
+        snap.is_zoomed.return_value = zoomed
+        snap.request_drag.return_value = True
+        self.api._snap = snap
+        return snap
+
+    def test_native_drag_uses_system_hit_codes(self):
+        snap = self._fake_snap()
+        self.assertTrue(self.api.window_controls()["native_drag"])
+        self.assertTrue(self.api.begin_native_drag("move"))
+        snap.request_drag.assert_called_with(2)  # HTCAPTION
+        self.assertTrue(self.api.begin_native_drag("se"))
+        snap.request_drag.assert_called_with(17)  # HTBOTTOMRIGHT
+        self.assertFalse(self.api.begin_native_drag("bogus"))
+
+    def test_native_maximize_follows_the_system_state(self):
+        snap = self._fake_snap(zoomed=False)
+        self.assertTrue(self.api.toggle_maximize())
+        snap.show.assert_called_with(3)  # SW_MAXIMIZE
+        snap.is_zoomed.return_value = True  # e.g. Win+Up
+        self.assertTrue(self.api.is_maximized())
+        self.assertFalse(self.api.begin_native_drag("e"))  # no edge resize while maximized
+        self.assertFalse(self.api.toggle_maximize())
+        snap.show.assert_called_with(9)  # SW_RESTORE
+        snap.is_zoomed.return_value = False  # e.g. Win+Left snap
+        self.assertEqual(self.api.window_state(), {"maximized": False, "native_drag": True})
+        self.win.maximize.assert_not_called()
+
+    def test_snap_style_and_inset(self):
+        aw = self.appwindow
+        style = aw.snap_style(0x16000000)  # WS_POPUP-ish WinForms borderless
+        for bit in (aw.WS_THICKFRAME, aw.WS_CAPTION, aw.WS_MAXIMIZEBOX, aw.WS_MINIMIZEBOX, aw.WS_SYSMENU):
+            self.assertTrue(style & bit)
+        self.assertTrue(style & 0x16000000)
+        self.assertEqual(aw.maximized_inset(4, 4, 4), (8, 8))
+
     def test_icon_files_exist(self):
         self.assertTrue(self.appwindow.ICON_ICO.is_file())
         self.assertTrue(self.appwindow.ICON_PNG.is_file())

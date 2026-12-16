@@ -1742,7 +1742,11 @@
     #stage3dCanvas[hidden] { display: none; }
     .stage-wrap.is-3d #stageCanvas { visibility: hidden; }
     .stage3d-haze { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 4px; }
-    .stage3d-haze input { width: 90px; }
+    .stage3d-haze input[type="range"] { width: 90px; }
+    #stage3dBar { flex-wrap: wrap; right: 8px; pointer-events: none; }
+    #stage3dBar > * { pointer-events: auto; }
+    .stage3d-real-row { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+    .stage3d-real-row[hidden] { display: none; }
     .desk-panel .fader-col:has(.fader-input:focus-visible) { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .desk-panel .fader-col.is-keyboard-focus { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .faders-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2788,6 +2792,24 @@
                 <label class="stage3d-haze" title="How much haze the beams show in">Haze
                   <input id="stage3dHaze" type="range" min="5" max="100" value="55" oninput="stage3dSetHaze(this.value)" />
                 </label>
+                <div id="stage3dRealRow" class="stage3d-real-row" hidden>
+                  <label class="stage3d-haze" title="How bright the real spot lights paint the room">Lamps
+                    <input id="stage3dCfg-lamp" type="range" min="0" max="300" oninput="stage3dSetCfg('lamp', this.value / 100)" />
+                  </label>
+                  <label class="stage3d-haze" title="How far bright light bleeds into a glow">Bloom
+                    <input id="stage3dCfg-bloom" type="range" min="0" max="150" oninput="stage3dSetCfg('bloom', this.value / 100)" />
+                  </label>
+                  <label class="stage3d-haze" title="Halo round each lit lens">Glow
+                    <input id="stage3dCfg-glow" type="range" min="0" max="100" oninput="stage3dSetCfg('glow', this.value / 100)" />
+                  </label>
+                  <label class="stage3d-haze" title="Overall brightness of the picture">Exposure
+                    <input id="stage3dCfg-exposure" type="range" min="40" max="200" oninput="stage3dSetCfg('exposure', this.value / 100)" />
+                  </label>
+                  <label class="stage3d-haze" title="Soft shadows from the 4 brightest lamps. The heaviest part: turn off on a slow graphics card.">
+                    <input id="stage3dCfg-shadows" type="checkbox" onchange="stage3dSetCfg('shadows', this.checked)" /> Shadows
+                  </label>
+                  <button type="button" onclick="stage3dResetCfg()" title="Back to the default Realistic settings">Reset</button>
+                </div>
               </div>
               <div id="stageEditBar" class="stage-edit-bar" role="group" aria-label="Stage editor" hidden>
                 <button id="stageEditUndo" type="button" onclick="stageEditUndo()" title="Undo the last stage edit (Ctrl+Z)" disabled>Undo</button>
@@ -7970,7 +7992,25 @@
     // STAGE3D_SHADOW_SPOTS of them cast shadows.
     const STAGE3D_REAL_SPOTS = 12;
     const STAGE3D_SHADOW_SPOTS = 4;
+    const STAGE3D_REAL_CFG_KEY = "lc.stage3dRealCfg";
+    const STAGE3D_REAL_DEFAULTS = { lamp: 1, bloom: 0.3, glow: 0.22, exposure: 0.95, shadows: true };
+    function stage3dLoadCfg() {
+      const cfg = { ...STAGE3D_REAL_DEFAULTS };
+      try {
+        const raw = JSON.parse(localStorage.getItem(STAGE3D_REAL_CFG_KEY) || "{}");
+        for (const k of ["lamp", "bloom", "glow", "exposure"]) {
+          if (Number.isFinite(Number(raw[k]))) cfg[k] = Number(raw[k]);
+        }
+        if (typeof raw.shadows === "boolean") cfg.shadows = raw.shadows;
+      } catch (err) {}
+      return cfg;
+    }
     const stage3d = {
+      cfg: stage3dLoadCfg(),
+      compiling: false,
+      compiledKey: "",
+      renderScale: 1,
+      drawMsAvg: 0,
       real: (() => { try { return localStorage.getItem(STAGE3D_REAL_KEY) === "1"; } catch (err) { return false; } })(),
       composer: null,
       bloom: null,
@@ -8094,7 +8134,7 @@
 
     function stage3dRigKey() {
       return JSON.stringify([
-        stage3d.real, aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
+        stage3d.real, stage3d.real && stage3d.cfg.shadows, aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
         (state.trusses || []).map((t) => [t.id, t.depth_m, t.height_m, t.y]),
         (state.fixtures || []).map((f) => [f.id, f.mode, f.truss_id, f.x, f.aim, f.locked])
       ]);
@@ -8476,7 +8516,7 @@
       if (real) {
         for (let i = 0; i < STAGE3D_REAL_SPOTS; i++) {
           const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
-          if (i < STAGE3D_SHADOW_SPOTS) {
+          if (i < STAGE3D_SHADOW_SPOTS && stage3d.cfg.shadows) {
             spot.castShadow = true;
             spot.shadow.mapSize.set(512, 512);
             spot.shadow.bias = -0.0005;
@@ -8496,7 +8536,8 @@
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
       const quality = effectiveStageQuality();
-      const dpr = Math.min(window.devicePixelRatio || 1, quality === "low" ? 1 : quality === "high" ? 2 : 1.5);
+      const cap = quality === "low" ? 1 : quality === "high" ? 2 : 1.5;
+      const dpr = Math.max(0.5, Math.round(Math.min(window.devicePixelRatio || 1, cap) * stage3d.renderScale * 20) / 20);
       const r = stage3d.renderer;
       if (r.getPixelRatio() !== dpr) r.setPixelRatio(dpr);
       const size = r.getSize(new stage3d.T.Vector2());
@@ -8529,24 +8570,31 @@
       const T = stage3d.T;
       const r = stage3d.renderer;
       const real = stage3d.real;
-      if (r.shadowMap.enabled !== real) {
-        r.shadowMap.enabled = real;
-        r.shadowMap.type = T.PCFSoftShadowMap;
+      const cfg = stage3d.cfg;
+      const shadows = real && cfg.shadows;
+      if (r.shadowMap.enabled !== shadows) {
+        r.shadowMap.enabled = shadows;
+        r.shadowMap.type = T.PCFShadowMap;
         r.shadowMap.needsUpdate = true;
       }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
-      r.toneMappingExposure = 0.95;
+      r.toneMappingExposure = cfg.exposure;
       if (stage3d.hemi) stage3d.hemi.intensity = real ? 0.22 : 1.6;
       if (real && !stage3d.composer) {
         const size = r.getSize(new T.Vector2());
         const composer = new T.EffectComposer(r);
         composer.addPass(new T.RenderPass(stage3d.scene, stage3d.camera));
-        stage3d.bloom = new T.UnrealBloomPass(new T.Vector2(size.x, size.y), 0.3, 0.3, 0.95);
+        stage3d.bloom = new T.UnrealBloomPass(new T.Vector2(size.x, size.y), cfg.bloom, 0.3, 0.95);
         composer.addPass(stage3d.bloom);
         composer.addPass(new T.OutputPass());
         stage3d.composer = composer;
         stage3d.composerKey = "";
-      } else if (!real && stage3d.composer) {
+      }
+      if (stage3d.bloom) {
+        stage3d.bloom.strength = cfg.bloom;
+        stage3d.bloom.enabled = cfg.bloom > 0.001;
+      }
+      if (!real && stage3d.composer) {
         stage3d.composer.dispose();
         stage3d.composer = null;
         stage3d.bloom = null;
@@ -8641,7 +8689,7 @@
           it.lens.material.color.setRGB(
             Math.min(1, (live.r + 50) / 255), Math.min(1, (live.g + 50) / 255), Math.min(1, (live.b + 50) / 255), T.SRGBColorSpace);
           // Over-bright lens in Realistic mode so the bloom pass catches it.
-          if (real) it.lens.material.color.multiplyScalar(1 + 1.5 * live.intensity);
+          if (real) it.lens.material.color.multiplyScalar(1 + 7 * stage3d.cfg.glow * live.intensity);
         } else {
           it.lens.material.color.setHex(0x14141a);
         }
@@ -8665,7 +8713,7 @@
           const sz = (isMoverMode(fx.mode) ? 0.3 : 0.4) * (0.5 + live.intensity);
           it.glow.scale.set(sz, sz, sz);
           it.glow.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-          it.glow.material.opacity = Math.min(1, live.intensity * 0.22);
+          it.glow.material.opacity = Math.min(1, live.intensity * stage3d.cfg.glow);
         }
         if (b.floor && !real) {
           const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
@@ -8694,11 +8742,50 @@
           spot.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
           // Narrow beams pack their light into a smaller cone: brighter.
           const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
-          spot.intensity = STAGE3D_SPOT_CD * c.total * Math.max(1, narrow);
+          spot.intensity = STAGE3D_SPOT_CD * stage3d.cfg.lamp * c.total * Math.max(1, narrow);
         });
       }
+      // First Realistic frame: shaders with 12 lamps and shadows can take
+      // seconds to compile (Windows / ANGLE), which used to hang the page.
+      // Compile them in the background and keep the last picture until done.
+      const compileKey = `${stage3d.rigKey}|${stage3d.roomKey}`;
+      if (real && stage3d.compiledKey !== compileKey) {
+        if (!stage3d.compiling && typeof stage3d.renderer.compileAsync === "function") {
+          stage3d.compiling = true;
+          stage3dHint("Preparing realistic lighting...");
+          stage3d.renderer.compileAsync(stage3d.scene, stage3d.camera)
+            .catch(() => {})
+            .then(() => {
+              stage3d.compiling = false;
+              stage3d.compiledKey = compileKey;
+              stage3dHint("");
+              requestStageDraw();
+            });
+        }
+        if (stage3d.compiling) return;
+        stage3d.compiledKey = compileKey;
+      }
+      const t0 = performance.now();
       if (real && stage3d.composer) stage3d.composer.render();
       else stage3d.renderer.render(stage3d.scene, stage3d.camera);
+      const ms = performance.now() - t0;
+      stage3d.drawMsAvg = stage3d.drawMsAvg ? stage3d.drawMsAvg * 0.9 + ms * 0.1 : ms;
+      stageDrawMs = ms;
+      // Slow GPU: render fewer pixels instead of freezing; recover when fast.
+      if (stage3d.drawMsAvg > 40 && stage3d.renderScale > 0.5) {
+        stage3d.renderScale = Math.max(0.5, stage3d.renderScale * 0.85);
+        stage3d.drawMsAvg = 0;
+      } else if (stage3d.drawMsAvg > 0 && stage3d.drawMsAvg < 12 && stage3d.renderScale < 1) {
+        stage3d.renderScale = Math.min(1, stage3d.renderScale * 1.1);
+        stage3d.drawMsAvg = 0;
+      }
+    }
+
+    function stage3dHint(text) {
+      const hint = document.getElementById("stageHint");
+      if (!hint) return;
+      if (text) { hint.textContent = text; hint.hidden = false; stage3d.hintShown = true; }
+      else if (stage3d.hintShown) { hint.hidden = true; stage3d.hintShown = false; }
     }
 
     function stage3dFixtureAt(e, canvas) {
@@ -8762,6 +8849,21 @@
       requestStageDraw();
     }
 
+    function stage3dSetCfg(key, value) {
+      const cfg = stage3d.cfg;
+      if (key === "shadows") cfg.shadows = !!value;
+      else if (key in STAGE3D_REAL_DEFAULTS) cfg[key] = Math.max(0, Number(value) || 0);
+      try { localStorage.setItem(STAGE3D_REAL_CFG_KEY, JSON.stringify(cfg)); } catch (err) {}
+      requestStageDraw();
+    }
+
+    function stage3dResetCfg() {
+      stage3d.cfg = { ...STAGE3D_REAL_DEFAULTS };
+      try { localStorage.removeItem(STAGE3D_REAL_CFG_KEY); } catch (err) {}
+      stage3dSyncUi();
+      requestStageDraw();
+    }
+
     function stage3dSetHaze(value) {
       stage3d.haze = aimClamp(Number(value) / 100, 0.05, 1);
       try { localStorage.setItem(STAGE3D_HAZE_KEY, String(stage3d.haze)); } catch (err) {}
@@ -8780,6 +8882,15 @@
       if (wrap) wrap.classList.toggle("is-3d", active);
       const realBtn = document.getElementById("stage3dReal");
       if (realBtn) realBtn.setAttribute("aria-pressed", stage3d.real ? "true" : "false");
+      const realRow = document.getElementById("stage3dRealRow");
+      if (realRow) realRow.hidden = !stage3d.real;
+      const cfg = stage3d.cfg;
+      for (const k of ["lamp", "bloom", "glow", "exposure"]) {
+        const el = document.getElementById(`stage3dCfg-${k}`);
+        if (el) el.value = String(Math.round(cfg[k] * 100));
+      }
+      const sh = document.getElementById("stage3dCfg-shadows");
+      if (sh) sh.checked = !!cfg.shadows;
       const haze = document.getElementById("stage3dHaze");
       if (haze) haze.value = String(Math.round(stage3d.haze * 100));
     }

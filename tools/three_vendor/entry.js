@@ -4,7 +4,7 @@ export {
   MeshLambertMaterial, MeshBasicMaterial, MeshStandardMaterial, ShaderMaterial, LineBasicMaterial, LineSegments, EdgesGeometry,
   HemisphereLight, SpotLight, Sprite, SpriteMaterial, Color, Vector2, Vector3, Quaternion, Raycaster, CanvasTexture, Fog,
   AdditiveBlending, DoubleSide, FrontSide, SRGBColorSpace, MOUSE, TOUCH, REVISION,
-  ACESFilmicToneMapping, NoToneMapping, PCFSoftShadowMap
+  ACESFilmicToneMapping, NoToneMapping, PCFShadowMap
 } from "three";
 export { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 export { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";

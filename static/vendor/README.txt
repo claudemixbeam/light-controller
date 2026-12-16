@@ -16,8 +16,8 @@ Source: https://registry.npmjs.org/three/-/three-0.187.0.tgz
 Downloaded: 2026-12-16
 
 Files:
-- three-stage.min.js  SHA-256 7d15f683bb9ca587de992a507395bca8f64e8a46590af25809a57b4f585d4fec
-  (605002 bytes) ES module bundle of the three.js parts the Stage 3D view
+- three-stage.min.js  SHA-256 2902e11fbd21d72391d9bfeb64fcc18efa4275723a8eab8d7f47aba1489675c9
+  (604998 bytes) ES module bundle of the three.js parts the Stage 3D view
   uses plus examples/jsm OrbitControls and the EffectComposer, RenderPass,
   UnrealBloomPass and OutputPass post-processing passes, built with esbuild 0.28.2:
   npx esbuild tools/three_vendor/entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=static/vendor/three-stage.min.js

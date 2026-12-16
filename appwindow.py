@@ -12,7 +12,10 @@ Windows-only extras (each is best effort and silently skipped elsewhere):
   the window under python.exe;
 * maximize to the monitor's work area (a borderless window maximized the
   normal way would cover the taskbar);
-* rounded corners on Windows 11.
+* rounded corners on Windows 11;
+* window snapping: the window keeps the normal sizing/caption styles (with no
+  visible frame), so Win+Arrow snapping, Snap Layouts and drag-to-edge work,
+  and dragging the top bar or an edge uses the system move/resize loop.
 """
 
 from __future__ import annotations
@@ -79,6 +82,166 @@ def _window_scale(window) -> float:
         return 1.0
 
 
+# -- Windows snapping ----------------------------------------------------
+WS_CAPTION = 0x00C00000
+WS_SYSMENU = 0x00080000
+WS_THICKFRAME = 0x00040000
+WS_MINIMIZEBOX = 0x00020000
+WS_MAXIMIZEBOX = 0x00010000
+SNAP_STYLES = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+GWL_STYLE = -16
+WM_SIZE = 0x0005
+WM_STYLECHANGING = 0x007C
+WM_NCDESTROY = 0x0082
+WM_NCCALCSIZE = 0x0083
+WM_NCLBUTTONDOWN = 0x00A1
+WM_APP_NATIVE_DRAG = 0x8000 + 0x4C43  # WM_APP + private id
+SM_CXFRAME, SM_CYFRAME, SM_CXPADDEDBORDER = 32, 33, 92
+SUBCLASS_ID = 0x4C43
+# WM_NCLBUTTONDOWN hit-test codes: move by the caption, resize by an edge.
+HIT_CODES = {
+    "move": 2,  # HTCAPTION
+    "w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14, "s": 15, "sw": 16, "se": 17,
+}
+
+
+def snap_style(style: int) -> int:
+    """``style`` with the bits Windows needs to snap and maximize a window."""
+    return (int(style) & 0xFFFFFFFF) | SNAP_STYLES
+
+
+def maximized_inset(frame_x: int, frame_y: int, padded: int) -> tuple[int, int]:
+    """How far a maximized window hangs past the monitor on each side.
+
+    Windows sizes a maximized sizable window larger than the work area by its
+    (invisible) frame; with no frame drawn, the client must be pulled in by
+    that much or the top bar and edges are cut off.
+    """
+    return frame_x + padded, frame_y + padded
+
+
+class _SnapFrame:
+    """Native snapping for one frameless WinForms window (Windows only).
+
+    WinForms ``FormBorderStyle.None`` drops ``WS_THICKFRAME``/``WS_CAPTION``,
+    and Windows will not snap (Win+Arrow, drag to edge, Snap Layouts) a window
+    without them. This adds them back and subclasses the window so
+    ``WM_NCCALCSIZE`` makes the whole window client area (nothing of the
+    system frame is drawn). Everything runs on the window's GUI thread.
+    """
+
+    def __init__(self, hwnd: int) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        self.hwnd = hwnd
+        self.ctypes = ctypes
+        self.user32 = ctypes.windll.user32
+        self.comctl32 = ctypes.windll.comctl32
+        lresult = ctypes.c_ssize_t
+        self._proto = ctypes.WINFUNCTYPE(
+            lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            ctypes.c_size_t, ctypes.c_size_t,
+        )
+        self.comctl32.SetWindowSubclass.argtypes = [wintypes.HWND, self._proto, ctypes.c_size_t, ctypes.c_size_t]
+        self.comctl32.SetWindowSubclass.restype = wintypes.BOOL
+        self.comctl32.RemoveWindowSubclass.argtypes = [wintypes.HWND, self._proto, ctypes.c_size_t]
+        self.comctl32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        self.comctl32.DefSubclassProc.restype = lresult
+        self.user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        self.user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        self.user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        self.user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        self.user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        self.user32.IsZoomed.argtypes = [wintypes.HWND]
+        self._proc = self._proto(self._wndproc)  # keep a reference: Windows calls it
+        self.active = False
+
+    # -- install (GUI thread) --------------------------------------------
+    def install(self) -> bool:
+        if not self.comctl32.SetWindowSubclass(self.hwnd, self._proc, SUBCLASS_ID, 0):
+            return False
+        self.active = True
+        style = self.user32.GetWindowLongPtrW(self.hwnd, GWL_STYLE)
+        self.user32.SetWindowLongPtrW(self.hwnd, GWL_STYLE, snap_style(style))
+        SWP = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED
+        self.user32.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, SWP)
+        return True
+
+    def _inset(self) -> tuple[int, int]:
+        try:
+            dpi = self.user32.GetDpiForWindow(self.hwnd)
+            metric = lambda i: self.user32.GetSystemMetricsForDpi(i, dpi)  # noqa: E731
+        except Exception:
+            metric = self.user32.GetSystemMetrics
+        return maximized_inset(metric(SM_CXFRAME), metric(SM_CYFRAME), metric(SM_CXPADDEDBORDER))
+
+    def _wndproc(self, hwnd, msg, wparam, lparam, _id, _ref):
+        try:
+            if msg == WM_NCCALCSIZE:
+                if wparam and self.user32.IsZoomed(hwnd):
+                    from ctypes import wintypes
+
+                    rect = wintypes.RECT.from_address(lparam)
+                    dx, dy = self._inset()
+                    rect.left += dx
+                    rect.top += dy
+                    rect.right -= dx
+                    rect.bottom -= dy
+                return 0  # whole window is client area: no system frame drawn
+            if msg == WM_STYLECHANGING and (wparam & 0xFFFFFFFF) == (GWL_STYLE & 0xFFFFFFFF):
+                # Keep the snap bits if WinForms recomputes the style.
+                # STYLESTRUCT is {DWORD styleOld; DWORD styleNew}.
+                styles = (self.ctypes.c_uint32 * 2).from_address(lparam)
+                styles[1] = snap_style(styles[1])
+            elif msg == WM_APP_NATIVE_DRAG:
+                return self._begin_drag(wparam)
+            elif msg == WM_NCDESTROY:
+                self.comctl32.RemoveWindowSubclass(hwnd, self._proc, SUBCLASS_ID)
+                self.active = False
+        except Exception:
+            pass
+        return self.comctl32.DefSubclassProc(hwnd, msg, wparam, lparam)
+
+    def _begin_drag(self, hit: int) -> int:
+        """Hand the held mouse button to the system move/resize loop."""
+        if not (self.user32.GetAsyncKeyState(0x01) & 0x8000):  # VK_LBUTTON up already
+            return 0
+        from ctypes import wintypes
+
+        point = wintypes.POINT()
+        self.user32.GetCursorPos(self.ctypes.byref(point))
+        self.user32.ReleaseCapture()
+        lparam = ((point.y & 0xFFFF) << 16) | (point.x & 0xFFFF)
+        self.user32.PostMessageW(self.hwnd, WM_NCLBUTTONDOWN, hit, lparam)
+        return 1
+
+    # -- from any thread -------------------------------------------------
+    def request_drag(self, hit: int) -> bool:
+        return bool(self.active and self.user32.PostMessageW(self.hwnd, WM_APP_NATIVE_DRAG, hit, 0))
+
+    def is_zoomed(self) -> bool:
+        return bool(self.user32.IsZoomed(self.hwnd))
+
+    def show(self, command: int) -> None:
+        self.user32.ShowWindowAsync(self.hwnd, command)
+
+
+def _run_on_gui_thread(window, fn) -> bool:
+    """Queue ``fn`` on the WinForms GUI thread (the window's owner)."""
+    try:
+        from System import Action
+        from webview.platforms.winforms import BrowserView
+
+        form = BrowserView.instances.get(window.uid)
+        if form is None:
+            return False
+        form.BeginInvoke(Action(fn))
+        return True
+    except Exception:
+        return False
+
+
 def popout_url(url: str) -> str | None:
     """Return ``url`` when it is the local Stage page, otherwise ``None``.
 
@@ -115,6 +278,7 @@ class _FramelessWindow:
         self._maximized = False
         self._restore_bounds: tuple[int, int, int, int] | None = None
         self._min_size: tuple[int, int] = (MIN_WIDTH, MIN_HEIGHT)
+        self._snap: _SnapFrame | None = None
 
     # -- window style (shared by both windows) ---------------------------
     def _attach_window(self, window) -> None:
@@ -129,6 +293,33 @@ class _FramelessWindow:
 
     def _on_shown(self) -> None:
         self._round_corners()
+        self._enable_snap()
+
+    def _enable_snap(self) -> None:
+        """Let Windows snap this window (Win+Arrow, drag to a screen edge)."""
+        if self._snap is not None:
+            return
+        hwnd = self._hwnd()
+        if not hwnd:
+            return
+        try:
+            frame = _SnapFrame(hwnd)
+        except Exception:
+            return
+        self._snap = frame
+        if not _run_on_gui_thread(self._window, frame.install):
+            self._snap = None
+
+    def _native(self) -> _SnapFrame | None:
+        """The snap helper once it is installed, else None (old code paths)."""
+        snap = self._snap
+        return snap if snap is not None and snap.active else None
+
+    def _is_max(self) -> bool:
+        native = self._native()
+        if native is not None:
+            self._maximized = native.is_zoomed()
+        return self._maximized
 
     def _round_corners(self) -> None:
         """Windows 11 rounded corners, like a normal window (DWMWCP_ROUND).
@@ -217,7 +408,8 @@ class _FramelessWindow:
     def window_controls(self) -> dict:
         """Tells the page to draw its own title bar buttons and its minimum size."""
         return {
-            "maximized": self._maximized,
+            "maximized": self._is_max(),
+            "native_drag": self._native() is not None,
             "platform": sys.platform,
             "min_width": self._min_size[0],
             "min_height": self._min_size[1],
@@ -232,11 +424,38 @@ class _FramelessWindow:
             self._window.destroy()
 
     def is_maximized(self) -> bool:
-        return self._maximized
+        return self._is_max()
+
+    def window_state(self) -> dict:
+        """Maximized state and whether drags go to the system (after a snap)."""
+        return {"maximized": self._is_max(), "native_drag": self._native() is not None}
+
+    def begin_native_drag(self, edge: str = "move") -> bool:
+        """Move ("move") or resize (n/s/e/w/ne/nw/se/sw) with the system loop.
+
+        Called on mouse down in the top bar or on an edge. The system loop
+        gives drag-to-edge snapping, Snap Layouts and drag-to-restore.
+        Returns False when the page should move the window itself.
+        """
+        native = self._native()
+        hit = HIT_CODES.get(str(edge))
+        if native is None or hit is None:
+            return False
+        if hit != HIT_CODES["move"] and native.is_zoomed():
+            return False
+        return native.request_drag(hit)
 
     def toggle_maximize(self) -> bool:
         if self._window is None:
             return False
+        native = self._native()
+        if native is not None:
+            # A real maximize (fits the work area because the window keeps
+            # WS_CAPTION), so Win+Down / Win+Up and snapping agree with it.
+            zoomed = native.is_zoomed()
+            native.show(9 if zoomed else 3)  # SW_RESTORE / SW_MAXIMIZE
+            self._maximized = not zoomed
+            return self._maximized
         hwnd = self._hwnd()
         if hwnd:
             if self._maximized and self._restore_bounds:
@@ -266,8 +485,13 @@ class _FramelessWindow:
         Returns the restored window's logical {x, y, width} or None if it was
         not maximized.
         """
-        if not self._maximized or self._window is None:
+        if not self._is_max() or self._window is None:
             return None
+        native = self._native()
+        if native is not None:
+            native.show(9)  # SW_RESTORE
+            self._maximized = False
+            return {"x": None, "y": None, "width": self._window.width}
         hwnd = self._hwnd()
         if hwnd and self._restore_bounds:
             x, y, w, h = self._restore_bounds
@@ -282,12 +506,12 @@ class _FramelessWindow:
         return {"x": None, "y": None, "width": self._window.width}
 
     def move(self, x: float, y: float) -> None:
-        if self._window is not None and not self._maximized:
+        if self._window is not None and not self._is_max():
             self._window.move(int(x), int(y))
 
     def set_bounds(self, x: float, y: float, width: float, height: float) -> None:
         """Move and resize in one step (edge resize from the page). Logical pixels."""
-        if self._window is None or self._maximized:
+        if self._window is None or self._is_max():
             return
         width, height = _clamp_size(width, height, self._min_size)
         hwnd = self._hwnd()
@@ -473,6 +697,7 @@ class _PopoutWindow(_FramelessWindow):
         """
         self._attach_window(window)
         self._round_corners()
+        self._enable_snap()
 
     def jump_to_desk(self, fixture_id: str) -> bool:
         return self._owner.jump_to_desk(fixture_id)

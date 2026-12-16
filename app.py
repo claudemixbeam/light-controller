@@ -7,6 +7,7 @@ import math
 import os
 import threading
 import time
+import traceback
 import warnings
 import webbrowser
 from contextlib import asynccontextmanager
@@ -389,14 +390,60 @@ def normalize_fixtures(raw_fixtures: list[Any], trusses: list[dict[str, Any]] | 
     return normalized
 
 
+def write_json_atomic(path: Path, data: Any) -> None:
+    """Write JSON so a crash or power cut never leaves a half-written file.
+
+    The text goes to a temporary file first, is flushed to disk, then
+    replaces the target in one step (the old file stays whole until then).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    text = json.dumps(data, indent=2)
+    with open(temporary, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def set_aside_unreadable(path: Path, exc: Exception) -> str:
+    """Rename a file that failed to parse so the next save cannot overwrite it.
+
+    Returns a message for the UI and the log. The user's rig stays in
+    `<name>.unreadable-<time>` and can be repaired and loaded again.
+    """
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    keep = path.with_name(f"{path.name}.unreadable-{stamp}")
+    try:
+        os.replace(path, keep)
+        message = (
+            f"{path.name} could not be read ({exc}). It was kept as {keep.name}; "
+            "the app started with defaults."
+        )
+    except OSError as move_exc:
+        message = f"{path.name} could not be read ({exc}) or set aside ({move_exc})."
+    print(f"[Config] {message}")
+    return message
+
+
+# Set when config.json was unreadable at startup; shown in the UI.
+STARTUP_CONFIG_ERROR: str | None = None
+
+
 def ensure_config_file() -> dict[str, Any]:
+    global STARTUP_CONFIG_ERROR
     if not CONFIG_FILE.exists():
-        CONFIG_FILE.write_text(json.dumps(DEFAULT_CONFIG, indent=2), encoding="utf-8")
+        write_json_atomic(CONFIG_FILE, DEFAULT_CONFIG)
         return copy.deepcopy(DEFAULT_CONFIG)
     try:
         raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("root value must be an object { ... }")
         return deep_merge(DEFAULT_CONFIG, raw)
-    except Exception:
+    except Exception as exc:
+        # Starting with defaults is fine, but the next save would replace the
+        # user's whole rig with them: keep the broken file instead.
+        STARTUP_CONFIG_ERROR = set_aside_unreadable(CONFIG_FILE, exc)
         return copy.deepcopy(DEFAULT_CONFIG)
 
 
@@ -411,6 +458,8 @@ def load_presets_from_disk(
                 return data
         except Exception as exc:
             print(f"[Presets] Failed to read {PRESETS_FILE}: {exc}")
+            # The defaults below are written to disk; keep the user's layouts.
+            set_aside_unreadable(PRESETS_FILE, exc)
 
     default_presets = {
         "2-Row Stage (Default)": {
@@ -449,7 +498,7 @@ def load_presets_from_disk(
             ],
         },
     }
-    PRESETS_FILE.write_text(json.dumps(default_presets, indent=2), encoding="utf-8")
+    write_json_atomic(PRESETS_FILE, default_presets)
     return default_presets
 
 
@@ -1120,7 +1169,7 @@ class RigState:
         self.config_mtime: float = CONFIG_FILE.stat().st_mtime if CONFIG_FILE.exists() else 0.0
         self.config_version: int = 1
         self.config_source: str = "config.json"
-        self.config_error: str | None = None
+        self.config_error: str | None = STARTUP_CONFIG_ERROR
 
         self.qlc_connected: bool = False
         self.audio_device_name: str = "Initializing..."
@@ -1444,7 +1493,7 @@ class RigState:
             self.apply_config_dict(merged, initial=False)
 
             if persist_to_disk:
-                CONFIG_FILE.write_text(json.dumps(self.config, indent=2), encoding="utf-8")
+                write_json_atomic(CONFIG_FILE, self.config)
                 self.config_mtime = CONFIG_FILE.stat().st_mtime
 
             print(f"[Config] Applied uploaded file '{filename}' (v{self.config_version})")
@@ -1483,9 +1532,11 @@ class RigState:
         self.config["channel_copies"] = copy.deepcopy(self.channel_copies)
         if not write_to_disk:
             return
-        CONFIG_FILE.write_text(json.dumps(self.config, indent=2), encoding="utf-8")
+        write_json_atomic(CONFIG_FILE, self.config)
         self.config_mtime = CONFIG_FILE.stat().st_mtime
-        self.config_error = None
+        # The startup notice (old file set aside) stays until the next start.
+        if self.config_error != STARTUP_CONFIG_ERROR:
+            self.config_error = None
 
 
 state = RigState()
@@ -3159,6 +3210,27 @@ def beat_clock_offset() -> float:
     return state.light_delay_ms / 1000.0 - BEAT_DETECT_LEAD_SEC
 
 
+# Errors caught inside the realtime loops, by loop name (shown in telemetry).
+LOOP_ERRORS: dict[str, dict[str, Any]] = {}
+LOOP_ERROR_LOG_EVERY_SEC = 5.0
+
+
+def note_loop_error(loop: str, exc: BaseException) -> None:
+    """Count an error caught in a realtime loop; log it at most every 5 s."""
+    now = time.monotonic()
+    entry = LOOP_ERRORS.setdefault(loop, {"count": 0, "last": "", "logged_at": -1e9})
+    entry["count"] += 1
+    entry["last"] = f"{type(exc).__name__}: {exc}"[:300]
+    if now - entry["logged_at"] >= LOOP_ERROR_LOG_EVERY_SEC:
+        entry["logged_at"] = now
+        print(f"[{loop}] Frame error #{entry['count']} (loop keeps running): {entry['last']}")
+        traceback.print_exception(type(exc), exc, exc.__traceback__, limit=6)
+
+
+def loop_errors_payload() -> dict[str, Any]:
+    return {name: {"count": e["count"], "last": e["last"]} for name, e in LOOP_ERRORS.items()}
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
     start_time = time.monotonic()
@@ -3168,77 +3240,85 @@ async def dmx_loop() -> None:
 
     while True:
         next_frame += DMX_FRAME_SEC
-        qlc.note_audio_state()
-        now = time.monotonic()
-        # Locked beat clock: the Kick value comes from the grid at this exact
-        # frame time (the audio thread only updates it every hop).
-        clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
-        if clock_value is not None:
-            state.beat = clock_value
-        aim_dt = max(0.0, min(0.25, now - last_aim_at))
-        last_aim_at = now
-        # Integrate the sweep: phase = elapsed * speed jumped the heads to a
-        # new spot whenever the speed slider moved.
-        phase += aim_dt * state.mh_sweep_speed
-        update_motion_envelopes(aim_dt)
+        try:
+            qlc.note_audio_state()
+            now = time.monotonic()
+            # Locked beat clock: the Kick value comes from the grid at this exact
+            # frame time (the audio thread only updates it every hop).
+            clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
+            if clock_value is not None:
+                state.beat = clock_value
+            aim_dt = max(0.0, min(0.25, now - last_aim_at))
+            last_aim_at = now
+            # Integrate the sweep: phase = elapsed * speed jumped the heads to a
+            # new spot whenever the speed slider moved.
+            phase += aim_dt * state.mh_sweep_speed
+            update_motion_envelopes(aim_dt)
 
-        # One frame at a time: building, merging and sending under the frame
-        # lock means a blackout cannot be overtaken by an in-flight frame.
-        async with qlc.frame_lock:
-            # Engine first, then Aim pan/tilt, then manual overrides. Blackout
-            # turns audio off and clears the Aim layer; it always wins.
-            updates = build_engine_updates(now, phase)
-            updates = state.aim_layer.apply(
-                updates,
-                state.aim,
-                state.fixtures,
-                state.trusses,
-                state.aim_config,
-                aim_dt,
-                blackout=state.audio_paused_by_blackout,
-            )
-            apply_manual_channels(updates, state.manual_channels)
-            held = qlc.held_channels()
-            if held:
-                updates = drop_held_channels(updates, held)
-            # Grand Master dims everything this app drives (engine, Aim,
-            # desk); All White below still means full white.
-            updates = apply_master(updates, state.fixtures, state.master)
-            # All White runs last: it beats engine, Aim, manual and holds.
-            updates = apply_all_white(
-                updates, state.fixtures, state.white_universes
-            )
-            # Channel Copy runs after every writer so a target always equals
-            # its source's final value. Protected channels still win below.
-            updates = channel_copy.apply(
-                updates, state.copy_sources, state.channels
-            )
-            # Protected holds ride every frame so they survive reconnects and
-            # are enforced even when no writer touches the channel. The final
-            # authority is still the choke point inside set_channels.
-            updates = apply_protected_holds(updates, qlc.protected_map())
-            if VERBOSE >= 1:
-                log_aim_head_status(
-                    state.fixtures,
-                    state.manual_channels,
-                    held,
-                    state.audio_paused_by_blackout,
-                )
-            if updates:
-                if VERBOSE >= 1:
-                    phase0_stats.note_dmx_frame(time.monotonic())
-                # Every pan/tilt (Aim or engine sweep) skips the QLC+ dead-band:
-                # dropping 1-2 byte steps made slow sweeps move in 3-byte
-                # (~6 degree) jumps.
-                await qlc.set_channels(
+            # One frame at a time: building, merging and sending under the frame
+            # lock means a blackout cannot be overtaken by an in-flight frame.
+            async with qlc.frame_lock:
+                # Engine first, then Aim pan/tilt, then manual overrides. Blackout
+                # turns audio off and clears the Aim layer; it always wins.
+                updates = build_engine_updates(now, phase)
+                updates = state.aim_layer.apply(
                     updates,
-                    aim_channels=state.aim_layer.last_channels
-                    | moving_head_motion_channels(state.fixtures),
+                    state.aim,
+                    state.fixtures,
+                    state.trusses,
+                    state.aim_config,
+                    aim_dt,
+                    blackout=state.audio_paused_by_blackout,
                 )
-                # Direct outputs send this frame now instead of waiting for
-                # their own refresh tick (one sampling delay less).
-                if direct_output.active:
-                    direct_output.flush()
+                apply_manual_channels(updates, state.manual_channels)
+                held = qlc.held_channels()
+                if held:
+                    updates = drop_held_channels(updates, held)
+                # Grand Master dims everything this app drives (engine, Aim,
+                # desk); All White below still means full white.
+                updates = apply_master(updates, state.fixtures, state.master)
+                # All White runs last: it beats engine, Aim, manual and holds.
+                updates = apply_all_white(
+                    updates, state.fixtures, state.white_universes
+                )
+                # Channel Copy runs after every writer so a target always equals
+                # its source's final value. Protected channels still win below.
+                updates = channel_copy.apply(
+                    updates, state.copy_sources, state.channels
+                )
+                # Protected holds ride every frame so they survive reconnects and
+                # are enforced even when no writer touches the channel. The final
+                # authority is still the choke point inside set_channels.
+                updates = apply_protected_holds(updates, qlc.protected_map())
+                if VERBOSE >= 1:
+                    log_aim_head_status(
+                        state.fixtures,
+                        state.manual_channels,
+                        held,
+                        state.audio_paused_by_blackout,
+                    )
+                if updates:
+                    if VERBOSE >= 1:
+                        phase0_stats.note_dmx_frame(time.monotonic())
+                    # Every pan/tilt (Aim or engine sweep) skips the QLC+ dead-band:
+                    # dropping 1-2 byte steps made slow sweeps move in 3-byte
+                    # (~6 degree) jumps.
+                    await qlc.set_channels(
+                        updates,
+                        aim_channels=state.aim_layer.last_channels
+                        | moving_head_motion_channels(state.fixtures),
+                    )
+                    # Direct outputs send this frame now instead of waiting for
+                    # their own refresh tick (one sampling delay less).
+                    if direct_output.active:
+                        direct_output.flush()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one bad frame must not stop the lights
+            # Without this, any error (a bad fixture, a node bug, a dropped
+            # socket) ends the task silently and the rig freezes until restart.
+            note_loop_error("DMX", exc)
+            now = time.monotonic()
 
         # Put a frame exactly on the next clock beat, so the flash timing
         # does not depend on where the beat falls between two frames.
@@ -3282,70 +3362,77 @@ async def telemetry_loop() -> None:
         if now > next_push:
             # A send overran its slot; resume from now instead of bursting.
             next_push = now
-        active_channels = active_channel_payload(get_merged_channels(now))
-        if VERBOSE >= 1:
-            phase0_stats.note_telemetry(now, active_channels)
-        functions_version = state.functions_version
-        spectrum_bins = state.spectrum_bins
-        spectrum_active = state.spectrum_wanted and state.audio_enabled
-        if not spectrum_active:
-            last_spectrum = None
-        payload = {
-            "type": "telemetry",
-            "qlc_connected": state.qlc_connected,
-            "audio_enabled": state.audio_enabled,
-            "audio_paused_by_blackout": state.audio_paused_by_blackout,
-            "all_white": sorted(state.white_universes),
-            "master": round(state.master, 3),
-            "audio_device": state.audio_device_name,
-            "audio_error": state.audio_error,
-            "audio_available": state.audio_available,
-            "config_version": state.config_version,
-            "config_source": state.config_source,
-            "config_error": state.config_error,
-            # Meters are only meaningful while audio drives the output. Sending
-            # changing values with audio off would keep idle UI tabs awake.
-            "bass": round(state.bass, 3) if state.audio_enabled else 0.0,
-            "mid": round(state.mid, 3) if state.audio_enabled else 0.0,
-            "high": round(state.high, 3) if state.audio_enabled else 0.0,
-            "beat": round(state.beat, 3) if state.audio_enabled else 0.0,
-            # Lets the Audio tab plot the wash dimmer with the same fade-out
-            # the fixtures get when the music stops.
-            "presence": round(state.presence, 3) if state.audio_enabled else 0.0,
-            # Beat clock: BPM shows only while it is locked or holding.
-            "beat_lock": state.beat_lock if state.audio_enabled else "",
-            "bpm": round(state.beat_bpm, 1)
-            if state.audio_enabled and state.beat_lock and state.beat_bpm
-            else None,
-            "nodes_enabled": state.nodes.enabled,
-            "nodes_fault": state.nodes.fault,
-            "nodes_guard": state.nodes.guard_active,
-            "channels": active_channels,
-            "functions_version": functions_version,
-        }
-        aim_payload = aim_telemetry_payload()
-        if aim_payload is not None:
-            payload["aim"] = aim_payload
-            blockers = aim_blockers_payload(
-                state.fixtures,
-                state.manual_channels,
-                qlc.held_channels(),
-                state.audio_paused_by_blackout,
-            )
-            if blockers:
-                payload["aim_blockers"] = blockers
-        if functions_version != last_functions_version:
-            payload["functions"] = state.functions
-            last_functions_version = functions_version
-        if spectrum_active and spectrum_bins and spectrum_bins != last_spectrum:
-            payload["spectrum"] = list(spectrum_bins)
-            last_spectrum = spectrum_bins
-        # ML status changes a few times per second at most; send on change.
-        ml_status = ml_status_payload(now)
-        if ml_status != last_ml:
-            payload["ml"] = ml_status
-            last_ml = ml_status
-        await ui_hub.broadcast(payload)
+        try:
+            active_channels = active_channel_payload(get_merged_channels(now))
+            if VERBOSE >= 1:
+                phase0_stats.note_telemetry(now, active_channels)
+            functions_version = state.functions_version
+            spectrum_bins = state.spectrum_bins
+            spectrum_active = state.spectrum_wanted and state.audio_enabled
+            if not spectrum_active:
+                last_spectrum = None
+            payload = {
+                "type": "telemetry",
+                "qlc_connected": state.qlc_connected,
+                "audio_enabled": state.audio_enabled,
+                "audio_paused_by_blackout": state.audio_paused_by_blackout,
+                "all_white": sorted(state.white_universes),
+                "master": round(state.master, 3),
+                "audio_device": state.audio_device_name,
+                "audio_error": state.audio_error,
+                "audio_available": state.audio_available,
+                "config_version": state.config_version,
+                "config_source": state.config_source,
+                "config_error": state.config_error,
+                # Meters are only meaningful while audio drives the output. Sending
+                # changing values with audio off would keep idle UI tabs awake.
+                "bass": round(state.bass, 3) if state.audio_enabled else 0.0,
+                "mid": round(state.mid, 3) if state.audio_enabled else 0.0,
+                "high": round(state.high, 3) if state.audio_enabled else 0.0,
+                "beat": round(state.beat, 3) if state.audio_enabled else 0.0,
+                # Lets the Audio tab plot the wash dimmer with the same fade-out
+                # the fixtures get when the music stops.
+                "presence": round(state.presence, 3) if state.audio_enabled else 0.0,
+                # Beat clock: BPM shows only while it is locked or holding.
+                "beat_lock": state.beat_lock if state.audio_enabled else "",
+                "bpm": round(state.beat_bpm, 1)
+                if state.audio_enabled and state.beat_lock and state.beat_bpm
+                else None,
+                "nodes_enabled": state.nodes.enabled,
+                "nodes_fault": state.nodes.fault,
+                "nodes_guard": state.nodes.guard_active,
+                "channels": active_channels,
+                "functions_version": functions_version,
+            }
+            if LOOP_ERRORS:
+                payload["loop_errors"] = loop_errors_payload()
+            aim_payload = aim_telemetry_payload()
+            if aim_payload is not None:
+                payload["aim"] = aim_payload
+                blockers = aim_blockers_payload(
+                    state.fixtures,
+                    state.manual_channels,
+                    qlc.held_channels(),
+                    state.audio_paused_by_blackout,
+                )
+                if blockers:
+                    payload["aim_blockers"] = blockers
+            if functions_version != last_functions_version:
+                payload["functions"] = state.functions
+                last_functions_version = functions_version
+            if spectrum_active and spectrum_bins and spectrum_bins != last_spectrum:
+                payload["spectrum"] = list(spectrum_bins)
+                last_spectrum = spectrum_bins
+            # ML status changes a few times per second at most; send on change.
+            ml_status = ml_status_payload(now)
+            if ml_status != last_ml:
+                payload["ml"] = ml_status
+                last_ml = ml_status
+            await ui_hub.broadcast(payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - keep the UI live
+            note_loop_error("Telemetry", exc)
         delay = next_push - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
@@ -4353,7 +4440,7 @@ async def dashboard_ws(ws: WebSocket):
                         "fixtures": copy.deepcopy(state.fixtures),
                     }
                     state.active_preset = name
-                    PRESETS_FILE.write_text(json.dumps(state.presets, indent=2), encoding="utf-8")
+                    write_json_atomic(PRESETS_FILE, state.presets)
                     await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "load_preset":
@@ -4367,7 +4454,7 @@ async def dashboard_ws(ws: WebSocket):
                     del state.presets[name]
                     if state.active_preset == name:
                         apply_preset(next(iter(state.presets.keys())))
-                    PRESETS_FILE.write_text(json.dumps(state.presets, indent=2), encoding="utf-8")
+                    write_json_atomic(PRESETS_FILE, state.presets)
                     await ui_hub.broadcast(get_full_snapshot())
 
     except WebSocketDisconnect:

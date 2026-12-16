@@ -1605,6 +1605,14 @@
     .desk-panel .fader-col.is-fixture-ch { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
     .desk-panel .fader-col.is-fixture-ch.is-off { border-color: var(--amber); }
     .desk-panel .fader-col.is-fixture-ch .fader-ch { color: var(--amber); }
+    /* 16-bit fine channels (pan/tilt fine) wrap 0-255 many times a second
+       while a head sweeps. They are shown greyed and refreshed slowly so the
+       desk stays readable; the DMX output itself is unchanged. */
+    .desk-panel .fader-col.is-fine .fader-fill,
+    .desk-panel .fader-col.is-fine .fader-glow { filter: grayscale(1); opacity: 0.35; }
+    .desk-panel .fader-col.is-fine .fader-value,
+    .desk-panel .fader-col.is-fine .fader-pct { color: var(--muted); }
+    .desk-panel .fader-col.is-fine:not(.is-fixture-ch) .fader-role { color: var(--muted); }
     .desk-panel .fader-col.is-fixture-flash { animation: fixture-flash 0.9s ease-out 2; }
     @keyframes fixture-flash { 0% { background: rgba(245,158,11,0.28); } 100% { background: var(--panel); } }
     @media (prefers-reduced-motion: reduce) { .desk-panel .fader-col.is-fixture-flash { animation: none; } }
@@ -7779,14 +7787,44 @@
       return h.names[idx] || `Ch ${idx + 1}`;
     }
 
+    // Global channel -> { label, role } for every 16-bit fine channel
+    // (pan fine / tilt fine) of the patched lights. Cached per fixture list.
+    let deskFineCache = { fixtures: null, profiles: null, map: new Map() };
+    function deskFineChannels() {
+      const fixtures = state.fixtures || [];
+      const profiles = fixtureProfiles();
+      if (deskFineCache.fixtures === fixtures && deskFineCache.profiles === profiles) return deskFineCache.map;
+      const map = new Map();
+      for (const fx of fixtures) {
+        const roles = fixtureProfile(fx.mode).roles || {};
+        const base = ((Number(fx.universe) || 1) - 1) * 512 + (Number(fx.start_addr) || 1);
+        for (const [role, text] of [["pan_fine", "pan fine"], ["tilt_fine", "tilt fine"]]) {
+          if (role in roles) map.set(base + Number(roles[role]), { label: fx.label || fx.id || "Light", role: text });
+        }
+      }
+      deskFineCache = { fixtures, profiles, map };
+      return map;
+    }
+
+    const DESK_FINE_REFRESH_MS = 1000;
+
     function applyDeskHighlight() {
+      const fine = deskFineChannels();
       for (const strip of faderStrips) {
         if (!strip || !strip.col) continue;
-        const role = deskHighlightRole(Number(strip.col.dataset.globalCh));
+        const globalCh = Number(strip.col.dataset.globalCh);
+        const role = deskHighlightRole(globalCh);
+        const fineInfo = fine.get(globalCh) || null;
         strip.col.classList.toggle("is-fixture-ch", role !== null);
+        strip.col.classList.toggle("is-fine", fineInfo !== null);
+        const text = role || (fineInfo ? fineInfo.role : "");
         const roleEl = strip.col.querySelector(".fader-role");
-        if (roleEl && roleEl.textContent !== (role || "")) roleEl.textContent = role || "";
-        if (roleEl) roleEl.title = role ? `${deskHighlight.label}: ${role}` : "";
+        if (roleEl && roleEl.textContent !== text) roleEl.textContent = text;
+        if (roleEl) {
+          roleEl.title = role
+            ? `${deskHighlight.label}: ${role}`
+            : (fineInfo ? `${fineInfo.label}: ${fineInfo.role}. 16-bit fine byte, jumps a lot while the head moves, so the desk shows it greyed and updates it once a second.` : "");
+        }
       }
       const chip = document.getElementById("deskFixtureChip");
       const text = document.getElementById("deskFixtureChipText");
@@ -8328,9 +8366,16 @@
 
     function syncFadersRealtime(force) {
       const now = performance.now();
+      const fine = deskFineChannels();
       for (const ref of faderRefs) {
         const globalCh = ref.globalCh;
         if (!force && isFaderHoldActive(globalCh)) continue;
+        if (fine.has(globalCh)) {
+          // Fine bytes wrap 0-255 every few frames: refresh them slowly.
+          if (!force && now - (ref.fineAt || 0) < DESK_FINE_REFRESH_MS) continue;
+          ref.fineAt = now;
+          ref.chromeAt = 0;
+        }
         const val = Number(state.channels[String(globalCh)] || 0);
         const needChrome = force || now - (ref.chromeAt || 0) >= 100;
         if (!force && ref.last === val && !needChrome) continue;

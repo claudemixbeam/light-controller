@@ -1499,6 +1499,28 @@
     }
     .scene-btn.active { background: rgba(14,165,233,0.1); border-color: var(--sky); }
     .scene-id { font-size: 10px; font-family: ui-monospace, monospace; color: var(--muted); }
+    #tab-scenes { flex-direction: column; gap: var(--gap); }
+    #tab-scenes .scenes-panel[hidden] { display: none; }
+    #tab-scenes .looks-panel { flex: 1 1 60%; }
+    #tab-scenes #scenesSection { flex: 1 1 40%; }
+    #looksGrid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    .looks-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+    .looks-bar input[type="text"] { width: 180px; }
+    .looks-bar input[type="number"] { width: 64px; }
+    .looks-bar label { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+    .looks-bar .looks-msg { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
+    .looks-bar .looks-msg.is-err { color: var(--rose); }
+    .look-card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); overflow: hidden; }
+    .look-card.is-active { border-color: var(--sky); }
+    .look-go { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 3px; padding: 9px 9px 6px; font-size: 12px; }
+    .look-go:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
+    .look-go .look-key { font-size: 10px; font-family: ui-monospace, monospace; color: var(--muted); }
+    .look-go .look-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .look-tools { display: flex; align-items: center; gap: 3px; padding: 0 6px 6px; font-size: 11px; color: var(--muted); }
+    .look-tools input[type="number"] { width: 48px; min-height: 22px; padding: 1px 4px; font-size: 11px; }
+    .look-tools button { min-height: 22px; padding: 1px 6px; font-size: 11px; }
+    .look-tools .spacer { flex: 1 1 auto; }
+    .look-fade { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sky); width: 0; }
 
     /* Desk tab */
     #deskCard { display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); overflow: hidden; container-type: inline-size; }
@@ -3165,6 +3187,31 @@
       </section>
 
       <section id="tab-scenes" class="tab-panel" role="tabpanel" aria-labelledby="tabBtn-scenes" data-tab-panel="scenes" hidden>
+        <section id="looksSection" class="panel scenes-panel looks-panel">
+          <div class="section-head">
+            <div>
+              <h2>Looks</h2>
+              <p class="muted">Click a Look to fade to it. Works on every output. Shift+1-9 recalls, Shift+0 releases.</p>
+            </div>
+            <button class="icon-text" onclick="looksRelease()" title="Stop the Look: every channel goes back to the show (audio, nodes)">Release</button>
+          </div>
+          <div class="looks-bar">
+            <input id="lookName" type="text" maxlength="40" placeholder="Look name" aria-label="Look name"
+              onkeydown="if (event.key === 'Enter') looksSave()">
+            <label>From
+              <select id="lookSource" aria-label="What to save">
+                <option value="output">What the rig shows now</option>
+                <option value="desk">Desk faders only</option>
+              </select>
+            </label>
+            <label>Fade <input id="lookFade" type="number" min="0" max="60" step="0.1" value="1" aria-label="Fade time in seconds"> s</label>
+            <button onclick="looksSave()">Save Look</button>
+            <span id="looksMsg" class="looks-msg" role="status" aria-live="polite"></span>
+          </div>
+          <div id="looksGrid" class="scenes-grid">
+            <div class="empty-state">No Looks yet. Set up the lights, name it, then press Save Look.</div>
+          </div>
+        </section>
         <section id="scenesSection" class="panel scenes-panel">
           <div class="section-head">
             <div>
@@ -3639,6 +3686,8 @@
               <div><dt><kbd>W</kbd></dt><dd>All white on or off</dd></div>
               <div><dt><kbd>-</kbd> / <kbd>=</kbd></dt><dd>Master down or up 10%</dd></div>
               <div><dt>Double-click Master</dt><dd>Master back to 100%</dd></div>
+              <div><dt><kbd>Shift</kbd>+<kbd>1</kbd> - <kbd>9</kbd></dt><dd>Fade to Look 1 to 9 (Scenes tab order)</dd></div>
+              <div><dt><kbd>Shift</kbd>+<kbd>0</kbd></dt><dd>Release the Look: the show drives every channel again</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or Simple Desk faders page</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -4613,6 +4662,10 @@
           outputOnResult(msg);
           return;
         }
+        if (msg.type === "look_result") {
+          looksOnResult(msg);
+          return;
+        }
         if (msg.type === "config_upload_result") {
           if (msg.ok) {
             showConfigBanner(true, `Loaded "${msg.filename}" (Config v${msg.version}) — applied live to stage & audio engine.`);
@@ -4671,6 +4724,7 @@
           if ((!selectedFixtureId || !state.fixtures.some(f => f.id === selectedFixtureId)) && state.fixtures.length > 0) {
             selectedFixtureId = state.fixtures[0].id;
           }
+          looksRender();
           const configText = `Config: v${state.config_version || 1}`;
           const cfgBadge = document.getElementById("cfgBadge");
           cfgBadge.textContent = state.config_error ? "Config: problem" : configText;
@@ -4731,6 +4785,7 @@
           nodeUiOnTelemetry(msg);
           if (msg.ml) mlRender(msg.ml);
           engineErrorsOnTelemetry(msg.loop_errors);
+          looksOnTelemetry(msg.look || null);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
           if (msg.aim && typeof msg.aim === "object") {
@@ -7772,9 +7827,128 @@
       sendFixtureValues();
     }
 
+    // --- Built-in Looks (looks.py on the engine) ---
+    let lookStatus = null;
+    let looksRenderedJson = "";
+    function looksEsc(text) {
+      return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function looksSay(text, isErr = false) {
+      const el = document.getElementById("looksMsg");
+      if (!el) return;
+      el.textContent = text || "";
+      el.classList.toggle("is-err", !!isErr);
+    }
+    function looksFadeMs(inputValue) {
+      const sec = Number(inputValue);
+      return Number.isFinite(sec) ? Math.max(0, Math.min(60000, Math.round(sec * 1000))) : 1000;
+    }
+    function looksSave(name) {
+      const nameEl = document.getElementById("lookName");
+      const lookName = String(name !== undefined ? name : (nameEl ? nameEl.value : "")).trim();
+      if (!lookName) { looksSay("Give the Look a name.", true); if (nameEl) nameEl.focus(); return; }
+      const existing = (state.looks || []).find((l) => l.name.toLowerCase() === lookName.toLowerCase());
+      const msg = {
+        type: "save_look",
+        name: lookName,
+        source: (document.getElementById("lookSource") || {}).value || "output",
+      };
+      // Updating a Look keeps its own fade; a new one takes the bar's fade.
+      if (!existing) msg.fade_ms = looksFadeMs((document.getElementById("lookFade") || {}).value);
+      if (!sendMsg(msg)) looksSay("Not connected.", true);
+    }
+    function looksGo(name) { sendMsg({ type: "go_look", name }); }
+    function looksGoIndex(i) {
+      const list = state.looks || [];
+      if (i >= 0 && i < list.length) looksGo(list[i].name);
+    }
+    function looksRelease() { sendMsg({ type: "release_look" }); }
+    function looksSetFade(name, value) { sendMsg({ type: "update_look", name, fade_ms: looksFadeMs(value) }); }
+    function looksMove(name, step) { sendMsg({ type: "move_look", name, step }); }
+    let lookDeleteArmed = null;
+    function looksDelete(name, btn) {
+      // Two clicks, no browser dialog (dialogs block the page).
+      if (lookDeleteArmed !== name) {
+        lookDeleteArmed = name;
+        if (btn) btn.textContent = "Sure?";
+        setTimeout(() => { if (lookDeleteArmed === name) { lookDeleteArmed = null; looksRender(true); } }, 2500);
+        return;
+      }
+      lookDeleteArmed = null;
+      sendMsg({ type: "delete_look", name });
+    }
+    function looksOnResult(msg) {
+      if (!msg.ok) { looksSay(msg.error || "Could not do that.", true); return; }
+      if (msg.action === "save_look") {
+        looksSay(`Saved "${msg.name}" (${msg.count} channels).`);
+        const nameEl = document.getElementById("lookName");
+        if (nameEl) nameEl.value = "";
+      } else if (msg.action === "release_look") {
+        looksSay("Released: the show drives every channel again.");
+      } else {
+        looksSay("");
+      }
+    }
+    function looksRender(force = false) {
+      const grid = document.getElementById("looksGrid");
+      if (!grid) return;
+      const list = Array.isArray(state.looks) ? state.looks : [];
+      const json = JSON.stringify(list);
+      if (!force && json === looksRenderedJson) { looksOnTelemetry(lookStatus); return; }
+      // Do not rebuild under a fade box the user is typing in.
+      const typing = document.activeElement && grid.contains(document.activeElement)
+        && document.activeElement.tagName === "INPUT";
+      if (typing && !force) return;
+      looksRenderedJson = json;
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="empty-state">No Looks yet. Set up the lights, name it, then press Save Look.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map((look, i) => {
+        const n = looksEsc(look.name);
+        const js = looksEsc(JSON.stringify(look.name));
+        return `
+        <div class="look-card" data-look="${n}">
+          <button class="look-go" onclick="looksGo(${js})" title="Fade to this Look">
+            <span class="look-key">${i < 9 ? `Shift+${i + 1}` : `#${i + 1}`} · ${look.count} ch</span>
+            <span class="look-name">${n}</span>
+          </button>
+          <div class="look-tools">
+            <input type="number" min="0" max="60" step="0.1" value="${(look.fade_ms / 1000).toFixed(1)}"
+              title="Fade time in seconds" aria-label="Fade time for ${n}"
+              onchange="looksSetFade(${js}, this.value)">s
+            <span class="spacer"></span>
+            <button title="Move left" aria-label="Move ${n} left" onclick="looksMove(${js}, -1)" ${i === 0 ? "disabled" : ""}>&lsaquo;</button>
+            <button title="Move right" aria-label="Move ${n} right" onclick="looksMove(${js}, 1)" ${i === list.length - 1 ? "disabled" : ""}>&rsaquo;</button>
+            <button title="Save the current lights into this Look" onclick="looksSave(${js})">Update</button>
+            <button class="danger-text" title="Delete this Look" onclick="looksDelete(${js}, this)">Delete</button>
+          </div>
+          <div class="look-fade"></div>
+        </div>`;
+      }).join("");
+      looksOnTelemetry(lookStatus);
+    }
+    function looksOnTelemetry(status) {
+      lookStatus = status && typeof status === "object" ? status : null;
+      const grid = document.getElementById("looksGrid");
+      if (!grid) return;
+      grid.querySelectorAll(".look-card").forEach((card) => {
+        const active = !!lookStatus && card.dataset.look === lookStatus.name;
+        card.classList.toggle("is-active", active);
+        const bar = card.querySelector(".look-fade");
+        if (bar) bar.style.width = active && lookStatus.fading ? `${Math.round((lookStatus.progress || 0) * 100)}%` : "0";
+      });
+    }
+
     // --- Scenes & Real-Time Simple Desk Faders ---
     function renderScenes() {
       const grid = document.getElementById("scenesGrid");
+      const qlcSection = document.getElementById("scenesSection");
+      // Without QLC+ the function list is always empty: leave room for Looks.
+      if (qlcSection) {
+        qlcSection.hidden = !!state.output_backend && state.output_backend !== "qlc"
+          && !(state.functions && state.functions.length);
+      }
       if (!state.functions || state.functions.length === 0) {
         grid.innerHTML = `<div class="empty-state">No scenes in QLC+ yet. Make one in QLC+, then press Sync list.</div>`;
         return;
@@ -9865,6 +10039,14 @@
         const key = event.key.toLowerCase();
         if (key === "b") { event.preventDefault(); triggerBlackoutAll(); return; }
         if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
+      }
+      // Shift+1..9 recall Looks in list order, Shift+0 releases.
+      if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
+        event.preventDefault();
+        const n = Number(event.code.slice(5));
+        if (n === 0) looksRelease();
+        else looksGoIndex(n - 1);
+        return;
       }
       if (event.key === "-" || event.key === "_") { event.preventDefault(); nudgeMaster(-0.1); return; }
       if (event.key === "=" || event.key === "+") { event.preventDefault(); nudgeMaster(0.1); return; }
@@ -14716,6 +14898,8 @@
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
+      lookSource: ["Save from", "What the rig shows now: every patched channel as it is this moment, so an audio-driven moment becomes a still Look. Desk faders only: just the channels you set on the Desk; the rest stays with the show."],
+      lookFade: ["Fade time", "Seconds a new Look takes to fade in, 0 to 60. Each Look keeps its own fade, which you can change on its card."],
       ioRefreshHz: ["DMX refresh", "Frames sent per second on every direct output, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or dongle drops frames.", "40"],
       ioSaveBtn: ["Save and restart engine", "Saves the patch and restarts only the DMX engine, so the new outputs and inputs open. Lights pause briefly; this page stays open."],
       ioToolPass: ["Passthrough", "Merges the selected universe's input into its output. For each channel the higher value wins, so a desk can add to what the app sends."],

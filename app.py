@@ -4068,6 +4068,23 @@ def remote_payload() -> dict[str, Any]:
             "qr": remote_qr_available()}
 
 
+def remote_origin_url(origin: str, key: str) -> str | None:
+    """``<origin>/remote?key=<key>`` for a bare http(s) origin, else None."""
+    from urllib.parse import urlsplit
+
+    if not key or len(origin) > 300:
+        return None
+    try:
+        parts = urlsplit(origin)
+        parts.port  # raises on a bad port
+    except ValueError:
+        return None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username
+            or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment):
+        return None
+    return f"{parts.scheme}://{parts.netloc}/remote?key={key}"
+
+
 def remote_qr_available() -> bool:
     """QR codes need the small pure-Python ``segno`` package (optional)."""
     try:
@@ -4099,10 +4116,17 @@ def set_remote_access(lan: bool, new_key: bool = False) -> dict[str, Any]:
 
 
 @app.get("/api/remote_qr.svg")
-async def api_remote_qr(i: int = 0):
+async def api_remote_qr(i: int = 0, origin: str = ""):
     """QR code of phone remote URL number ``i``: only URLs this app shows,
-    so the endpoint cannot be used to make arbitrary codes."""
-    urls = remote_payload()["urls"]
+    so the endpoint cannot be used to make arbitrary codes. With ``origin``
+    (the address the page was opened on, e.g. a tunnel), the code is
+    ``<origin>/remote?key=<key>``."""
+    info = remote_payload()
+    urls = info["urls"]
+    if origin:
+        tunnel = remote_origin_url(origin, info["key"])
+        urls = [tunnel] if tunnel else []
+        i = 0
     if not 0 <= i < len(urls):
         return JSONResponse({"ok": False, "error": "no phone remote URL"}, status_code=404)
     if not remote_qr_available():

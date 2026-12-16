@@ -1507,6 +1507,14 @@
     #tab-scenes .scenes-panel[hidden] { display: none; }
     #tab-scenes .looks-panel { flex: 1 1 60%; }
     #tab-scenes #scenesSection { flex: 1 1 40%; }
+    .midi-connect { display: flex; align-items: center; gap: 10px; }
+    .midi-table { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 12px; }
+    .midi-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 8px 4px 0; }
+    .midi-table td { padding: 3px 8px 3px 0; border-top: 1px solid var(--border); }
+    .midi-table td.mono { font-family: ui-monospace, monospace; color: var(--muted); }
+    .midi-table button { min-height: 24px; padding: 2px 9px; font-size: 11.5px; }
+    .midi-table tr.is-learning td { color: var(--amber); }
+    .midi-last { margin-top: 8px; font-size: 11px; }
     .flash-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .flash-label { font-size: 11.5px; color: var(--muted); }
     .flash-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -3665,6 +3673,7 @@
           <button id="settingsTabBtn-config" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-config" tabindex="-1" data-settings-tab="config">Config</button>
           <button id="settingsTabBtn-protected" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-protected" tabindex="-1" data-settings-tab="protected">Protected channels</button>
           <button id="settingsTabBtn-connection" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-connection" tabindex="-1" data-settings-tab="connection">Connection</button>
+          <button id="settingsTabBtn-midi" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-midi" tabindex="-1" data-settings-tab="midi">MIDI</button>
           <button id="settingsTabBtn-shortcuts" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-shortcuts" tabindex="-1" data-settings-tab="shortcuts">Shortcuts</button>
         </nav>
 
@@ -3747,6 +3756,32 @@
               <span id="restartStatus" class="output-status" role="status"></span>
             </div>
             <p id="restartHint" class="hint">Start the app with <code>python run.py</code> to restart either part from here.</p>
+          </section>
+
+          <section id="settingsPane-midi" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-midi" data-settings-pane="midi" hidden>
+            <div class="setting-block">
+              <div class="setting-copy">
+                <h3>MIDI controller</h3>
+                <p>Plug in a MIDI controller (APC, Launchpad, nanoKONTROL, any pad or fader box), press Connect, then Learn next to an action and move the knob or hit the pad you want. Mappings are kept in this browser.</p>
+              </div>
+              <div class="midi-connect">
+                <button id="midiConnectBtn" type="button" onclick="midiConnect()">Connect</button>
+                <span id="midiStatus" class="muted" role="status" aria-live="polite">Not connected</span>
+              </div>
+            </div>
+            <div class="setting-block">
+              <div class="setting-copy">
+                <h3>Mappings</h3>
+                <p>Faders and knobs (CC) suit Master; pads and keys (notes) suit the rest. Flash pads flash while held.</p>
+              </div>
+              <div>
+                <table class="midi-table">
+                  <thead><tr><th>Action</th><th>Control</th><th></th></tr></thead>
+                  <tbody id="midiRows"></tbody>
+                </table>
+                <p id="midiLast" class="muted mono midi-last">Last message: none</p>
+              </div>
+            </div>
           </section>
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
@@ -4830,6 +4865,7 @@
           }
           looksRender();
           flashRender();
+          midiRender();
           const configText = `Config: v${state.config_version || 1}`;
           const cfgBadge = document.getElementById("cfgBadge");
           cfgBadge.textContent = state.config_error ? "Config: problem" : configText;
@@ -9058,6 +9094,126 @@
       sendFixtureValues();
     }
 
+    // --- MIDI controller (Web MIDI in the page; mappings in localStorage) ---
+    const LS_MIDI_MAP = "lc.midiMap";
+    const midiUi = { access: null, learning: null, map: {} };
+    function midiActions() {
+      const list = [
+        { id: "master", label: "Master (fader)" },
+        { id: "blackout", label: "Blackout all" },
+        { id: "white", label: "All white on/off" },
+        { id: "tap", label: "Tap tempo" },
+        { id: "release", label: "Release Look" },
+        { id: "flash:*", label: "Flash all lights (hold)" },
+      ];
+      (Array.isArray(state.trusses) ? state.trusses : []).forEach((t) =>
+        list.push({ id: `flash:${t.id}`, label: `Flash ${t.label || t.id} (hold)` }));
+      for (let i = 1; i <= 9; i++) list.push({ id: `look:${i}`, label: `Look ${i}` });
+      return list;
+    }
+    // A MIDI message as {kind, channel, number, value}, or null (clock, sysex...).
+    function midiParse(data) {
+      if (!data || data.length < 2) return null;
+      const status = data[0] & 0xf0;
+      const channel = (data[0] & 0x0f) + 1;
+      const number = data[1] & 0x7f;
+      const value = data.length > 2 ? data[2] & 0x7f : 0;
+      if (status === 0xb0) return { kind: "cc", channel, number, value };
+      if (status === 0x90) return { kind: "note", channel, number, value, on: value > 0 };
+      if (status === 0x80) return { kind: "note", channel, number, value: 0, on: false };
+      return null;
+    }
+    function midiKey(m) { return `${m.kind}:${m.channel}:${m.number}`; }
+    function midiKeyLabel(key) {
+      const [kind, ch, num] = String(key).split(":");
+      return kind === "cc" ? `CC ${num} · ch ${ch}` : `Note ${num} · ch ${ch}`;
+    }
+    function midiLoad() {
+      try { midiUi.map = JSON.parse(storageGet(LS_MIDI_MAP) || "{}") || {}; } catch (_e) { midiUi.map = {}; }
+    }
+    function midiSave() { storageSet(LS_MIDI_MAP, JSON.stringify(midiUi.map)); }
+    function midiActionFor(key) {
+      return Object.keys(midiUi.map).find((action) => midiUi.map[action] === key) || null;
+    }
+    // Runs one mapped action for a parsed message.
+    function midiRun(action, m) {
+      const press = m.kind === "note" ? m.on : m.value >= 64;
+      if (action === "master") { setMasterLevel(m.kind === "cc" ? m.value / 127 : (m.on ? 1 : 0)); return; }
+      if (action.startsWith("flash:")) {
+        const target = action.slice(6);
+        if (press) flashStart(target); else flashStop(target);
+        return;
+      }
+      if (!press) return;
+      if (action === "blackout") triggerBlackoutAll();
+      else if (action === "white") toggleAllWhite();
+      else if (action === "tap") tapTempo();
+      else if (action === "release") looksRelease();
+      else if (action.startsWith("look:")) looksGoIndex(Number(action.slice(5)) - 1);
+    }
+    function midiOnMessage(event) {
+      const m = midiParse(event.data);
+      if (!m) return;
+      const key = midiKey(m);
+      const last = document.getElementById("midiLast");
+      if (last) last.textContent = `Last message: ${midiKeyLabel(key)} = ${m.value}`;
+      if (midiUi.learning) {
+        if (m.kind === "note" && !m.on) return; // learn on the press
+        // One control drives one action.
+        Object.keys(midiUi.map).forEach((a) => { if (midiUi.map[a] === key) delete midiUi.map[a]; });
+        midiUi.map[midiUi.learning] = key;
+        midiUi.learning = null;
+        midiSave();
+        midiRender();
+        return;
+      }
+      const action = midiActionFor(key);
+      if (action) midiRun(action, m);
+    }
+    function midiBindInputs() {
+      if (!midiUi.access) return;
+      const names = [];
+      midiUi.access.inputs.forEach((input) => { input.onmidimessage = midiOnMessage; names.push(input.name); });
+      const status = document.getElementById("midiStatus");
+      if (status) status.textContent = names.length ? `Listening: ${names.join(", ")}` : "Connected, no MIDI device plugged in";
+    }
+    async function midiConnect() {
+      const status = document.getElementById("midiStatus");
+      if (!navigator.requestMIDIAccess) {
+        if (status) status.textContent = "This browser has no Web MIDI. Use Chrome or Edge, or the app window.";
+        return;
+      }
+      try {
+        midiUi.access = await navigator.requestMIDIAccess();
+        midiUi.access.onstatechange = midiBindInputs;
+        midiBindInputs();
+        storageSet("lc.midiAuto", "1");
+      } catch (err) {
+        if (status) status.textContent = `MIDI not allowed (${err && err.message ? err.message : err})`;
+      }
+    }
+    function midiLearn(action) {
+      midiUi.learning = midiUi.learning === action ? null : action;
+      midiRender();
+    }
+    function midiClear(action) { delete midiUi.map[action]; midiSave(); midiRender(); }
+    function midiRender() {
+      const body = document.getElementById("midiRows");
+      if (!body) return;
+      body.innerHTML = midiActions().map((a) => {
+        const key = midiUi.map[a.id];
+        const learning = midiUi.learning === a.id;
+        const id = looksEsc(JSON.stringify(a.id));
+        return `<tr class="${learning ? "is-learning" : ""}"><td>${looksEsc(a.label)}</td>
+          <td class="mono">${learning ? "Move a control..." : (key ? midiKeyLabel(key) : "-")}</td>
+          <td><button type="button" onclick="midiLearn(${id})">${learning ? "Cancel" : "Learn"}</button>
+          ${key ? `<button type="button" class="danger-text" onclick="midiClear(${id})">Clear</button>` : ""}</td></tr>`;
+      }).join("");
+    }
+    midiLoad();
+    // Reconnect on load once the user has allowed MIDI before.
+    if (storageGet("lc.midiAuto") === "1" && navigator.requestMIDIAccess) setTimeout(midiConnect, 500);
+
     // --- Flash buttons: full white while held (apply_flash on the engine) ---
     const flashHolds = new Map(); // target -> renew timer
     let flashRenderedKey = "";
@@ -11263,7 +11419,7 @@
     }
 
     // ---- Settings sub-tabs ----
-    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "connection", "shortcuts"];
+    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "connection", "midi", "shortcuts"];
     const LS_SETTINGS_TAB = "lc.settingsTab.v1";
     let activeSettingsTab = "display";
 

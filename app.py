@@ -29,6 +29,7 @@ import beatclock
 import dmx_output
 import universe_io
 import fixture_profiles
+import looks
 import nodegraph
 import spectrum
 import webstatic
@@ -56,6 +57,8 @@ STATIC_DIR = BASE_DIR / "static"
 CONFIG_DIR = BASE_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 PRESETS_FILE = CONFIG_DIR / "presets.json"
+# Built-in Looks (looks.py). Created on the first save.
+LOOKS_FILE = CONFIG_DIR / "looks.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
 # Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
 FIXTURES_DIR = CONFIG_DIR / "fixtures"
@@ -500,6 +503,18 @@ def load_presets_from_disk(
     }
     write_json_atomic(PRESETS_FILE, default_presets)
     return default_presets
+
+
+def load_looks_from_disk() -> list[dict[str, Any]]:
+    if not LOOKS_FILE.exists():
+        return []
+    try:
+        return looks.normalize_looks(json.loads(LOOKS_FILE.read_text(encoding="utf-8")))
+    except Exception as exc:
+        print(f"[Looks] Failed to read {LOOKS_FILE}: {exc}")
+        # The next save would replace them: keep the file instead.
+        set_aside_unreadable(LOOKS_FILE, exc)
+        return []
 
 
 def kick_onset_ratio(sensitivity: float) -> float:
@@ -1227,6 +1242,8 @@ class RigState:
         self.aim_layer = aim.AimLayer()
 
         self.presets: dict[str, dict[str, Any]] = load_presets_from_disk(self.trusses, self.fixtures)
+        self.looks: list[dict[str, Any]] = load_looks_from_disk()
+        self.look_player = looks.LookPlayer()
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -3210,6 +3227,34 @@ def beat_clock_offset() -> float:
     return state.light_delay_ms / 1000.0 - BEAT_DETECT_LEAD_SEC
 
 
+def manual_globals() -> dict[int, int]:
+    return {
+        (universe - 1) * 512 + channel: value
+        for (universe, channel), value in state.manual_channels.items()
+    }
+
+
+def step_look_fade(now: float) -> list[tuple[int, int]]:
+    """Advance a Look fade; returns zeroes for released channels nothing drives."""
+    values, release = state.look_player.step(now)
+    for channel, value in values.items():
+        state.set_manual_channel(channel, value)
+    if release:
+        return state.release_manual_channels(sorted(release))
+    return []
+
+
+def save_looks() -> None:
+    write_json_atomic(LOOKS_FILE, looks.to_json(state.looks))
+
+
+def looks_payload() -> list[dict[str, Any]]:
+    return [
+        {"name": look["name"], "fade_ms": look["fade_ms"], "count": len(look["channels"])}
+        for look in state.looks
+    ]
+
+
 # Errors caught inside the realtime loops, by loop name (shown in telemetry).
 LOOP_ERRORS: dict[str, dict[str, Any]] = {}
 LOOP_ERROR_LOG_EVERY_SEC = 5.0
@@ -3270,6 +3315,9 @@ async def dmx_loop() -> None:
                     aim_dt,
                     blackout=state.audio_paused_by_blackout,
                 )
+                # A recalled Look fades the desk layer, so it runs just before
+                # the desk overrides are laid over the frame.
+                updates.extend(step_look_fade(now))
                 apply_manual_channels(updates, state.manual_channels)
                 held = qlc.held_channels()
                 if held:
@@ -3406,6 +3454,9 @@ async def telemetry_loop() -> None:
             }
             if LOOP_ERRORS:
                 payload["loop_errors"] = loop_errors_payload()
+            look_status = state.look_player.status(now)
+            if look_status is not None:
+                payload["look"] = look_status
             aim_payload = aim_telemetry_payload()
             if aim_payload is not None:
                 payload["aim"] = aim_payload
@@ -3543,6 +3594,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_version": state.config_version,
         "config_source": state.config_source,
         "config_error": state.config_error,
+        "looks": looks_payload(),
+        "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
         "all_white": sorted(state.white_universes),
@@ -3940,6 +3993,89 @@ async def apply_channel_copies(copies: list[dict[str, int]]) -> None:
             await qlc.set_channels(frame)
 
 
+async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
+    """Save / recall / edit built-in Looks. Bad input is answered, never fatal."""
+    now = time.monotonic()
+    if mtype == "release_look":
+        # Stop the Look: every desk override goes back to the show.
+        async with qlc.frame_lock:
+            state.look_player.cancel()
+            zeros = state.release_manual_channels(sorted(manual_globals()))
+            if zeros:
+                await qlc.set_channels(zeros)
+        return {"ok": True}
+    name = looks.clean_name(msg.get("name"))
+    look = looks.find(state.looks, name)
+    if mtype == "save_look":
+        if not name:
+            return {"ok": False, "error": "Give the Look a name."}
+        source = "desk" if msg.get("source") == "desk" else "output"
+        patched = {
+            (universe - 1) * 512 + channel
+            for universe, channel in fixture_channel_keys(state.fixtures)
+        }
+        channels = looks.capture(source, manual_globals(), dict(state.channels), patched)
+        if not channels:
+            return {"ok": False, "error": "Nothing to save: the Desk has no faders up."}
+        entry = {
+            "name": name,
+            "fade_ms": looks.clamp_fade_ms(
+                msg.get("fade_ms"), look["fade_ms"] if look else looks.DEFAULT_FADE_MS
+            ),
+            "channels": channels,
+        }
+        if look is not None:
+            state.looks[state.looks.index(look)] = entry  # overwrite in place
+        elif len(state.looks) >= looks.MAX_LOOKS:
+            return {"ok": False, "error": f"At most {looks.MAX_LOOKS} Looks."}
+        else:
+            state.looks.append(entry)
+        save_looks()
+        return {"ok": True, "name": name, "count": len(channels)}
+    if look is None:
+        return {"ok": False, "error": f"No Look named '{name}'."}
+    if mtype == "go_look":
+        fade = msg.get("fade_ms")
+        async with qlc.frame_lock:
+            state.look_player.go(
+                look,
+                manual_globals(),
+                dict(state.channels),
+                now,
+                None if fade is None else looks.clamp_fade_ms(fade),
+            )
+        return {"ok": True, "name": look["name"]}
+    if mtype == "update_look":
+        if "fade_ms" in msg:
+            look["fade_ms"] = looks.clamp_fade_ms(msg.get("fade_ms"), look["fade_ms"])
+        if "new_name" in msg:
+            new_name = looks.clean_name(msg.get("new_name"))
+            other = looks.find(state.looks, new_name)
+            if not new_name or (other is not None and other is not look):
+                return {"ok": False, "error": "That name is empty or already used."}
+            if state.look_player.name == look["name"]:
+                state.look_player.name = new_name
+            look["name"] = new_name
+        save_looks()
+        return {"ok": True, "name": look["name"]}
+    if mtype == "move_look":
+        try:
+            step = int(msg.get("step", 0))
+        except (TypeError, ValueError):
+            step = 0
+        i = state.looks.index(look)
+        j = max(0, min(len(state.looks) - 1, i + step))
+        state.looks.insert(j, state.looks.pop(i))
+        save_looks()
+        return {"ok": True, "name": look["name"]}
+    # delete_look
+    state.looks.remove(look)
+    if state.look_player.name == look["name"]:
+        state.look_player.cancel(forget=True)
+    save_looks()
+    return {"ok": True}
+
+
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
     state.set_audio_enabled(False, blackout=True)
@@ -3953,6 +4089,7 @@ async def api_blackout(universe: int):
     zeros = [(offset + i + 1, 0) for i in range(count)]
     async with qlc.frame_lock:
         zeros.extend(state.take_raw_dmx_release())
+        state.look_player.cancel()
         state.manual_channels.clear()
         state.clear_white_universe(target)
         await qlc.set_channels(zeros, force=True)
@@ -4056,6 +4193,8 @@ async def dashboard_ws(ws: WebSocket):
 
             elif mtype == "set_channels":
                 pairs = [(int(u["channel"]), int(u["value"])) for u in msg.get("updates", [])]
+                # A fader moved during a Look fade: the desk wins that channel.
+                state.look_player.touch([ch for ch, _val in pairs])
                 for ch, val in pairs:
                     state.set_manual_channel(ch, val)
 
@@ -4064,6 +4203,7 @@ async def dashboard_ws(ws: WebSocket):
                     channels = [int(ch) for ch in msg.get("channels", [])]
                 except (TypeError, ValueError):
                     channels = []
+                state.look_player.touch(channels)
                 zeros = state.release_manual_channels(channels)
                 if zeros:
                     async with qlc.frame_lock:
@@ -4242,6 +4382,7 @@ async def dashboard_ws(ws: WebSocket):
                 zeros = [(offset + i + 1, 0) for i in range(count)]
                 async with qlc.frame_lock:
                     zeros.extend(state.take_raw_dmx_release())
+                    state.look_player.cancel()
                     state.manual_channels.clear()
                     state.clear_white_universe(univ)
                     await qlc.set_channels(zeros, force=True)
@@ -4446,6 +4587,12 @@ async def dashboard_ws(ws: WebSocket):
             elif mtype == "load_preset":
                 name = str(msg.get("name", ""))
                 if apply_preset(name):
+                    await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):
+                result = await handle_look_message(mtype, msg)
+                await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
+                if result.get("ok"):
                     await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "delete_preset":

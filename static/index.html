@@ -821,6 +821,14 @@
       background: #ffffff; border-color: var(--sky);
       box-shadow: 0 0 0 2px var(--sky);
     }
+    /* Grand Master: a short slider in the top bar, like a console's GM fader. */
+    .top-master { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 0 8px; min-height: 28px; border: 1px solid var(--border); border-radius: 5px; }
+    .top-master label { font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+    .top-master input[type=range] { width: 76px; margin: 0; }
+    .top-master output { min-width: 32px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text); }
+    /* Below full the readout turns amber, so "why is it dim?" has an answer. */
+    .top-master.is-dimmed { border-color: rgba(245,158,11,0.6); }
+    .top-master.is-dimmed output, .top-master.is-dimmed label { color: var(--amber); }
     button.danger-outline { background: transparent; color: var(--rose); border-color: rgba(244,63,94,0.55); }
     button.danger-outline:hover { background: rgba(244,63,94,0.12); border-color: var(--rose); }
 
@@ -1602,6 +1610,14 @@
       display: block; min-height: 12px; margin-bottom: 2px; font-size: 10px; line-height: 12px; color: var(--amber);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    /* Patched channels: light name (muted) over its function (plain). */
+    .desk-panel .fader-fx {
+      display: block; font-size: 10px; line-height: 12px; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .desk-panel .fader-fx:empty { display: none; }
+    .desk-panel .fader-col.is-patched:not(.is-fixture-ch):not(.is-fine) .fader-role { color: var(--text); }
+    .desk-panel .fader-col.is-fixture-start { box-shadow: inset 2px 0 0 #52525b; }
     .desk-panel .fader-col.is-fixture-ch { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
     .desk-panel .fader-col.is-fixture-ch.is-off { border-color: var(--amber); }
     .desk-panel .fader-col.is-fixture-ch .fader-ch { color: var(--amber); }
@@ -1898,8 +1914,8 @@
       .tab { gap: 4px; padding: 0 6px; font-size: 11px; }
       .tab .icon { width: 13px; height: 13px; }
     }
-    /* Full status text needs ~975px; below that the badges become dots (tooltips keep the meaning). */
-    @media (max-width: 990px) {
+    /* Full status text plus Master needs ~1310px; below that the badges become dots (tooltips keep the meaning). */
+    @media (max-width: 1310px) {
       .status-cluster { gap: 3px; }
       .status-cluster .badge { font-size: 0; padding: 3px 5px; gap: 0; }
     }
@@ -1926,6 +1942,35 @@
       .audio-label-full { display: none; }
       .audio-label-short { display: inline; }
     }
+    /* Master shrinks step by step so the bar stays one row: label first,
+       then the readout (the amber border still shows a dimmed master and
+       the slider tooltip gives the value). Phones keep the B/W buttons only. */
+    @media (max-width: 1399px) { .top-master label { display: none; } .top-master input[type=range] { width: 64px; } }
+    @media (max-width: 1030px) {
+      .top-master { padding: 0 5px; gap: 4px; }
+      .top-master input[type=range] { width: 40px; }
+      .top-master output { display: none; }
+    }
+    /* App window: its own title bar buttons take ~148px of the bar, so the
+       same steps start that much wider. */
+    @media (max-width: 1547px) {
+      body.app-window .top-master label { display: none; }
+      body.app-window .top-master input[type=range] { width: 64px; }
+    }
+    @media (max-width: 1458px) {
+      body.app-window .status-cluster { gap: 3px; }
+      body.app-window .status-cluster .badge { font-size: 0; padding: 3px 5px; gap: 0; }
+    }
+    @media (max-width: 1178px) {
+      body.app-window .top-master { padding: 0 5px; gap: 4px; }
+      body.app-window .top-master input[type=range] { width: 40px; }
+      body.app-window .top-master output { display: none; }
+    }
+    @media (max-width: 908px) { body.app-window .top-meters { display: none; } }
+    /* Tablet widths: the four mini meters make room for Master (the Audio
+       tab still shows them in full). */
+    @media (max-width: 760px) { .top-meters { display: none; } }
+    @media (max-width: 479px) { .top-master { display: none; } }
 
     /* Node graph editor (Phase 3) */
     .node-panel { display: flex; flex-direction: column; padding: var(--gap); overflow: hidden; }
@@ -2113,6 +2158,7 @@
     body.layout-compact .mini-track { width: 22px; height: 4px; }
     body.layout-compact .top-blackout button { min-height: 24px; font-size: 10.5px; padding: 1px 6px; }
     body.layout-compact .top-white button { min-height: 24px; font-size: 10.5px; padding: 1px 6px; }
+    body.layout-compact .top-master { min-height: 24px; }
     body.layout-compact .tab { min-height: 33px; padding: 0 9px; font-size: 10.5px; }
     body.layout-compact .tab .icon { width: 13px; height: 13px; }
     body.layout-compact .tab-content { min-height: 0; }
@@ -2536,6 +2582,11 @@
           </div>
         </div>
 
+        <div id="topMaster" class="top-master">
+          <label for="masterLevel" ondblclick="setMasterLevel(1)">Master</label>
+          <input id="masterLevel" type="range" min="0" max="100" step="1" value="100" aria-label="Grand master" oninput="setMasterLevel(this.value / 100)" onpointerdown="masterDragging = true" onpointerup="masterDragging = false" onpointercancel="masterDragging = false" />
+          <output id="masterLevelText" for="masterLevel">100%</output>
+        </div>
         <div class="top-blackout" role="group" aria-label="Blackout">
           <button class="danger" onclick="triggerBlackoutAll()" title="Blackout all universes">All</button>
           <button class="danger danger-outline" onclick="triggerBlackoutUniverse(1)" title="Blackout universe 1">U1</button>
@@ -3584,6 +3635,10 @@
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
               <div><dt><kbd>1</kbd> - <kbd>8</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Input/Output, Settings)</dd></div>
+              <div><dt><kbd>B</kbd></dt><dd>Blackout all universes</dd></div>
+              <div><dt><kbd>W</kbd></dt><dd>All white on or off</dd></div>
+              <div><dt><kbd>-</kbd> / <kbd>=</kbd></dt><dd>Master down or up 10%</dd></div>
+              <div><dt>Double-click Master</dt><dd>Master back to 100%</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or Simple Desk faders page</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -4465,7 +4520,7 @@
       setLivePill(connected);
       const audioBtn = document.getElementById("btnAudioToggle");
       if (audioBtn) audioBtn.disabled = !connected;
-      document.querySelectorAll(".top-blackout button, .top-white button").forEach((btn) => {
+      document.querySelectorAll(".top-blackout button, .top-white button, #masterLevel").forEach((btn) => {
         btn.disabled = !connected;
       });
       const banner = document.getElementById("offlineBanner");
@@ -4580,6 +4635,7 @@
           const wasAudioEnabled = !!state.audio_enabled;
           state = { ...state, ...msg };
           if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
+          if (typeof msg.master === "number") syncMasterUi(msg.master);
           if (Array.isArray(msg.protected_channels)
               && JSON.stringify(msg.protected_channels) !== protectedRenderedJson) {
             // Only re-render on a real change so an inline error never wipes
@@ -4692,6 +4748,7 @@
             setAudioPauseHint(msg.audio_paused_by_blackout);
           }
           if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
+          if (typeof msg.master === "number") syncMasterUi(msg.master);
           uiStatus.audioText = audioStatusText(msg);
           if (typeof msg.audio_available === "boolean" && msg.audio_available !== state.audio_available) {
             state.audio_available = msg.audio_available;
@@ -7837,26 +7894,58 @@
       return map;
     }
 
+    // Global channel -> { label, role, index } for every patched channel, so
+    // each strip names its light and function ("Back 1" / "Dimmer"), like the
+    // fixture view of other desks. Cached per fixture list. Overlapping
+    // patches: the first light listed keeps the channel.
+    let deskPatchCache = { fixtures: null, profiles: null, map: new Map() };
+    function deskPatchChannels() {
+      const fixtures = state.fixtures || [];
+      const profiles = fixtureProfiles();
+      if (deskPatchCache.fixtures === fixtures && deskPatchCache.profiles === profiles) return deskPatchCache.map;
+      const map = new Map();
+      for (const fx of fixtures) {
+        const span = fixtureDeskSpan(fx);
+        const base = (span.universe - 1) * 512 + span.start;
+        for (let i = 0; i < span.width; i++) {
+          if (map.has(base + i)) continue;
+          map.set(base + i, { label: span.label, role: span.names[i] || `Ch ${i + 1}`, index: i });
+        }
+      }
+      deskPatchCache = { fixtures, profiles, map };
+      return map;
+    }
+
     const DESK_FINE_REFRESH_MS = 1000;
 
     function applyDeskHighlight() {
       const fine = deskFineChannels();
+      const patch = deskPatchChannels();
       for (const strip of faderStrips) {
         if (!strip || !strip.col) continue;
         const globalCh = Number(strip.col.dataset.globalCh);
         const role = deskHighlightRole(globalCh);
         const fineInfo = fine.get(globalCh) || null;
+        const patchInfo = patch.get(globalCh) || null;
         strip.col.classList.toggle("is-fixture-ch", role !== null);
         strip.col.classList.toggle("is-fine", fineInfo !== null);
+        strip.col.classList.toggle("is-patched", patchInfo !== null);
+        // A thin bar marks where each light's channels start.
+        strip.col.classList.toggle("is-fixture-start", !!patchInfo && patchInfo.index === 0);
         applyDeskCopy(strip, globalCh);
-        const text = role || (fineInfo ? fineInfo.role : "");
+        const text = role || (fineInfo ? fineInfo.role : (patchInfo ? patchInfo.role : ""));
         const roleEl = strip.col.querySelector(".fader-role");
         if (roleEl && roleEl.textContent !== text) roleEl.textContent = text;
         if (roleEl) {
           roleEl.title = role
             ? `${deskHighlight.label}: ${role}`
-            : (fineInfo ? `${fineInfo.label}: ${fineInfo.role}. 16-bit fine byte, jumps a lot while the head moves, so the desk shows it greyed and updates it once a second.` : "");
+            : (fineInfo ? `${fineInfo.label}: ${fineInfo.role}. 16-bit fine byte, jumps a lot while the head moves, so the desk shows it greyed and updates it once a second.`
+              : (patchInfo ? `${patchInfo.label}: ${patchInfo.role}` : ""));
         }
+        const fxEl = strip.col.querySelector(".fader-fx");
+        const fxText = patchInfo ? patchInfo.label : "";
+        if (fxEl && fxEl.textContent !== fxText) fxEl.textContent = fxText;
+        if (fxEl) fxEl.title = fxText;
       }
       const chip = document.getElementById("deskFixtureChip");
       const text = document.getElementById("deskFixtureChipText");
@@ -8434,7 +8523,7 @@
               oninput="onFader(Number(this.dataset.globalCh), this.value)"
             />
           </div>
-          <div class="fader-footer"><span class="fader-copy" onclick="openDeskCopyMenuFor(this, event)"></span><span class="fader-role"></span><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
+          <div class="fader-footer"><span class="fader-copy" onclick="openDeskCopyMenuFor(this, event)"></span><span class="fader-fx"></span><span class="fader-role"></span><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
           <div class="fader-glow" style="opacity:${level}"></div>
         </div>
       `;
@@ -8690,6 +8779,57 @@
       if (!btn) return;
       const on = Array.isArray(universes) && universes.length > 0;
       btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+
+    // ---- Grand Master ----
+    // The engine scales every fixture's dimmer (or its colour when it has no
+    // dimmer). The slider is the only writer here; telemetry keeps other
+    // windows in step but never moves the slider under the pointer.
+    let masterDragging = false;
+    let masterSentAt = 0;
+    let masterTimer = null;
+    let masterLevel = 1;
+
+    function masterPercent(level) {
+      return Math.round(Math.max(0, Math.min(1, Number(level) || 0)) * 100);
+    }
+
+    function paintMasterUi(level) {
+      const pct = masterPercent(level);
+      const input = document.getElementById("masterLevel");
+      const text = document.getElementById("masterLevelText");
+      const box = document.getElementById("topMaster");
+      if (input && Number(input.value) !== pct) input.value = String(pct);
+      if (text) text.textContent = `${pct}%`;
+      if (input) input.setAttribute("aria-valuetext", `${pct}%`);
+      if (box) box.classList.toggle("is-dimmed", pct < 100);
+    }
+
+    function syncMasterUi(level) {
+      // Ignore echoes for a moment after a local change, so a stale frame
+      // does not snap the slider back while it is moving.
+      if (masterDragging || performance.now() - masterSentAt < 400) return;
+      masterLevel = Math.max(0, Math.min(1, Number(level) || 0));
+      paintMasterUi(masterLevel);
+    }
+
+    function sendMasterNow() {
+      masterTimer = null;
+      masterSentAt = performance.now();
+      sendMsg({ type: "set_master", level: masterLevel });
+    }
+
+    function setMasterLevel(level) {
+      if (!liveConnected) return;
+      masterLevel = Math.max(0, Math.min(1, Math.round(Number(level) * 100) / 100 || 0));
+      paintMasterUi(masterLevel);
+      masterSentAt = performance.now();
+      // ~30 messages a second at most while dragging; the last value always goes.
+      if (!masterTimer) masterTimer = setTimeout(sendMasterNow, 33);
+    }
+
+    function nudgeMaster(delta) {
+      setMasterLevel(masterLevel + delta);
     }
 
     function toggleAllWhite() {
@@ -9696,6 +9836,14 @@
         return;
       }
       if (typing || event.ctrlKey || event.altKey || event.metaKey) return;
+      // Live keys, the same on every tab (consoles keep these one press away).
+      if (!event.repeat && !event.shiftKey) {
+        const key = event.key.toLowerCase();
+        if (key === "b") { event.preventDefault(); triggerBlackoutAll(); return; }
+        if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
+      }
+      if (event.key === "-" || event.key === "_") { event.preventDefault(); nudgeMaster(-0.1); return; }
+      if (event.key === "=" || event.key === "+") { event.preventDefault(); nudgeMaster(0.1); return; }
       // 1..8 follow the tab bar order, so Aim is 2.
       const idx = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
       if (idx >= 0 && idx < TAB_ORDER.length && !MODE_LOCKED) {
@@ -14543,6 +14691,7 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
       ioRefreshHz: ["DMX refresh", "Frames sent per second on every direct output, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or dongle drops frames.", "40"],
       ioSaveBtn: ["Save and restart engine", "Saves the patch and restarts only the DMX engine, so the new outputs and inputs open. Lights pause briefly; this page stays open."],
       ioToolPass: ["Passthrough", "Merges the selected universe's input into its output. For each channel the higher value wins, so a desk can add to what the app sends."],

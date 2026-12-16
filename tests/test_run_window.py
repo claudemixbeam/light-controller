@@ -258,6 +258,28 @@ class PopoutWindowTests(unittest.TestCase):
         self.bridge = appwindow._PopoutWindow(self.owner)
         self.bridge._bind(self.popup)
 
+    def test_popout_gets_the_main_window_look(self):
+        """Rounded corners right away (it is already shown) and on later shows."""
+        import ctypes
+
+        class Event(list):
+            def __iadd__(self, handler):
+                self.append(handler)
+                return self
+
+        popup = mock.MagicMock()
+        popup.events.shown, popup.events.maximized, popup.events.restored = Event(), Event(), Event()
+        fake_windll = mock.MagicMock()
+        with mock.patch.object(self.appwindow, "_window_hwnd", return_value=1234), \
+                mock.patch.object(ctypes, "windll", fake_windll, create=True):
+            self.appwindow._PopoutWindow(self.owner)._bind(popup)
+            set_attr = fake_windll.dwmapi.DwmSetWindowAttribute
+            set_attr.assert_called_once()
+            self.assertEqual(set_attr.call_args.args[:2], (1234, 33))
+        self.assertEqual(len(popup.events.shown), 1)
+        self.assertEqual(len(popup.events.maximized), 1)
+        self.assertEqual(len(popup.events.restored), 1)
+
     def test_window_controls_use_the_popout_minimum(self):
         info = self.bridge.window_controls()
         self.assertEqual(

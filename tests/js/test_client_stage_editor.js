@@ -50,7 +50,7 @@ const names = [
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
@@ -194,6 +194,26 @@ test("3D beams land where the plan says", () => {
   // Tilted up into the air: no floor, beam still drawn.
   const up = env.stage3dHit({ x: 0, y: 4, z: 3 }, { x: 0, y: 0.5, z: Math.sqrt(0.75) });
   assert.strictEqual(up.floor, false);
+});
+
+test("Realistic spots carry the whole rig's light", () => {
+  const beam = (x, z, intensity, r = 255) => ({ end: { x, y: 0, z }, intensity, r, g: 0, b: 0 });
+  const beams = [];
+  for (let i = 0; i < 40; i++) beams.push(beam((i % 10) - 5, Math.floor(i / 10) * 2, 0.5 + (i % 3) * 0.2));
+  beams.push(beam(0, 0, 0));  // off: ignored
+  const clusters = env.stage3dClusterSpots(beams, 12);
+  assert.strictEqual(clusters.length, 12);
+  const total = beams.reduce((sum, b) => sum + b.intensity, 0);
+  near(clusters.reduce((sum, c) => sum + c.total, 0), total, 1e-9, "light kept");
+  for (const c of clusters) near(c.r, 255, 1e-9, "colour averaged");
+  // Seeds spread out: no two closer than the minimum while room allows.
+  const seeds = clusters.map((c) => c.seed.end);
+  let minGap = Infinity;
+  for (let i = 0; i < seeds.length; i++) for (let j = i + 1; j < seeds.length; j++) {
+    minGap = Math.min(minGap, Math.hypot(seeds[i].x - seeds[j].x, seeds[i].z - seeds[j].z));
+  }
+  assert.ok(minGap >= 1.6, `seeds ${minGap} m apart`);
+  assert.deepStrictEqual(env.stage3dClusterSpots([beam(0, 0, 0)], 12), []);
 });
 
 console.log(`\n${passed} passed`);

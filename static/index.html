@@ -1700,6 +1700,18 @@
     }
     .ctx-menu-item:hover, .ctx-menu-item:focus-visible { background: #24242c; outline: none; }
     .ctx-menu-hint { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .ctx-menu-item:disabled { opacity: 0.45; cursor: default; background: transparent; }
+    .ctx-menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
+    .stage-hint {
+      position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: calc(100% - 24px);
+      padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: rgba(9, 9, 13, 0.92);
+      color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+    }
+    .stage-hint[hidden], .stage-edit-bar[hidden] { display: none; }
+    .stage-edit-bar { position: absolute; top: 8px; left: 8px; z-index: 3; display: flex; gap: 6px; }
+    .stage-edit-bar button { padding: 3px 9px; font-size: 12px; }
+    .stage-edit-bar button[aria-pressed="true"] { border-color: rgba(14, 165, 233, 0.6); color: #7dd3fc; }
+    .stage-wrap.is-picking canvas { cursor: crosshair; }
     .desk-panel .fader-col:has(.fader-input:focus-visible) { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .desk-panel .fader-col.is-keyboard-focus { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .faders-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2674,6 +2686,10 @@
             </button>
           </div>
           <div class="stage-toolbar-right">
+            <button id="btnStageEdit" class="backdrop-toggle" aria-pressed="false" onclick="setStageEditor(!stageEdit.on)"
+              title="Top-down plan of the room in metres: drag the stage, hall, bars, podium and lights. Right-click for more.">
+              <span class="toggle-dot" aria-hidden="true"></span><span>Edit stage</span>
+            </button>
             <button id="btnStageBackdrop" class="backdrop-toggle" aria-pressed="true" onclick="setStageBackdrop(stageBackdrop === 'hall' ? 'plain' : 'hall')"
               title="Show or hide the Ubali hall room behind the stage preview">
               <span class="toggle-dot" aria-hidden="true"></span><span>Hall background</span>
@@ -2698,6 +2714,12 @@
           <div class="stage-main">
             <div class="stage-wrap" id="stageWrap">
               <canvas id="stageCanvas" aria-label="Live stage preview"></canvas>
+              <div id="stageEditBar" class="stage-edit-bar" role="group" aria-label="Stage editor" hidden>
+                <button id="stageEditUndo" type="button" onclick="stageEditUndo()" title="Undo the last stage edit (Ctrl+Z)" disabled>Undo</button>
+                <button type="button" onclick="stageEditFit()" title="Fit the whole room (or double-click empty floor). Scroll to zoom, drag empty floor to move.">Fit</button>
+                <button id="stageEditHall" type="button" aria-pressed="true" onclick="stageEditToggleHall()" title="Show the hall (front floor, seating, podium) around the stage, or the stage only">Hall</button>
+              </div>
+              <div id="stageHint" class="stage-hint" role="status" hidden></div>
             </div>
           </div>
           <aside id="stageSide" class="stage-side" aria-label="Rig, selected light and tester">
@@ -6514,6 +6536,21 @@
                 `<option value="${v}" ${fixtureFocus(fx) === v ? "selected" : ""}>${t}</option>`).join("")}
             </select>
           </div>
+          <div class="field">
+            <label>Rotation (°)</label>
+            <input type="number" min="-180" max="180" step="1" value="${Math.round(seFacing(fx))}" ${fx.locked ? "disabled" : ""}
+              title="${isMoverMode(fx.mode) ? "Which way pan centre points in the plan: 0 = facing the audience, 90 = stage left" : "Which way the light points in the plan: 0 = facing the audience"}"
+              onchange="inspectorSetRotation(${idx}, this.value)" />
+          </div>
+          <div class="field">
+            <label>Lands at</label>
+            <button type="button" ${fx.locked ? "disabled" : ""} onclick="seStartPick(state.fixtures[${idx}], 'land')"
+              title="Click the floor in the stage view to set where this light lands">${fx.land ? escapeHtml(seLandText(fx.land)) : "Set…"}</button>
+          </div>
+          <label class="field-check full">
+            <input type="checkbox" ${fx.locked ? "checked" : ""} onchange="stageEditToggleLock(state.fixtures[${idx}])" />
+            Locked (no drag, rotate or landing changes)
+          </label>
           <label class="field-check full">
             <input type="checkbox" ${fx.audio_sync ? "checked" : ""} onchange="updateFixtureField(${idx}, 'audio_sync', this.checked)" />
             Audio reactive
@@ -7217,6 +7254,10 @@
 
     function drawStageFrame(now) {
       if (!stageCtx || !stageView) return;
+      if (stageEdit.on) {
+        drawStageEditor(now);
+        return;
+      }
       const drawStart = performance.now();
       const view = stageView;
       const ctx = stageCtx;
@@ -7328,7 +7369,16 @@
           dbgPool.frame = stageDebugFrame;
         } else {
           if (intensity <= 0.01) continue;
-          if (stageBackdrop === "hall") {
+          const land = seLandFor(fx);
+          if (land) {
+            // Set in the stage editor: the pool sits on that floor point.
+            const pt = stageFloorPoint(land.u, land.v, W, H);
+            const fade = stageFloorFade(land.u, land.v);
+            const half = Math.max(7, washHalfSpread * (stageBackdrop === "hall" ? 0.34 : 0.6));
+            const k = stageBackdrop === "hall" ? 0.5 : 1;
+            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 6, pt.x, pt.y, half, r, g, b, intensity * k * fade);
+            if (quality !== "low") drawStagePool(ctx, pt.x, pt.y, half, r, g, b, intensity * 0.9 * fade);
+          } else if (stageBackdrop === "hall") {
             // Hall view: every wash is focused on the stage, as in the room;
             // FOH bars throw back towards it, stage pipes light it from above.
             const { tx, ty, half } = hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread);
@@ -7358,6 +7408,30 @@
         ctx.arc(marker.x, marker.y, 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+      }
+
+      // Stage editor landing mark: the light being picked, or the selected one.
+      {
+        const markFx = stageEdit.pick ? seFixtureById(stageEdit.pick.fxId) : seFixtureById(selectedFixtureId);
+        const markLand = markFx ? seLandFor(markFx) : null;
+        if (markLand) {
+          const mp = stageFloorPoint(markLand.u, markLand.v, W, H);
+          const strong = !!stageEdit.pick;
+          ctx.save();
+          ctx.strokeStyle = strong ? "rgba(125, 211, 252, 0.9)" : "rgba(125, 211, 252, 0.4)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.ellipse(mp.x, mp.y, 12, 12 * 0.3, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          if (strong) {
+            ctx.setLineDash([3, 4]);
+            ctx.beginPath();
+            ctx.moveTo(getFixtureScreenX(markFx, W), getFixtureYNorm(markFx) * H + 18);
+            ctx.lineTo(mp.x, mp.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
 
       ctx.save();
@@ -7454,6 +7528,7 @@
           ctx.fill();
         }
         ctx.restore();
+        if (fx.locked) seDrawLock(ctx, cx + 15 * scale, trussY + 6);
       }
       ctx.restore();
 
@@ -7702,18 +7777,23 @@
       };
 
       canvas.addEventListener("pointerdown", (e) => {
+        if (stageEditPointerDown(e, canvas)) return;
         // Right button opens the light menu (contextmenu below), never drags.
         if (e.button !== 0) return;
         const i = fixtureIndexAt(e);
         if (i < 0) return;
-        draggingFixtureIdx = i;
         selectFixture(state.fixtures[i]);
         requestStageDraw();
+        // Locked lights can be selected but not dragged.
+        if (state.fixtures[i].locked) return;
+        draggingFixtureIdx = i;
         canvas.setPointerCapture(e.pointerId);
       });
 
       canvas.addEventListener("contextmenu", (e) => {
         e.preventDefault();
+        if (stageEdit.pick) { seCancelPick(); return; }
+        if (stageEdit.on) { stageEditContextMenu(e); return; }
         const i = fixtureIndexAt(e);
         if (i < 0) { closeStageContextMenu(); return; }
         const fx = state.fixtures[i];
@@ -7725,6 +7805,7 @@
       });
 
       canvas.addEventListener("pointermove", (e) => {
+        if (stageEditPointerMove(e)) return;
         if (draggingFixtureIdx === null || !stageView) return;
         const rect = canvas.getBoundingClientRect();
         const vx = (e.clientX - rect.left - stageView.offsetX) / stageView.fit;
@@ -7760,6 +7841,7 @@
       });
 
       const endDrag = () => {
+        if (stageEditPointerUp()) return;
         if (draggingFixtureIdx !== null) {
           draggingFixtureIdx = null;
           renderTrussStrip();
@@ -7769,10 +7851,1076 @@
       };
       canvas.addEventListener("pointerup", endDrag);
       canvas.addEventListener("pointercancel", endDrag);
+      initStageEditor(canvas);
 
       measureStage(true);
       startStageLoop();
     }
+
+    // --- Stage editor (STAGE-EDITOR) ---
+    // A top-down plan of the room in metres, drawn on the stage canvas. It
+    // edits the same data the live view, Aim and the engine use: the room
+    // (aim.stage_width_m / stage_depth_m / hall), bar depths (truss.depth_m),
+    // where each light hangs (truss_id + x, or a free Aim plan point), and
+    // per light rotation_deg (plan yaw), land {u, v} (where its beam lands)
+    // and locked. Right-click a light in either view for Rotate / Set where
+    // it lands / Lock.
+    const STAGE_EDIT_KEY = "lc.stageEditor";
+    const STAGE_EDIT_UNDO_MAX = 40;
+    const stageEdit = {
+      on: (() => { try { return localStorage.getItem(STAGE_EDIT_KEY) === "1"; } catch (err) { return false; } })(),
+      pick: null,   // { kind: "land" | "rotate", fxId, preview: { u, v } | null }
+      drag: null,   // { kind, id, moved }
+      hover: null,
+      undo: [],
+      view: null,
+      zoom: 1,      // wheel zoom around the pointer; double-click empty floor = fit
+      panX: 0,
+      panY: 0
+    };
+
+    function seWrap(deg) {
+      return aimWrapDeg(deg);
+    }
+
+    function seRoom() {
+      const { W, D } = aimStageDims();
+      const hall = aimHallCfg();
+      const on = !!hall.enabled;
+      let xHalf = on ? Math.max(W, hall.width_m) / 2 : W / 2 + Math.max(1, W * 0.12);
+      let zMax = on ? D + hall.front_m + hall.audience_m : D + Math.max(1.5, D * 0.3);
+      for (const t of state.trusses || []) zMax = Math.max(zMax, aimTrussPlanV(t) * D + 1);
+      for (const fx of state.fixtures || []) {
+        const p = aimPlanFor(fx);
+        xHalf = Math.max(xHalf, Math.abs((p.u - 0.5) * W) + 0.8);
+        zMax = Math.max(zMax, p.v * D + 1);
+      }
+      return { W, D, hall, on, xHalf, zMax };
+    }
+
+    function seLayout(W, H) {
+      const room = seRoom();
+      const pad = 34;
+      const top = 30;
+      const fit = Math.max(1, Math.min((W - pad * 2) / (room.xHalf * 2), (H - top - pad) / room.zMax));
+      const scale = fit * stageEdit.zoom;
+      // Fit view: centred left/right, back wall at the top.
+      const view = { scale, ox: W / 2 + stageEdit.panX, oy: top + stageEdit.panY, room, W, H };
+      stageEdit.view = view;
+      return view;
+    }
+
+    function seToScreen(view, xm, zm) {
+      return { x: view.ox + xm * view.scale, y: view.oy + zm * view.scale };
+    }
+
+    function seFromScreen(view, x, y) {
+      return { xm: (x - view.ox) / view.scale, zm: (y - view.oy) / view.scale };
+    }
+
+    function seUvToM(u, v) {
+      const { W, D } = aimStageDims();
+      return { xm: (u - 0.5) * W, zm: v * D };
+    }
+
+    function seMToUv(xm, zm) {
+      const { W, D } = aimStageDims();
+      return { u: xm / W + 0.5, v: zm / D };
+    }
+
+    function seClampLand(u, v) {
+      const b = aimTargetBounds(false);
+      return {
+        u: Number(aimClamp(u, b.uMin, b.uMax).toFixed(4)),
+        v: Number(aimClamp(v, 0, b.vMax).toFixed(4))
+      };
+    }
+
+    function seFixtureById(id) {
+      return (state.fixtures || []).find((fx) => fx.id === id) || null;
+    }
+
+    // Where a fixed light lands before anyone set it: the same rule as the
+    // hall view's stage / front of stage / podium focus, as a plan point.
+    function seDefaultLand(fx) {
+      const p = aimPlanFor(fx);
+      const { D } = aimStageDims();
+      const hall = aimHallCfg();
+      const focus = fixtureFocus(fx);
+      if (focus === "podium" && hall.enabled) return aimPodiumUv();
+      if (focus === "front") {
+        // FOH bars throw back towards the stage: land 1.5 m upstage of the
+        // bar, never behind the stage edge.
+        const v = hall.enabled ? Math.max(1, p.v - 1.5 / D) : Math.min(0.95, p.v);
+        return { u: 0.5 + (aimClamp(p.u, 0, 1) - 0.5) * 0.8, v };
+      }
+      if (p.v > 1) return { u: 0.5 + (p.u - 0.5) * 0.8, v: 0.75 };
+      return { u: p.u, v: aimClamp(p.v + 1.2 / D, 0, 0.95) };
+    }
+
+    // Where the light's beam lands now (preview while picking).
+    function seLandFor(fx, usePreview = true) {
+      const pick = stageEdit.pick;
+      if (usePreview && pick && pick.fxId === fx.id && pick.preview) {
+        if (pick.kind === "land") return pick.preview;
+        if (!isMoverMode(fx.mode)) return seRotatedLand(fx, seAngleTo(fx, pick.preview));
+      }
+      if (fx.land && Number.isFinite(Number(fx.land.u)) && Number.isFinite(Number(fx.land.v))) {
+        return { u: Number(fx.land.u), v: Number(fx.land.v) };
+      }
+      return null;
+    }
+
+    // Plan yaw, degrees clockwise from facing the audience.
+    function seAngleTo(fx, uv) {
+      const p = seUvToM(aimPlanFor(fx).u, aimPlanFor(fx).v);
+      const t = seUvToM(uv.u, uv.v);
+      if (Math.hypot(t.xm - p.xm, t.zm - p.zm) < 1e-6) return seFacing(fx);
+      return (Math.atan2(t.xm - p.xm, t.zm - p.zm) * 180) / Math.PI;
+    }
+
+    // Direction the light points in the plan. Moving heads: their mount
+    // (pan centre). Fixed lights: towards where they land.
+    function seFacing(fx) {
+      const pick = stageEdit.pick;
+      if (pick && pick.fxId === fx.id && pick.kind === "rotate" && pick.preview) {
+        const p = seUvToM(aimPlanFor(fx).u, aimPlanFor(fx).v);
+        const t = seUvToM(pick.preview.u, pick.preview.v);
+        if (Math.hypot(t.xm - p.xm, t.zm - p.zm) > 1e-6) {
+          return seSnapAngle((Math.atan2(t.xm - p.xm, t.zm - p.zm) * 180) / Math.PI, pick.fine);
+        }
+      }
+      if (isMoverMode(fx.mode)) return aimNumber(fx.rotation_deg, 0);
+      const land = seLandFor(fx, false) || seDefaultLand(fx);
+      const p = seUvToM(aimPlanFor(fx).u, aimPlanFor(fx).v);
+      const t = seUvToM(land.u, land.v);
+      if (Math.hypot(t.xm - p.xm, t.zm - p.zm) < 1e-6) return aimNumber(fx.rotation_deg, 0);
+      return (Math.atan2(t.xm - p.xm, t.zm - p.zm) * 180) / Math.PI;
+    }
+
+    function seSnapAngle(deg, fine) {
+      const step = fine ? 1 : 15;
+      return seWrap(Math.round(deg / step) * step);
+    }
+
+    // A fixed light swung to a new yaw keeps its throw (plan distance).
+    function seRotatedLand(fx, deg) {
+      const head = aimPlanFor(fx);
+      const p = seUvToM(head.u, head.v);
+      const land = seLandFor(fx, false) || seDefaultLand(fx);
+      const t = seUvToM(land.u, land.v);
+      const dist = Math.max(0.5, Math.hypot(t.xm - p.xm, t.zm - p.zm));
+      const rad = (deg * Math.PI) / 180;
+      const uv = seMToUv(p.xm + Math.sin(rad) * dist, p.zm + Math.cos(rad) * dist);
+      return seClampLand(uv.u, uv.v);
+    }
+
+    function seSnapshot() {
+      return JSON.stringify({
+        fixtures: state.fixtures,
+        trusses: state.trusses,
+        room: { stage_width_m: aimUi.cfg.stage_width_m, stage_depth_m: aimUi.cfg.stage_depth_m, hall: aimHallCfg() }
+      });
+    }
+
+    function sePushUndo() {
+      stageEdit.undo.push(seSnapshot());
+      if (stageEdit.undo.length > STAGE_EDIT_UNDO_MAX) stageEdit.undo.shift();
+      seSyncBar();
+    }
+
+    function stageEditUndo() {
+      const snap = stageEdit.undo.pop();
+      if (!snap) return;
+      const data = JSON.parse(snap);
+      const roomChanged = JSON.stringify(data.room) !== JSON.stringify({ stage_width_m: aimUi.cfg.stage_width_m, stage_depth_m: aimUi.cfg.stage_depth_m, hall: aimHallCfg() });
+      state.fixtures = data.fixtures;
+      state.trusses = data.trusses;
+      if (roomChanged) {
+        aimUi.cfg = { ...aimUi.cfg, stage_width_m: data.room.stage_width_m, stage_depth_m: data.room.stage_depth_m, hall: data.room.hall };
+        seSendRoom();
+      }
+      seCommitRig();
+      seSyncBar();
+    }
+
+    function seCommitRig() {
+      renderTrussStrip();
+      renderFixtureStrip();
+      invalidateStageStatic();
+      pushAudioConfig();
+      requestStageDraw();
+    }
+
+    function seSendRoom() {
+      aimApplyConfig(aimUi.cfg);
+      sendMsg({
+        type: "update_audio_config",
+        aim: {
+          stage_width_m: aimUi.cfg.stage_width_m,
+          stage_depth_m: aimUi.cfg.stage_depth_m,
+          truss_height_m: aimUi.cfg.truss_height_m,
+          hall: aimUi.cfg.hall
+        }
+      });
+      invalidateStageStatic();
+      requestStageDraw();
+    }
+
+    // Bars keep the live view's top-to-bottom order: front-view row height
+    // follows depth from the back wall (Ubali: 0.8 m -> 0.13, 10.5 m -> 0.56).
+    function seSyncBarRows() {
+      const { D } = aimStageDims();
+      for (const t of state.trusses) {
+        if (!(Number.isFinite(Number(t.depth_m)) && t.depth_m !== null)) {
+          t.depth_m = Number((aimTrussPlanV(t) * D).toFixed(2));
+        }
+      }
+      const far = Math.max(D, ...state.trusses.map((t) => Number(t.depth_m) || 0));
+      for (const t of state.trusses) {
+        t.y = Number(aimClamp(0.1 + 0.46 * (Number(t.depth_m) / far), 0.08, 0.64).toFixed(3));
+      }
+      for (const fx of state.fixtures) {
+        const t = state.trusses.find((row) => row.id === fx.truss_id);
+        if (t) fx.y = t.y;
+      }
+    }
+
+    function setStageEditor(on) {
+      stageEdit.on = !!on;
+      try { localStorage.setItem(STAGE_EDIT_KEY, stageEdit.on ? "1" : "0"); } catch (err) {}
+      stageEdit.drag = null;
+      seSyncBar();
+      invalidateStageStatic();
+      requestStageDraw();
+    }
+
+    function seSyncBar() {
+      const btn = document.getElementById("btnStageEdit");
+      if (btn) btn.setAttribute("aria-pressed", stageEdit.on ? "true" : "false");
+      const bar = document.getElementById("stageEditBar");
+      if (bar) bar.hidden = !stageEdit.on;
+      const undo = document.getElementById("stageEditUndo");
+      if (undo) undo.disabled = !stageEdit.undo.length;
+      const hallBtn = document.getElementById("stageEditHall");
+      if (hallBtn) hallBtn.setAttribute("aria-pressed", aimHallCfg().enabled ? "true" : "false");
+      const wrap = document.getElementById("stageWrap");
+      if (wrap) {
+        wrap.classList.toggle("is-editing", stageEdit.on);
+        wrap.classList.toggle("is-picking", !!stageEdit.pick);
+      }
+      seSyncHint();
+    }
+
+    function seSyncHint() {
+      const hint = document.getElementById("stageHint");
+      if (!hint) return;
+      const pick = stageEdit.pick;
+      const fx = pick ? seFixtureById(pick.fxId) : null;
+      if (!fx) {
+        hint.hidden = true;
+        return;
+      }
+      const what = pick.kind === "land"
+        ? `Click where ${fx.label} should land.`
+        : `Move to turn ${fx.label}, click to set. Shift = 1° steps.`;
+      let readout = "";
+      if (pick.preview) {
+        if (pick.kind === "land") {
+          const m = seUvToM(pick.preview.u, pick.preview.v);
+          readout = ` ${m.xm >= 0 ? "+" : ""}${m.xm.toFixed(1)} m, ${m.zm.toFixed(1)} m from back wall`;
+        } else {
+          readout = ` ${Math.round(seFacing(fx))}°`;
+        }
+      }
+      hint.textContent = `${what}${readout} · Esc cancels`;
+      hint.hidden = false;
+    }
+
+    function stageEditFit() {
+      stageEdit.zoom = 1;
+      stageEdit.panX = 0;
+      stageEdit.panY = 0;
+      requestStageDraw();
+    }
+
+    function stageEditToggleHall() {
+      sePushUndo();
+      aimUi.cfg = { ...aimUi.cfg, hall: { ...aimHallCfg(), enabled: !aimHallCfg().enabled } };
+      seSendRoom();
+      seSyncBar();
+    }
+
+    function seStartPick(fx, kind) {
+      if (!fx || fx.locked) return;
+      stageEdit.pick = { kind, fxId: fx.id, preview: null, fine: false };
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function seCancelPick() {
+      if (!stageEdit.pick) return;
+      stageEdit.pick = null;
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function seCommitPick(uv, fine) {
+      const pick = stageEdit.pick;
+      const fx = pick ? seFixtureById(pick.fxId) : null;
+      stageEdit.pick = null;
+      if (!fx || !uv) {
+        seSyncBar();
+        return;
+      }
+      sePushUndo();
+      if (pick.kind === "land") {
+        fx.land = seClampLand(uv.u, uv.v);
+        if (!isMoverMode(fx.mode)) fx.rotation_deg = Number(seAngleTo(fx, fx.land).toFixed(1));
+      } else {
+        const deg = seSnapAngle(seAngleTo(fx, uv), fine);
+        seSetRotation(fx, deg);
+      }
+      seSyncBar();
+      seCommitRig();
+    }
+
+    function seSetRotation(fx, deg) {
+      const wrapped = Number(seWrap(deg).toFixed(1));
+      if (!isMoverMode(fx.mode)) fx.land = seRotatedLand(fx, wrapped);
+      fx.rotation_deg = wrapped;
+    }
+
+    function stageEditRotateBy(fx, delta) {
+      if (!fx || fx.locked) return;
+      sePushUndo();
+      seSetRotation(fx, seFacing(fx) + delta);
+      seCommitRig();
+    }
+
+    function stageEditClearLand(fx) {
+      if (!fx || fx.locked || !fx.land) return;
+      sePushUndo();
+      delete fx.land;
+      if (!isMoverMode(fx.mode)) delete fx.rotation_deg;
+      seCommitRig();
+    }
+
+    function stageEditToggleLock(fx) {
+      if (!fx) return;
+      sePushUndo();
+      if (fx.locked) delete fx.locked;
+      else fx.locked = true;
+      seCommitRig();
+    }
+
+    function stageEditLockAll(locked, trussId = null) {
+      sePushUndo();
+      for (const fx of state.fixtures) {
+        if (trussId && fx.truss_id !== trussId) continue;
+        if (locked) fx.locked = true;
+        else delete fx.locked;
+      }
+      seCommitRig();
+    }
+
+    // Live front view (pixels) -> plan point. The perspective map has no
+    // closed-form inverse, so search it: coarse grid, then three refinements.
+    function stageFloorInverse(x, y, W, H) {
+      const b = aimTargetBounds(false);
+      let best = { u: 0.5, v: 0.5, d: Infinity };
+      let uMin = b.uMin, uMax = b.uMax, vMin = 0, vMax = b.vMax;
+      for (let round = 0; round < 4; round++) {
+        const n = round === 0 ? 40 : 12;
+        for (let i = 0; i <= n; i++) {
+          const u = uMin + ((uMax - uMin) * i) / n;
+          for (let j = 0; j <= n; j++) {
+            const v = vMin + ((vMax - vMin) * j) / n;
+            const p = stageFloorPoint(u, v, W, H);
+            const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+            if (d < best.d) best = { u, v, d };
+          }
+        }
+        const du = ((uMax - uMin) / n) * 1.5;
+        const dv = ((vMax - vMin) / n) * 1.5;
+        uMin = Math.max(b.uMin, best.u - du); uMax = Math.min(b.uMax, best.u + du);
+        vMin = Math.max(0, best.v - dv); vMax = Math.min(b.vMax, best.v + dv);
+      }
+      return seClampLand(best.u, best.v);
+    }
+
+    // --- drawing ---
+    function drawStageEditor(now) {
+      if (!stageCtx || !stageView) return;
+      const view = stageView;
+      const ctx = stageCtx;
+      const W = view.vw;
+      const H = view.vh;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, view.bw, view.bh);
+      ctx.fillStyle = "#07080b";
+      ctx.fillRect(0, 0, view.bw, view.bh);
+      ctx.setTransform(view.dpr * view.fit, 0, 0, view.dpr * view.fit, view.offsetX * view.dpr, view.offsetY * view.dpr);
+      const L = seLayout(W, H);
+      const { room } = L;
+      const S = (xm, zm) => seToScreen(L, xm, zm);
+      const hover = stageEdit.hover;
+      const hot = (kind, id) => hover && hover.kind === kind && (id === undefined || hover.id === id);
+      const roomL = -room.xHalf, roomR = room.xHalf;
+
+      // 1 m grid, 5 m lines stronger.
+      ctx.lineWidth = 1;
+      for (let xm = Math.ceil(roomL); xm <= roomR; xm++) {
+        const a = S(xm, 0), b = S(xm, room.zMax);
+        ctx.strokeStyle = xm % 5 === 0 ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.05)";
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      for (let zm = 0; zm <= room.zMax; zm++) {
+        const a = S(roomL, zm), b = S(roomR, zm);
+        ctx.strokeStyle = zm % 5 === 0 ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.05)";
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+
+      ctx.font = "600 10.5px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      const label = (text, x, y, align = "left", color = "rgba(161,161,170,0.9)") => {
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        ctx.fillText(text, x, y);
+      };
+
+      // Hall: walls, front floor and seating block.
+      if (room.on) {
+        const hw = room.hall.width_m / 2;
+        const tl = S(-hw, 0), br = S(hw, room.D + room.hall.front_m + room.hall.audience_m);
+        ctx.strokeStyle = hot("hallW") ? "#7dd3fc" : "rgba(148,163,184,0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+        const seat0 = S(-hw, room.D + room.hall.front_m);
+        ctx.fillStyle = "rgba(148,163,184,0.06)";
+        ctx.fillRect(seat0.x, seat0.y, br.x - seat0.x, br.y - seat0.y);
+        ctx.strokeStyle = "rgba(148,163,184,0.12)";
+        ctx.lineWidth = 1;
+        for (let zm = room.D + room.hall.front_m + 1; zm < room.D + room.hall.front_m + room.hall.audience_m; zm += 1) {
+          const a = S(-hw + 0.4, zm), b = S(hw - 0.4, zm);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        ctx.strokeStyle = hot("front") ? "#7dd3fc" : (room.hall.guard_audience ? "rgba(248,113,113,0.55)" : "rgba(148,163,184,0.35)");
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(seat0.x, seat0.y); ctx.lineTo(br.x, seat0.y); ctx.stroke();
+        ctx.setLineDash([]);
+        label(`Front floor ${room.hall.front_m.toFixed(1)} m`, br.x - 8, S(0, room.D).y + 9, "right", "rgba(161,161,170,0.7)");
+        label(`Seating ${room.hall.audience_m.toFixed(1)} m${room.hall.guard_audience ? " (beams kept off)" : ""}`, br.x - 8, seat0.y + 11, "right", "rgba(161,161,170,0.7)");
+        label(`Hall ${room.hall.width_m.toFixed(1)} m wide`, tl.x + 6, tl.y - 10);
+        // Podium.
+        const pu = aimPodiumUv();
+        const pm = seUvToM(pu.u, pu.v);
+        const pp = S(pm.xm, pm.zm);
+        ctx.fillStyle = hot("podium") ? "rgba(125,211,252,0.25)" : "rgba(148,163,184,0.16)";
+        ctx.strokeStyle = hot("podium") ? "#7dd3fc" : "rgba(148,163,184,0.6)";
+        ctx.beginPath(); ctx.arc(pp.x, pp.y, Math.max(6, room.hall.podium_radius_m * L.scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        label("Podium", pp.x, pp.y + Math.max(6, room.hall.podium_radius_m * L.scale) + 9, "center");
+      }
+
+      // Stage deck.
+      const s0 = S(-room.W / 2, 0), s1 = S(room.W / 2, room.D);
+      ctx.fillStyle = "#12141b";
+      ctx.fillRect(s0.x, s0.y, s1.x - s0.x, s1.y - s0.y);
+      ctx.strokeStyle = "rgba(148,163,184,0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(s0.x, s0.y, s1.x - s0.x, s1.y - s0.y);
+      ctx.strokeStyle = hot("stageD") ? "#7dd3fc" : "rgba(226,232,240,0.7)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(s0.x, s1.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
+      label(`Stage ${room.W.toFixed(1)} × ${room.D.toFixed(1)} m`, s0.x + 6, s1.y - 9, "left", "rgba(161,161,170,0.7)");
+      label("Back wall", S(0, 0).x, S(0, 0).y - 10, "center", "rgba(161,161,170,0.6)");
+      label("Audience ↓", S(0, room.zMax).x, Math.min(H - 8, S(0, room.zMax).y + 12), "center", "rgba(161,161,170,0.6)");
+
+      // Resize handles.
+      const handles = seHandles(L);
+      for (const h of handles) {
+        ctx.fillStyle = hot(h.kind) ? "#7dd3fc" : "#3f4554";
+        ctx.strokeStyle = "#0b0c10";
+        ctx.lineWidth = 1;
+        ctx.fillRect(h.x - 5, h.y - 5, 10, 10);
+        ctx.strokeRect(h.x - 5, h.y - 5, 10, 10);
+      }
+
+      // Bars.
+      for (const t of state.trusses) {
+        const zm = aimTrussPlanV(t) * room.D;
+        const a = S(-room.W / 2, zm), b = S(room.W / 2, zm);
+        const sel = t.id === selectedTrussId;
+        ctx.strokeStyle = hot("bar", t.id) ? "#7dd3fc" : sel ? "rgba(125,211,252,0.6)" : "#4a4f5e";
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        label(`${t.label} · ${zm.toFixed(1)} m`, b.x + 10, a.y, "left", sel ? "#7dd3fc" : "rgba(161,161,170,0.9)");
+      }
+
+      // Beams and landing marks under the bodies.
+      const spreadDeg = Number(state.beam_spread || 68);
+      const pick = stageEdit.pick;
+      for (const fx of state.fixtures) {
+        const head = aimPlanFor(fx);
+        const hm = seUvToM(head.u, head.v);
+        const hp = S(hm.xm, hm.zm);
+        const live = getFixtureTelemetry(fx);
+        let land = seLandFor(fx);
+        let liveSpot = false;
+        if (!land && isMoverMode(fx.mode)) {
+          const pt = aimFloorPoint(fx, live.pan, live.tilt);
+          if (pt.hit) { land = { u: pt.u, v: pt.v }; liveSpot = true; }
+        }
+        if (!land && !isMoverMode(fx.mode)) land = seDefaultLand(fx);
+        if (!land) continue;
+        const lm = seUvToM(land.u, land.v);
+        const lp = S(lm.xm, lm.zm);
+        const sel = fx.id === selectedFixtureId || (pick && pick.fxId === fx.id);
+        const lit = Math.max(0.25, live.intensity);
+        const col = live.intensity > 0.03 ? `${live.r}, ${live.g}, ${live.b}` : "148, 163, 184";
+        ctx.strokeStyle = `rgba(${col}, ${(sel ? 0.75 : 0.22 * lit).toFixed(3)})`;
+        ctx.lineWidth = sel ? 1.5 : 1;
+        if (liveSpot || !fx.land) ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(hp.x, hp.y); ctx.lineTo(lp.x, lp.y); ctx.stroke();
+        ctx.setLineDash([]);
+        const throwM = Math.hypot(lm.xm - hm.xm, lm.zm - hm.zm, aimHeadHeight(fx));
+        const spotR = Math.max(4, Math.min(80, throwM * Math.tan(((isMoverMode(fx.mode) ? 14 : spreadDeg * 0.5) / 2) * Math.PI / 180) * L.scale));
+        ctx.fillStyle = `rgba(${col}, ${(sel ? 0.22 : 0.08 * lit).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(lp.x, lp.y, spotR, 0, Math.PI * 2); ctx.fill();
+        if (sel || fx.land) {
+          ctx.strokeStyle = sel ? (hot("land", fx.id) ? "#e0f2fe" : "#7dd3fc") : `rgba(${col}, 0.35)`;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(lp.x, lp.y, sel ? 6 : 3.5, 0, Math.PI * 2); ctx.stroke();
+          if (sel) {
+            ctx.beginPath();
+            ctx.moveTo(lp.x - 10, lp.y); ctx.lineTo(lp.x - 3, lp.y);
+            ctx.moveTo(lp.x + 3, lp.y); ctx.lineTo(lp.x + 10, lp.y);
+            ctx.moveTo(lp.x, lp.y - 10); ctx.lineTo(lp.x, lp.y - 3);
+            ctx.moveTo(lp.x, lp.y + 3); ctx.lineTo(lp.x, lp.y + 10);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Light bodies, pointing where they face.
+      for (const fx of state.fixtures) {
+        const head = aimPlanFor(fx);
+        const hm = seUvToM(head.u, head.v);
+        const hp = S(hm.xm, hm.zm);
+        const sel = fx.id === selectedFixtureId;
+        const facing = seFacing(fx);
+        const rad = (facing * Math.PI) / 180;
+        const live = getFixtureTelemetry(fx);
+        ctx.save();
+        ctx.translate(hp.x, hp.y);
+        // Screen y grows towards the audience like plan z, so yaw 0 = down.
+        ctx.rotate(-rad);
+        const mover = isMoverMode(fx.mode);
+        const bodyW = mover ? 12 : isDimmerMode(fx.mode) ? 7 : 10;
+        const bodyL = mover ? 12 : isDimmerMode(fx.mode) ? 15 : 9;
+        ctx.fillStyle = sel ? "#0284c7" : hot("fixture", fx.id) ? "#3b4252" : "#2c2f3a";
+        ctx.strokeStyle = sel ? "#7dd3fc" : "#6b7080";
+        ctx.lineWidth = 1;
+        if (mover) {
+          ctx.beginPath(); ctx.arc(0, 0, bodyW / 2 + 1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else {
+          ctx.fillRect(-bodyW / 2, -bodyL / 2, bodyW, bodyL);
+          ctx.strokeRect(-bodyW / 2, -bodyL / 2, bodyW, bodyL);
+        }
+        // Lens / pointer wedge.
+        ctx.fillStyle = live.intensity > 0.03 ? `rgb(${Math.min(255, live.r + 50)}, ${Math.min(255, live.g + 50)}, ${Math.min(255, live.b + 50)})` : (sel ? "#e0f2fe" : "#9ca3af");
+        ctx.beginPath();
+        ctx.moveTo(-4, bodyL / 2 + 1);
+        ctx.lineTo(4, bodyL / 2 + 1);
+        ctx.lineTo(0, bodyL / 2 + 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        if (sel && !fx.locked) {
+          const rp = seRotateHandle(fx, L);
+          ctx.strokeStyle = hot("rotate", fx.id) ? "#e0f2fe" : "rgba(125,211,252,0.7)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(hp.x, hp.y); ctx.lineTo(rp.x, rp.y); ctx.stroke();
+          ctx.fillStyle = hot("rotate", fx.id) ? "#e0f2fe" : "#0ea5e9";
+          ctx.beginPath(); ctx.arc(rp.x, rp.y, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+        if (fx.locked) seDrawLock(ctx, hp.x + 9, hp.y - 9);
+        if (sel || L.scale > 40) {
+          ctx.font = sel ? "600 11px system-ui, sans-serif" : "500 9.5px system-ui, sans-serif";
+          label(sel ? fx.label : stageShortLabel(fx), hp.x, hp.y - 14, "center", sel ? "#7dd3fc" : "rgba(212,212,216,0.75)");
+          ctx.font = "600 10.5px system-ui, sans-serif";
+        }
+      }
+
+      // Selected light readout.
+      const fxSel = seFixtureById(selectedFixtureId);
+      if (fxSel) {
+        const head = aimPlanFor(fxSel);
+        const hm = seUvToM(head.u, head.v);
+        const land = seLandFor(fxSel);
+        let text = `${fxSel.label}: ${hm.xm >= 0 ? "+" : ""}${hm.xm.toFixed(1)} m, ${hm.zm.toFixed(1)} m · turned ${Math.round(seFacing(fxSel))}°`;
+        if (land) {
+          const lm = seUvToM(land.u, land.v);
+          text += ` · lands ${lm.xm >= 0 ? "+" : ""}${lm.xm.toFixed(1)} m, ${lm.zm.toFixed(1)} m`;
+        }
+        if (fxSel.locked) text += " · locked";
+        label(text, 10, H - 12, "left", "rgba(212,212,216,0.85)");
+      }
+    }
+
+    function seDrawLock(ctx, x, y) {
+      ctx.save();
+      ctx.strokeStyle = "#fbbf24";
+      ctx.fillStyle = "#fbbf24";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(x, y - 2, 2.6, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillRect(x - 3.6, y - 1.5, 7.2, 5.5);
+      ctx.restore();
+    }
+
+    function seRotateHandle(fx, L) {
+      const head = aimPlanFor(fx);
+      const hm = seUvToM(head.u, head.v);
+      const hp = seToScreen(L, hm.xm, hm.zm);
+      const rad = (seFacing(fx) * Math.PI) / 180;
+      return { x: hp.x + Math.sin(rad) * 26, y: hp.y + Math.cos(rad) * 26 };
+    }
+
+    function seHandles(L) {
+      const { room } = L;
+      const out = [
+        { kind: "stageW", ...seToScreen(L, room.W / 2, room.D / 2) },
+        { kind: "stageD", ...seToScreen(L, 0, room.D) }
+      ];
+      if (room.on) {
+        const h = room.hall;
+        out.push({ kind: "hallW", ...seToScreen(L, h.width_m / 2, room.D + h.front_m / 2) });
+        out.push({ kind: "front", ...seToScreen(L, h.width_m / 4, room.D + h.front_m) });
+        out.push({ kind: "seats", ...seToScreen(L, 0, room.D + h.front_m + h.audience_m) });
+      }
+      return out;
+    }
+
+    // What is under the pointer in the plan, in priority order.
+    function seHitTest(vx, vy) {
+      const L = stageEdit.view;
+      if (!L) return null;
+      const fxSel = seFixtureById(selectedFixtureId);
+      if (fxSel && !fxSel.locked) {
+        const rp = seRotateHandle(fxSel, L);
+        if (Math.hypot(vx - rp.x, vy - rp.y) < 8) return { kind: "rotate", id: fxSel.id };
+        const land = seLandFor(fxSel, false);
+        if (land) {
+          const lm = seUvToM(land.u, land.v);
+          const lp = seToScreen(L, lm.xm, lm.zm);
+          if (Math.hypot(vx - lp.x, vy - lp.y) < 9) return { kind: "land", id: fxSel.id };
+        }
+      }
+      let best = null;
+      let bestD = 11;
+      for (const fx of state.fixtures) {
+        const head = aimPlanFor(fx);
+        const hm = seUvToM(head.u, head.v);
+        const hp = seToScreen(L, hm.xm, hm.zm);
+        const d = Math.hypot(vx - hp.x, vy - hp.y);
+        if (d < bestD) { bestD = d; best = { kind: "fixture", id: fx.id }; }
+      }
+      if (best) return best;
+      for (const h of seHandles(L)) {
+        if (Math.abs(vx - h.x) <= 8 && Math.abs(vy - h.y) <= 8) return { kind: h.kind };
+      }
+      const room = L.room;
+      if (room.on) {
+        const pu = aimPodiumUv();
+        const pm = seUvToM(pu.u, pu.v);
+        const pp = seToScreen(L, pm.xm, pm.zm);
+        if (Math.hypot(vx - pp.x, vy - pp.y) < Math.max(9, room.hall.podium_radius_m * L.scale)) return { kind: "podium" };
+      }
+      for (const t of state.trusses) {
+        const zm = aimTrussPlanV(t) * room.D;
+        const a = seToScreen(L, -room.W / 2, zm), b = seToScreen(L, room.W / 2, zm);
+        if (vx >= a.x - 4 && vx <= b.x + 4 && Math.abs(vy - a.y) < 6) return { kind: "bar", id: t.id };
+      }
+      return null;
+    }
+
+    function seVirtualPoint(e) {
+      const canvas = document.getElementById("stageCanvas");
+      if (!stageView) measureStage(true);
+      if (!canvas || !stageView) return null;
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left - stageView.offsetX) / stageView.fit,
+        y: (e.clientY - rect.top - stageView.offsetY) / stageView.fit
+      };
+    }
+
+    // Plan point under the pointer, in either view.
+    function sePointerUv(e) {
+      const p = seVirtualPoint(e);
+      if (!p) return null;
+      if (stageEdit.on) {
+        if (!stageEdit.view) return null;
+        const m = seFromScreen(stageEdit.view, p.x, p.y);
+        const uv = seMToUv(m.xm, m.zm);
+        return seClampLand(uv.u, uv.v);
+      }
+      return stageFloorInverse(p.x, p.y, stageView.vw, stageView.vh);
+    }
+
+    function seCursor(hit) {
+      const canvas = document.getElementById("stageCanvas");
+      if (!canvas) return;
+      let cursor = "";
+      if (stageEdit.pick) cursor = "crosshair";
+      else if (hit) {
+        const fx = hit.id ? seFixtureById(hit.id) : null;
+        if (hit.kind === "fixture") cursor = fx && fx.locked ? "pointer" : "grab";
+        else if (hit.kind === "rotate") cursor = "alias";
+        else if (hit.kind === "land" || hit.kind === "podium") cursor = "move";
+        else if (hit.kind === "stageW" || hit.kind === "hallW") cursor = "ew-resize";
+        else cursor = "ns-resize";
+      }
+      canvas.style.cursor = cursor;
+    }
+
+    function seDragTo(e) {
+      const drag = stageEdit.drag;
+      const L = stageEdit.view;
+      const p = seVirtualPoint(e);
+      if (!drag || !L || !p) return;
+      if (drag.kind === "pan") {
+        stageEdit.panX = drag.px + (p.x - drag.x0);
+        stageEdit.panY = drag.py + (p.y - drag.y0);
+        requestStageDraw();
+        return;
+      }
+      if (!drag.moved) {
+        if (Math.hypot(p.x - drag.x0, p.y - drag.y0) < 3) return;
+        drag.moved = true;
+        sePushUndo();
+      }
+      const m = seFromScreen(L, p.x, p.y);
+      const snap = (v, step = 0.1) => Math.round(v / step) * step;
+      const { D } = aimStageDims();
+      const hall = aimHallCfg();
+      if (drag.kind === "fixture") {
+        const fx = seFixtureById(drag.id);
+        if (!fx || fx.locked) return;
+        const uv = seMToUv(m.xm, m.zm);
+        const cal = aimCalFor(fx);
+        if (cal.plan_u !== null || cal.plan_v !== null) {
+          // Freely placed (Aim "Place heads"): keep it free.
+          fx.aim = { ...(fx.aim || {}), plan_u: Number(aimClamp(uv.u, AIM_PLAN_U_MIN, AIM_PLAN_U_MAX).toFixed(4)), plan_v: Number(aimClamp(uv.v, 0, AIM_PLAN_V_MAX).toFixed(4)) };
+        } else {
+          let nearest = state.trusses[0];
+          let bestD = Infinity;
+          for (const t of state.trusses) {
+            const d = Math.abs(aimTrussPlanV(t) * D - m.zm);
+            if (d < bestD) { bestD = d; nearest = t; }
+          }
+          if (nearest) {
+            if (fx.truss_id !== nearest.id) invalidateStageStatic();
+            fx.truss_id = nearest.id;
+            fx.y = nearest.y;
+            selectedTrussId = nearest.id;
+          }
+          fx.x = Number(aimClamp(uv.u, 0.06, 0.94).toFixed(3));
+        }
+      } else if (drag.kind === "rotate") {
+        const fx = seFixtureById(drag.id);
+        if (!fx || fx.locked) return;
+        const uv = seMToUv(m.xm, m.zm);
+        seSetRotation(fx, seSnapAngle(seAngleTo(fx, uv), e.shiftKey));
+      } else if (drag.kind === "land") {
+        const fx = seFixtureById(drag.id);
+        if (!fx || fx.locked) return;
+        const uv = seMToUv(m.xm, m.zm);
+        fx.land = seClampLand(uv.u, uv.v);
+        if (!isMoverMode(fx.mode)) fx.rotation_deg = Number(seAngleTo(fx, fx.land).toFixed(1));
+      } else if (drag.kind === "bar") {
+        const t = state.trusses.find((row) => row.id === drag.id);
+        if (!t) return;
+        t.depth_m = Number(aimClamp(snap(m.zm), 0, 100).toFixed(2));
+        seSyncBarRows();
+        invalidateStageStatic();
+      } else if (drag.kind === "stageW") {
+        aimUi.cfg.stage_width_m = Number(aimClamp(snap(Math.abs(m.xm) * 2, 0.2), 1, 100).toFixed(2));
+        drag.room = true;
+      } else if (drag.kind === "stageD") {
+        aimUi.cfg.stage_depth_m = Number(aimClamp(snap(m.zm), 1, 100).toFixed(2));
+        drag.room = true;
+      } else if (drag.kind === "hallW") {
+        aimUi.cfg.hall = { ...hall, width_m: Number(aimClamp(snap(Math.abs(m.xm) * 2, 0.5), 1, 200).toFixed(2)) };
+        drag.room = true;
+      } else if (drag.kind === "front") {
+        aimUi.cfg.hall = { ...hall, front_m: Number(aimClamp(snap(m.zm - D), 0, 50).toFixed(2)) };
+        drag.room = true;
+      } else if (drag.kind === "seats") {
+        aimUi.cfg.hall = { ...hall, audience_m: Number(aimClamp(snap(m.zm - D - hall.front_m, 0.5), 0, 200).toFixed(2)) };
+        drag.room = true;
+      } else if (drag.kind === "podium") {
+        aimUi.cfg.hall = {
+          ...hall,
+          podium_x_m: Number(aimClamp(snap(m.xm), -100, 100).toFixed(2)),
+          podium_z_m: Number(aimClamp(snap(m.zm - D), 0, 100).toFixed(2))
+        };
+        drag.room = true;
+      }
+      requestStageDraw();
+    }
+
+    function seEndDrag() {
+      const drag = stageEdit.drag;
+      stageEdit.drag = null;
+      if (!drag || !drag.moved || drag.kind === "pan") return;
+      if (drag.room) {
+        // Bars keep their metres; the stage depth only rescales u/v.
+        if (drag.kind === "stageD") seSyncBarRows();
+        seSendRoom();
+      }
+      seCommitRig();
+    }
+
+    function initStageEditor(canvas) {
+      seSyncBar();
+      document.addEventListener("keydown", (e) => {
+        if (activeTab !== "stage") return;
+        const el = e.target;
+        if (el && el.closest && el.closest("input, select, textarea, [contenteditable='true']")) return;
+        if (e.key === "Escape" && stageEdit.pick) { seCancelPick(); return; }
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && stageEdit.on) {
+          e.preventDefault();
+          stageEditUndo();
+          return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const fx = seFixtureById(selectedFixtureId);
+        if (!fx) return;
+        if (e.key === "[" || e.key === "{") { e.preventDefault(); stageEditRotateBy(fx, e.shiftKey ? -1 : -15); }
+        else if (e.key === "]" || e.key === "}") { e.preventDefault(); stageEditRotateBy(fx, e.shiftKey ? 1 : 15); }
+        else if (e.key.toLowerCase() === "l" && !e.repeat) { e.preventDefault(); stageEditToggleLock(fx); }
+      });
+      canvas.addEventListener("wheel", (e) => {
+        if (!stageEdit.on || !stageEdit.view) return;
+        e.preventDefault();
+        const p = seVirtualPoint(e);
+        if (!p) return;
+        const before = seFromScreen(stageEdit.view, p.x, p.y);
+        const factor = Math.exp(-aimClamp(e.deltaY, -120, 120) * 0.0025);
+        stageEdit.zoom = aimClamp(stageEdit.zoom * factor, 0.5, 8);
+        // Keep the metre point under the pointer where it was.
+        const L = seLayout(stageEdit.view.W, stageEdit.view.H);
+        const after = seToScreen(L, before.xm, before.zm);
+        stageEdit.panX += p.x - after.x;
+        stageEdit.panY += p.y - after.y;
+        requestStageDraw();
+      }, { passive: false });
+      canvas.addEventListener("dblclick", (e) => {
+        if (!stageEdit.on) return;
+        const p = seVirtualPoint(e);
+        if (p && seHitTest(p.x, p.y)) return;
+        stageEditFit();
+      });
+      canvas.addEventListener("pointerleave", () => {
+        if (stageEdit.hover) { stageEdit.hover = null; requestStageDraw(); }
+      });
+    }
+
+    // Pointer events while picking a point or in the plan editor. Return
+    // true when handled, so the live view's own drag stays out of it.
+    function stageEditPointerDown(e, canvas) {
+      if (stageEdit.pick) {
+        if (e.button !== 0) return true;
+        seCommitPick(sePointerUv(e), e.shiftKey);
+        return true;
+      }
+      if (!stageEdit.on || e.button !== 0) return stageEdit.on;
+      const p = seVirtualPoint(e);
+      const hit = p ? seHitTest(p.x, p.y) : null;
+      if (!hit) {
+        // Empty floor: drag to pan the plan.
+        if (p) {
+          stageEdit.drag = { kind: "pan", x0: p.x, y0: p.y, px: stageEdit.panX, py: stageEdit.panY, moved: false };
+          canvas.setPointerCapture(e.pointerId);
+        }
+        return true;
+      }
+      if (hit.kind === "fixture") {
+        const fx = seFixtureById(hit.id);
+        if (fx && fx.id !== selectedFixtureId) selectFixture(fx);
+        if (fx && fx.locked) { requestStageDraw(); return true; }
+      }
+      if (hit.kind === "bar") {
+        selectedTrussId = hit.id;
+        renderTrussStrip();
+      }
+      stageEdit.drag = { kind: hit.kind, id: hit.id, x0: p.x, y0: p.y, moved: false };
+      canvas.setPointerCapture(e.pointerId);
+      requestStageDraw();
+      return true;
+    }
+
+    function stageEditPointerMove(e) {
+      if (stageEdit.pick) {
+        stageEdit.pick.preview = sePointerUv(e);
+        stageEdit.pick.fine = e.shiftKey;
+        seSyncHint();
+        requestStageDraw();
+        return true;
+      }
+      if (!stageEdit.on) return false;
+      if (stageEdit.drag) {
+        seDragTo(e);
+        return true;
+      }
+      const p = seVirtualPoint(e);
+      const hit = p ? seHitTest(p.x, p.y) : null;
+      const key = hit ? `${hit.kind}:${hit.id || ""}` : "";
+      const prev = stageEdit.hover ? `${stageEdit.hover.kind}:${stageEdit.hover.id || ""}` : "";
+      if (key !== prev) {
+        stageEdit.hover = hit;
+        seCursor(hit);
+        requestStageDraw();
+      }
+      return true;
+    }
+
+    function stageEditPointerUp() {
+      if (!stageEdit.on) return false;
+      seEndDrag();
+      return true;
+    }
+
+    // Right-click in the plan: a light, a bar or the empty room.
+    function stageEditContextMenu(e) {
+      const p = seVirtualPoint(e);
+      const hit = p ? seHitTest(p.x, p.y) : null;
+      if (hit && (hit.kind === "fixture" || hit.kind === "rotate" || hit.kind === "land")) {
+        const fx = seFixtureById(hit.id);
+        if (fx.id !== selectedFixtureId) selectFixture(fx);
+        requestStageDraw();
+        openStageContextMenu(fx, e.clientX, e.clientY);
+        return;
+      }
+      const at = p && stageEdit.view ? seFromScreen(stageEdit.view, p.x, p.y) : null;
+      const items = [];
+      if (hit && hit.kind === "bar") {
+        const t = state.trusses.find((row) => row.id === hit.id);
+        items.push(seMenuHead(t ? t.label : "Bar"));
+        items.push(seMenuItem("Add light here", modeLabelFor(document.getElementById("addLightMode")), () => {
+          sePushUndo();
+          selectedTrussId = hit.id;
+          addFixture(document.getElementById("addLightMode").value || "LEDPAR");
+          const fx = state.fixtures[state.fixtures.length - 1];
+          if (fx && at) {
+            fx.x = Number(aimClamp(seMToUv(at.xm, at.zm).u, 0.06, 0.94).toFixed(3));
+            seCommitRig();
+          }
+        }));
+        items.push(seMenuItem("Lock lights on this bar", "", () => stageEditLockAll(true, hit.id)));
+        items.push(seMenuItem("Unlock lights on this bar", "", () => stageEditLockAll(false, hit.id)));
+        const idx = state.trusses.findIndex((row) => row.id === hit.id);
+        items.push(seMenuItem("Delete bar", "lights move to the first bar", () => {
+          sePushUndo();
+          removeTrussRow(idx, { stopPropagation() {} });
+        }, state.trusses.length <= 1));
+      } else {
+        items.push(seMenuHead("Stage editor"));
+        items.push(seMenuItem("Add bar here", at ? `${Math.max(0, at.zm).toFixed(1)} m` : "", () => {
+          sePushUndo();
+          addTrussRow();
+          const t = state.trusses[state.trusses.length - 1];
+          if (t && at) {
+            t.depth_m = Number(aimClamp(Math.round(at.zm * 10) / 10, 0, 100).toFixed(2));
+            seSyncBarRows();
+            seCommitRig();
+          }
+        }, state.trusses.length >= MAX_TRUSS_ROWS));
+        items.push(seMenuItem(aimHallCfg().enabled ? "Hide hall (stage only)" : "Show hall around stage", "", stageEditToggleHall));
+        items.push(seMenuItem("Lock all lights", "", () => stageEditLockAll(true)));
+        items.push(seMenuItem("Unlock all lights", "", () => stageEditLockAll(false)));
+        items.push(seMenuItem("Undo", "Ctrl+Z", stageEditUndo, !stageEdit.undo.length));
+      }
+      seShowMenu(items, e.clientX, e.clientY);
+    }
+
+    function modeLabelFor(select) {
+      if (!select || select.selectedIndex < 0) return "";
+      return select.options[select.selectedIndex].textContent || "";
+    }
+
+    function seMenuHead(text) {
+      const head = document.createElement("div");
+      head.className = "ctx-menu-head";
+      head.textContent = text;
+      return head;
+    }
+
+    function seMenuItem(text, hint, onClick, disabled = false) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "ctx-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.disabled = !!disabled;
+      const a = document.createElement("span");
+      a.textContent = text;
+      const b = document.createElement("span");
+      b.className = "ctx-menu-hint";
+      b.textContent = hint || "";
+      item.append(a, b);
+      item.addEventListener("click", () => {
+        closeStageContextMenu();
+        onClick();
+      });
+      return item;
+    }
+
+    function seMenuSep() {
+      const sep = document.createElement("div");
+      sep.className = "ctx-menu-sep";
+      sep.setAttribute("role", "separator");
+      return sep;
+    }
+
+    function seShowMenu(items, clientX, clientY) {
+      ensureCtxMenu();
+      stageCtxMenuEl.replaceChildren(...items);
+      showCtxMenuAt(stageCtxMenuEl, clientX, clientY);
+      const first = stageCtxMenuEl.querySelector(".ctx-menu-item:not([disabled])");
+      if (first) first.focus({ preventScroll: true });
+    }
+
+    // Items for one light, shared by the live view and the plan editor.
+    function stageEditLightItems(fx) {
+      const locked = !!fx.locked;
+      const why = locked ? "locked" : "";
+      const items = [
+        seMenuItem("Rotate…", why || "move + click", () => seStartPick(fx, "rotate"), locked),
+        seMenuItem("Turn 15° left", why || "[", () => stageEditRotateBy(fx, -15), locked),
+        seMenuItem("Turn 15° right", why || "]", () => stageEditRotateBy(fx, 15), locked),
+        seMenuItem("Set where it lands…", why || "click the floor", () => seStartPick(fx, "land"), locked)
+      ];
+      if (fx.land) items.push(seMenuItem(isMoverMode(fx.mode) ? "Clear landing (free moves)" : "Reset landing", why, () => stageEditClearLand(fx), locked));
+      items.push(seMenuItem(locked ? "Unlock" : "Lock", "L", () => stageEditToggleLock(fx)));
+      return items;
+    }
+    function seLandText(land) {
+      const m = seUvToM(Number(land.u), Number(land.v));
+      return `${m.xm >= 0 ? "+" : ""}${m.xm.toFixed(1)} m, ${m.zm.toFixed(1)} m`;
+    }
+
+    function inspectorSetRotation(idx, value) {
+      const fx = state.fixtures[idx];
+      const deg = Number(value);
+      if (!fx || fx.locked || !Number.isFinite(deg)) return;
+      sePushUndo();
+      seSetRotation(fx, deg);
+      seCommitRig();
+    }
+    // --- end STAGE-EDITOR ---
 
     // --- Manual Fixture Tester ---
     function onTesterModeChange() {
@@ -8401,7 +9549,7 @@
       const where = `U${span.universe} · CH ${span.width > 1 ? `${span.start}-${end}` : span.start}`;
       const head = document.createElement("div");
       head.className = "ctx-menu-head";
-      head.textContent = span.label;
+      head.textContent = fx.locked ? `${span.label} (locked)` : span.label;
       const item = document.createElement("button");
       item.type = "button";
       item.className = "ctx-menu-item";
@@ -8412,7 +9560,7 @@
         closeStageContextMenu();
         jumpToDeskForFixtureId(fx.id);
       });
-      stageCtxMenuEl.replaceChildren(head, item);
+      stageCtxMenuEl.replaceChildren(head, ...stageEditLightItems(fx), seMenuSep(), item);
       stageCtxMenuEl.hidden = false;
       const w = stageCtxMenuEl.offsetWidth;
       const h = stageCtxMenuEl.offsetHeight;
@@ -8420,7 +9568,8 @@
       const y = Math.max(4, Math.min(clientY, window.innerHeight - h - 4));
       stageCtxMenuEl.style.left = `${x}px`;
       stageCtxMenuEl.style.top = `${y}px`;
-      item.focus({ preventScroll: true });
+      const first = stageCtxMenuEl.querySelector(".ctx-menu-item:not([disabled])");
+      (first || item).focus({ preventScroll: true });
     }
 
     function setLivePill(connected) {
@@ -10285,8 +11434,16 @@
         plan_u: raw.plan_u === null || raw.plan_u === undefined ? null : aimClamp(aimNumber(raw.plan_u, 0.5), AIM_PLAN_U_MIN, AIM_PLAN_U_MAX),
         plan_v: raw.plan_v === null || raw.plan_v === undefined ? null : aimClamp(aimNumber(raw.plan_v, 0.5), 0, AIM_PLAN_V_MAX),
         height_m: aimOptionalHeight(raw.height_m),
+        // Stage editor yaw: the plan direction pan centre points (aim.py).
+        rotation_deg: aimWrapDeg(aimNumber(
+          fixture && fixture.rotation_deg !== undefined ? fixture.rotation_deg : raw.rotation_deg, 0)),
         enabled: raw.enabled !== false
       };
+    }
+
+    function aimWrapDeg(deg) {
+      const w = ((Number(deg) + 180) % 360 + 360) % 360 - 180;
+      return w === -180 && deg > 0 ? 180 : w;
     }
 
     function aimTrussFor(fixture) {
@@ -10332,7 +11489,7 @@
       const { W, D } = aimStageDims();
       const dx = (target.u - head.u) * W;
       const dz = (target.v - head.v) * D;
-      const panDeg = (Math.atan2(dx, dz) * 180) / Math.PI;
+      const panDeg = aimWrapDeg((Math.atan2(dx, dz) * 180) / Math.PI - cal.rotation_deg);
       const drop = Math.max(0.05, aimHeadHeight(fixture) - targetZ);
       const tiltDeg = (Math.atan2(Math.hypot(dx, dz), drop) * 180) / Math.PI;
       return {
@@ -10363,7 +11520,7 @@
         tiltDeg = -tiltDeg;
       }
       const tEff = Math.min(tiltDeg, 88);
-      const panRad = (panDeg * Math.PI) / 180;
+      const panRad = ((panDeg + cal.rotation_deg) * Math.PI) / 180;
       const { W, D } = aimStageDims();
       const hx = (head.u - 0.5) * W;
       const hz = head.v * D;
@@ -14897,6 +16054,8 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
+      stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
       lookSource: ["Save from", "What the rig shows now: every patched channel as it is this moment, so an audio-driven moment becomes a still Look. Desk faders only: just the channels you set on the Desk; the rest stays with the show."],
       lookFade: ["Fade time", "Seconds a new Look takes to fade in, 0 to 60. Each Look keeps its own fade, which you can change on its card."],

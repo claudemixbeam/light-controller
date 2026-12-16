@@ -25,6 +25,7 @@ import audio_bands
 import audio_ml
 import beatclock
 import dmx_output
+import universe_io
 import fixture_profiles
 import nodegraph
 import spectrum
@@ -1689,6 +1690,9 @@ class QlcBridge:
             # Direct Art-Net/sACN output takes every value exactly; the
             # dead-band below only thins QLC+ WebSocket traffic.
             direct_output.set_channel(clamped_ch, clamped_val)
+            if direct_output.uses_qlc and not direct_output.qlc_carries(clamped_ch):
+                # Input/Output tab: this universe's output is not QLC+.
+                continue
             observed = self._observed_at.get(clamped_ch)
             if observed is None or observed[0] != clamped_val:
                 observed = (clamped_val, now)
@@ -2174,7 +2178,8 @@ class QlcBridge:
 
 
 qlc = QlcBridge()
-direct_output = dmx_output.DirectDmxOutput()
+# Per-universe outputs/inputs from the Input/Output tab (output.universes).
+direct_output = universe_io.UniverseRouter()
 
 
 def get_merged_channels(now: float | None = None) -> dict[int, int]:
@@ -2357,7 +2362,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
     while not stop_event.is_set():
         try:
-            speaker = sc.default_speaker()
+            speaker = pick_capture_speaker()
             loopback = sc.get_microphone(id=str(speaker.name), include_loopback=True)
             state.audio_device_name = str(speaker.name)
             if state.audio_available:
@@ -3287,7 +3292,65 @@ def public_output_config() -> dict[str, Any]:
             "port": (out.get("usb") or {}).get("port", ""),
             "universe": (out.get("usb") or {}).get("universe", 1),
         },
+        # Input/Output tab patch (saved; takes effect when the engine restarts).
+        "universes": universe_io.universes_from_config(out),
+        "audio_device": str((state.config.get("audio") or {}).get("device") or ""),
     }
+
+
+def audio_output_devices() -> list[str]:
+    """Speaker names the loopback capture can use (empty without soundcard)."""
+    if sc is None:
+        return []
+    try:
+        return [str(s.name) for s in sc.all_speakers()]
+    except Exception:
+        return []
+
+
+def pick_capture_speaker() -> Any:
+    """The speaker chosen on the Input/Output tab, else the system default."""
+    wanted = str((state.config.get("audio") or {}).get("device") or "").strip()
+    if wanted:
+        try:
+            for speaker in sc.all_speakers():
+                if str(speaker.name) == wanted:
+                    return speaker
+        except Exception:
+            pass
+    return sc.default_speaker()
+
+
+def io_state_payload(scan: bool = False, monitor: int | None = None) -> dict[str, Any]:
+    """Live status for the Input/Output tab (+ device scan / DMX monitor)."""
+    payload: dict[str, Any] = {
+        "type": "io_state",
+        "status": direct_output.status(state.qlc_connected),
+        "running": [
+            {"universe": e["universe"], "output": e["output"], "input": e["input"], "passthrough": e["passthrough"]}
+            for e in direct_output.universes
+        ],
+        "audio_device": state.audio_device_name,
+        "audio_available": state.audio_available,
+    }
+    if scan:
+        payload["devices"] = {
+            "usb": universe_io.scan_usb_devices(),
+            "interfaces": universe_io.local_ipv4_addresses(),
+            "audio": audio_output_devices(),
+        }
+    if monitor is not None and 1 <= monitor <= dmx_output.MAX_UNIVERSES:
+        if direct_output.uses_qlc:
+            base = (monitor - 1) * dmx_output.DMX_CHANNELS
+            values = [int(state.channels.get(base + i + 1, 0)) for i in range(dmx_output.DMX_CHANNELS)]
+        else:
+            values = list(direct_output.frame(monitor))
+        payload["monitor"] = {
+            "universe": monitor,
+            "output": values,
+            "input": list(direct_output.input_frame(monitor)),
+        }
+    return payload
 
 
 def request_engine_restart(delay: float = 0.3) -> bool:
@@ -3309,7 +3372,7 @@ def get_full_snapshot() -> dict[str, Any]:
     return {
         "type": "snapshot",
         "qlc_connected": state.qlc_connected,
-        "output_backend": direct_output.backend if direct_output.active else "qlc",
+        "output_backend": direct_output.backend,
         # Saved output settings (take effect when the engine restarts).
         "output_cfg": public_output_config(),
         "supervised": SUPERVISED,
@@ -3521,29 +3584,36 @@ async def lifespan(app: FastAPI):
         # package lazily and reports "unavailable" when it is not installed.
         music.start()
 
-    # The backend is read once at startup; changing it needs a restart.
+    # The patch is read once at startup; changing it needs a restart.
     direct_output.configure(state.config.get("output"))
-    if direct_output.active:
-        print(f"[DMX] Output backend: {direct_output.backend} (QLC+ bridge off)")
-        if direct_output.is_usb:
-            usb_universe = direct_output.usb_universe()
-            skipped = sorted(
-                {
-                    str(fx.get("label") or fx.get("id"))
-                    for fx in state.config.get("fixtures", [])
-                    if clamp_universe(fx.get("universe", 1)) != usb_universe
-                }
-            )
-            if skipped:
-                print(
-                    f"[DMX] USB output sends universe {usb_universe} only; "
-                    f"not output: {', '.join(skipped)}"
-                )
-        qlc_task = asyncio.create_task(direct_output.run_forever())
-        poll_task = asyncio.create_task(asyncio.Event().wait())
+    for entry in direct_output.universes:
+        print(
+            f"[IO] {entry['name']}: output {universe_io.describe_output(entry['output'])}"
+            + ("" if entry["output"].get("enabled", True) else " (off)")
+            + (f", input {universe_io.PLUGIN_LABELS[entry['input']['plugin']]}"
+               if entry["input"]["plugin"] != "none" else "")
+            + (", passthrough" if entry["passthrough"] else "")
+        )
+    if direct_output.active or direct_output.has_inputs:
+        unpatched = sorted(
+            {
+                str(fx.get("label") or fx.get("id"))
+                for fx in state.config.get("fixtures", [])
+                if direct_output.entry(clamp_universe(fx.get("universe", 1)))["output"]["plugin"] == "none"
+            }
+        )
+        if unpatched and not direct_output.uses_qlc:
+            print(f"[IO] No output patched for: {', '.join(unpatched)}")
+        io_task = asyncio.create_task(direct_output.run_forever())
     else:
+        io_task = asyncio.create_task(asyncio.Event().wait())
+    if direct_output.uses_qlc:
         qlc_task = asyncio.create_task(qlc.run_forever())
         poll_task = asyncio.create_task(qlc.poll_loop())
+    else:
+        print(f"[DMX] Output backend: {direct_output.backend} (QLC+ bridge off)")
+        qlc_task = asyncio.create_task(asyncio.Event().wait())
+        poll_task = asyncio.create_task(asyncio.Event().wait())
     dmx_task = asyncio.create_task(dmx_loop())
     telemetry_task = asyncio.create_task(telemetry_loop())
     stats_task = asyncio.create_task(phase0_stats_loop())
@@ -3560,6 +3630,7 @@ async def lifespan(app: FastAPI):
     music.stop()
     scene_task.cancel()
     qlc_task.cancel()
+    io_task.cancel()
     poll_task.cancel()
     dmx_task.cancel()
     telemetry_task.cancel()
@@ -4089,6 +4160,8 @@ async def dashboard_ws(ws: WebSocket):
                     }))
                     continue
                 new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                # A single-backend edit replaces the per-universe patch.
+                new_output.pop("universes", None)
                 state.config["output"] = new_output
                 state.persist_runtime_to_config()
                 restarting = bool(msg.get("restart")) and request_engine_restart()
@@ -4100,6 +4173,41 @@ async def dashboard_ws(ws: WebSocket):
                     "supervised": SUPERVISED,
                 }))
                 await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "set_io":
+                try:
+                    new_output = universe_io.apply_io_settings(
+                        state.config.get("output"), msg.get("io") or {}
+                    )
+                except ValueError as exc:
+                    await ws.send_text(json.dumps({
+                        "type": "io_result", "ok": False, "error": str(exc),
+                    }))
+                    continue
+                new_output["protected_channels"] = copy.deepcopy(state.protected_channels)
+                state.config["output"] = new_output
+                if "audio_device" in msg:
+                    state.config.setdefault("audio", {})["device"] = str(msg.get("audio_device") or "").strip()[:200]
+                state.persist_runtime_to_config()
+                restarting = bool(msg.get("restart")) and request_engine_restart()
+                await ws.send_text(json.dumps({
+                    "type": "io_result",
+                    "ok": True,
+                    "error": None,
+                    "restarting": restarting,
+                    "supervised": SUPERVISED,
+                }))
+                await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "io_query":
+                monitor = msg.get("monitor")
+                try:
+                    monitor_u = int(monitor) if monitor is not None else None
+                except (TypeError, ValueError):
+                    monitor_u = None
+                await ws.send_text(json.dumps(
+                    io_state_payload(scan=bool(msg.get("scan")), monitor=monitor_u)
+                ))
 
             elif mtype == "restart_engine":
                 restarting = request_engine_restart()

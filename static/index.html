@@ -2255,6 +2255,117 @@
     .lc-tip[data-side="below"] .lc-tip-arrow { top: -5.5px; border-bottom: 0; border-right: 0; }
     @media (prefers-reduced-motion: reduce) { .lc-tip { transition: none; } }
     @media (hover: none) { .help-term { text-decoration: none; cursor: inherit; } }
+    /* Input/Output tab (QLC+-style universe patch) */
+    .io-panel { display: flex; min-height: 0; }
+    .io-layout {
+      flex: 1 1 auto; min-height: 0; display: grid; gap: var(--gap);
+      grid-template-columns: minmax(0, 1fr) 44px 300px;
+    }
+    .io-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    .io-rows { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
+    .io-row {
+      display: grid; align-items: center; padding: 10px 12px;
+      grid-template-columns: minmax(0, 1fr) 40px 150px 40px minmax(0, 1fr);
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      cursor: pointer; outline: none;
+    }
+    .io-row:hover { border-color: #3f3f46; }
+    .io-row.is-selected { border-color: var(--amber); background: #14161d; }
+    .io-row:focus-visible { box-shadow: 0 0 0 1px var(--sky); }
+    .io-box {
+      min-height: 58px; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+      background: var(--panel); border: 1px solid #30303a; border-radius: 5px; min-width: 0;
+    }
+    .io-box.is-empty { background: transparent; border-style: dashed; border-color: #2c2c35; color: #63636e; justify-content: center; font-size: 0.78rem; }
+    .io-box.is-drop { border-color: var(--amber); border-style: solid; }
+    .io-box-text { min-width: 0; flex: 1 1 auto; }
+    .io-box-name { font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .io-box-sub { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .io-box .icon { width: 22px; height: 22px; flex: 0 0 auto; color: #c4c4cc; }
+    .io-box.is-off .io-box-name, .io-box.is-off .icon { opacity: 0.45; }
+    .io-universe {
+      height: 58px; border-radius: 5px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: #1d4ed8; border: 1px solid #2563eb; color: #fff; position: relative; text-align: center; padding: 0 8px;
+    }
+    .io-universe.is-audio { background: #166534; border-color: #15803d; }
+    .io-universe-name { font-size: 0.86rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .io-universe-sub { font-size: 0.68rem; opacity: 0.75; }
+    .io-pass {
+      position: absolute; right: 3px; bottom: 3px; font-size: 0.62rem; font-weight: 700; line-height: 1;
+      padding: 2px 4px; border-radius: 3px; background: var(--amber); color: #111;
+    }
+    .io-wire { height: 2px; background: #2c2c35; position: relative; }
+    .io-wire.is-on { background: var(--amber); }
+    .io-wire.is-on::before, .io-wire.is-on::after {
+      content: ""; position: absolute; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber);
+    }
+    .io-wire::before { left: -4px; } .io-wire::after { right: -4px; }
+    .io-dot { width: 8px; height: 8px; border-radius: 50%; background: #3f3f46; flex: 0 0 auto; }
+    .io-dot.ok { background: var(--emerald); } .io-dot.warn { background: var(--amber); } .io-dot.err { background: var(--rose); }
+    .io-box-btn { min-height: 0; padding: 4px; border-radius: 4px; line-height: 0; background: transparent; border-color: transparent; }
+    .io-box-btn:hover { border-color: #3f3f46; }
+    .io-box-btn .icon { width: 16px; height: 16px; }
+    .io-box-btn.is-on { color: var(--emerald); }
+    .io-footer { display: flex; align-items: center; gap: 8px; padding: 8px 4px 2px; flex-wrap: wrap; }
+    .io-footer input { width: 64px; }
+    .io-footer-spacer { flex: 1 1 auto; }
+    .io-tools { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+    .io-tool { width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
+    .io-tool .icon { width: 20px; height: 20px; }
+    .io-tool[aria-pressed="true"] { border-color: var(--sky); color: var(--sky); }
+    .io-tool-text { font-size: 0.95rem; font-weight: 700; }
+    .io-tool:disabled { opacity: 0.35; cursor: default; }
+    .io-side {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0;
+    }
+    .io-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .io-side-head h3 { margin: 0; font-size: 0.9rem; }
+    .io-device-list { display: flex; flex-direction: column; gap: 3px; }
+    .io-group { font-size: 0.72rem; color: var(--muted); margin: 8px 2px 2px; }
+    .io-device {
+      display: flex; align-items: center; gap: 9px; text-align: left; width: 100%;
+      padding: 7px 9px; border-radius: 5px; font-weight: 500; background: var(--panel);
+    }
+    .io-device .icon { width: 18px; height: 18px; color: #a1a1aa; flex: 0 0 auto; }
+    .io-device.is-on { border-color: var(--amber); }
+    .io-device small { display: block; color: var(--muted); font-weight: 400; font-size: 0.7rem; }
+    .io-device-used { margin-left: auto; font-size: 0.68rem; color: var(--muted); white-space: nowrap; }
+    .io-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; }
+    .io-fields:empty { display: none; }
+    .io-fields label { font-size: 0.78rem; color: var(--muted); }
+    .io-fields .hint { grid-column: 1 / -1; margin: 0; }
+    .io-dialog { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; }
+    .io-dialog[hidden] { display: none; }
+    .io-dialog-box {
+      width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; gap: 10px;
+      background: var(--card); border: 1px solid #33333d; border-radius: 8px; padding: 14px;
+    }
+    .io-dialog-head { display: flex; align-items: center; gap: 10px; }
+    .io-dialog-head h3 { margin: 0; font-size: 0.95rem; flex: 1 1 auto; }
+    .io-dialog-foot { display: flex; align-items: center; gap: 8px; }
+    .io-table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 5px; min-height: 160px; }
+    .io-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .io-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .io-table td { padding: 5px 8px; border-bottom: 1px solid #1f1f26; white-space: nowrap; }
+    .io-table select { min-height: 24px; }
+    .io-monitor-box { width: min(1100px, calc(100vw - 32px)); }
+    .io-monitor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 2px; overflow: auto; font-size: 0.68rem; }
+    .io-cell { background: var(--panel); border-radius: 3px; padding: 2px 3px; text-align: center; line-height: 1.25; }
+    .io-cell b { display: block; font-weight: 400; color: #63636e; font-size: 0.6rem; }
+    .io-cell.is-set { background: #1e293b; color: #e0f2fe; }
+    .io-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+    .io-seg button { border: 0; border-radius: 0; padding: 4px 10px; background: transparent; }
+    .io-seg button.is-on { background: var(--panel); color: var(--sky); }
+    body.layout-compact .io-layout { grid-template-columns: minmax(0, 1fr); }
+    body.layout-compact .io-tools { flex-direction: row; }
+    @media (max-width: 980px) {
+      .io-layout { grid-template-columns: minmax(0, 1fr); }
+      .io-tools { flex-direction: row; }
+      .io-row { grid-template-columns: minmax(0, 1fr) 16px 110px 16px minmax(0, 1fr); padding: 8px; }
+    }
+    @media (max-width: 700px) { .io-box-btn { display: none; } }
+    .io-fields label.io-check { display: flex; align-items: center; gap: 6px; color: var(--text); }
     /* App window (run.py --window): own title bar buttons, drag and edge resize. */
     .win-controls { display: none; }
     body.app-window .chrome { position: relative; }
@@ -2307,6 +2418,14 @@
     <symbol id="i-desk" viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><path d="M3 8h6M9 16h6M15 7h6"/></symbol>
     <symbol id="i-node" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="15" width="7" height="5" rx="1"/><path d="M10 6.5h3a2 2 0 0 1 2 2v9M10 17.5h4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+    <symbol id="i-io" viewBox="0 0 24 24"><path d="M3 8h13M12 4l4 4-4 4M21 16H8M12 12l-4 4 4 4"/></symbol>
+    <symbol id="i-io-out" viewBox="0 0 24 24"><path d="M4 12h14M14 7l5 5-5 5"/><path d="M4 5v14"/></symbol>
+    <symbol id="i-io-in" viewBox="0 0 24 24"><path d="M20 12H6M10 7l-5 5 5 5"/><path d="M20 5v14"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5L13 18l-3 3-4-4 3-3 6.5-6.5Z"/><path d="M14.5 6.5 17 4a4 4 0 0 1 3 3l-2.5 2.5"/></symbol>
+    <symbol id="i-net" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
+    <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 3v15M8 7l4-4 4 4M7 11v3l5 3M17 10v3l-5 3"/><circle cx="12" cy="20" r="1.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7Z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-wash" viewBox="0 0 24 24"><path d="M8 4h8l2 5H6l2-5ZM6 9l4 11h4l4-11"/></symbol>
     <symbol id="i-moving" viewBox="0 0 24 24"><path d="M9 4h6v5H9zM12 9v4M12 13l-4 7M12 13l4 7M8 20h8"/></symbol>
@@ -2419,6 +2538,9 @@
         </button>
         <button id="tabBtn-desk" class="tab" role="tab" aria-selected="false" aria-controls="deskCard" tabindex="-1" data-tab="desk" onclick="activateTab('desk')">
           <svg class="icon" aria-hidden="true"><use href="#i-desk"></use></svg><span>Desk</span>
+        </button>
+        <button id="tabBtn-io" class="tab" role="tab" aria-selected="false" aria-controls="tab-io" tabindex="-1" data-tab="io" onclick="activateTab('io')">
+          <svg class="icon" aria-hidden="true"><use href="#i-io"></use></svg><span>Input/Output</span>
         </button>
         <button id="tabBtn-settings" class="tab" role="tab" aria-selected="false" aria-controls="tab-settings" tabindex="-1" data-tab="settings" onclick="activateTab('settings')">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Settings</span>
@@ -3263,12 +3385,89 @@
         <div id="fadersGrid" class="faders-grid"></div>
       </section>
 
+      <section id="tab-io" class="tab-panel io-panel" role="tabpanel" aria-labelledby="tabBtn-io" data-tab-panel="io" hidden>
+        <div class="io-layout">
+          <div class="io-main">
+            <div id="ioRows" class="io-rows" role="listbox" aria-label="Universes"></div>
+            <div class="io-footer">
+              <label for="ioRefreshHz">DMX refresh</label>
+              <input id="ioRefreshHz" type="number" min="1" max="44" step="1" oninput="ioMarkDirty()" />
+              <span class="muted">Hz</span>
+              <span id="ioStatus" class="output-status" role="status"></span>
+              <span class="io-footer-spacer"></span>
+              <button id="ioRevertBtn" onclick="ioRevert()" disabled>Revert</button>
+              <button id="ioSaveBtn" class="primary" onclick="ioSave()" disabled>Save and restart engine</button>
+            </div>
+          </div>
+          <nav class="io-tools" aria-label="Universe tools">
+            <button id="ioToolOutput" class="io-tool" onclick="ioShowSide('output')" title="Output devices for the selected universe" aria-pressed="true">
+              <svg class="icon" aria-hidden="true"><use href="#i-io-out"></use></svg>
+            </button>
+            <button id="ioToolInput" class="io-tool" onclick="ioShowSide('input')" title="Input devices for the selected universe" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-io-in"></use></svg>
+            </button>
+            <button id="ioToolPass" class="io-tool io-tool-text" onclick="ioTogglePassthrough()" title="Passthrough: merge the universe's input into its output (highest value wins)" aria-pressed="false">P</button>
+            <button id="ioToolMonitor" class="io-tool" onclick="ioOpenMonitor()" title="DMX monitor for the selected universe">
+              <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+            </button>
+            <button id="ioToolConfig" class="io-tool" onclick="ioOpenUsbDialog()" title="Configure DMX USB devices">
+              <svg class="icon" aria-hidden="true"><use href="#i-wrench"></use></svg>
+            </button>
+          </nav>
+          <aside id="ioSide" class="io-side" aria-label="Devices">
+            <div class="io-side-head">
+              <h3 id="ioSideTitle">Output devices</h3>
+              <button class="icon-text" onclick="ioScan()" title="Look for devices again">
+                <svg class="icon" aria-hidden="true"><use href="#i-sync"></use></svg><span>Refresh</span>
+              </button>
+            </div>
+            <p id="ioSideHint" class="hint"></p>
+            <div id="ioDeviceList" class="io-device-list" role="listbox" aria-labelledby="ioSideTitle"></div>
+            <div id="ioDeviceFields" class="io-fields"></div>
+          </aside>
+        </div>
+
+        <div id="ioUsbDialog" class="io-dialog" role="dialog" aria-modal="true" aria-labelledby="ioUsbTitle" hidden>
+          <div class="io-dialog-box">
+            <div class="io-dialog-head">
+              <h3 id="ioUsbTitle">DMX USB</h3>
+              <button class="icon-btn" onclick="ioCloseDialogs()" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+            </div>
+            <div class="io-table-wrap">
+              <table class="io-table">
+                <thead><tr><th>Name</th><th>Serial</th><th>Port</th><th>Mode</th><th>Universe</th></tr></thead>
+                <tbody id="ioUsbRows"></tbody>
+              </table>
+            </div>
+            <p id="ioUsbNote" class="hint"></p>
+            <div class="io-dialog-foot">
+              <button onclick="ioScan()">Refresh</button>
+              <span class="io-footer-spacer"></span>
+              <button onclick="ioCloseDialogs()">Close</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="ioMonitorDialog" class="io-dialog" role="dialog" aria-modal="true" aria-labelledby="ioMonitorTitle" hidden>
+          <div class="io-dialog-box io-monitor-box">
+            <div class="io-dialog-head">
+              <h3 id="ioMonitorTitle">DMX monitor</h3>
+              <div class="io-seg" role="radiogroup" aria-label="Values shown">
+                <button id="ioMonOut" class="is-on" onclick="ioMonitorSource('output')" aria-pressed="true">Output</button>
+                <button id="ioMonIn" onclick="ioMonitorSource('input')" aria-pressed="false">Input</button>
+              </div>
+              <button class="icon-btn" onclick="ioCloseDialogs()" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+            </div>
+            <div id="ioMonitorGrid" class="io-monitor-grid mono"></div>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-settings" class="tab-panel settings-panel" role="tabpanel" aria-labelledby="tabBtn-settings" data-tab-panel="settings" hidden>
         <nav id="settingsTabBar" class="subtabbar" role="tablist" aria-label="Settings sections">
           <button id="settingsTabBtn-display" class="subtab is-active" role="tab" aria-selected="true" aria-controls="settingsPane-display" tabindex="0" data-settings-tab="display">Display</button>
           <button id="settingsTabBtn-config" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-config" tabindex="-1" data-settings-tab="config">Config</button>
           <button id="settingsTabBtn-protected" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-protected" tabindex="-1" data-settings-tab="protected">Protected channels</button>
-          <button id="settingsTabBtn-output" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-output" tabindex="-1" data-settings-tab="output">Output</button>
           <button id="settingsTabBtn-connection" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-connection" tabindex="-1" data-settings-tab="connection">Connection</button>
           <button id="settingsTabBtn-shortcuts" class="subtab" role="tab" aria-selected="false" aria-controls="settingsPane-shortcuts" tabindex="-1" data-settings-tab="shortcuts">Shortcuts</button>
         </nav>
@@ -3336,54 +3535,6 @@
             <p class="hint">Hold at 0 forces the channel to 0. Don't send leaves it where it is. Scenes and functions running inside QLC+ are not affected.</p>
           </section>
 
-          <section id="settingsPane-output" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-output" data-settings-pane="output" hidden>
-            <p class="pane-lede">Where DMX goes. Saving restarts only the DMX engine; this page stays open.</p>
-            <div class="setting-block">
-              <div class="setting-copy">
-                <h3>DMX output</h3>
-                <p>QLC+ sends through QLC+ 5. Art-Net, sACN and USB go straight to your gear with the lowest delay, but QLC+ Simple Desk edits are not read back.</p>
-              </div>
-              <div class="output-fields">
-                <div class="output-field">
-                  <label for="selOutputBackend">Output</label>
-                  <select id="selOutputBackend" onchange="outputSyncFields()">
-                    <option value="qlc">QLC+ 5 (WebSocket)</option>
-                    <option value="artnet">Art-Net</option>
-                    <option value="sacn">sACN (E1.31)</option>
-                    <option value="enttec_pro">ENTTEC DMX USB Pro</option>
-                    <option value="open_dmx">ENTTEC Open DMX / FTDI cable</option>
-                  </select>
-                </div>
-                <div class="output-field" data-output-for="artnet">
-                  <label for="inpArtnetIp">Node IP</label>
-                  <input id="inpArtnetIp" oninput="outputFormDirty = true" type="text" inputmode="decimal" placeholder="255.255.255.255 (broadcast)" />
-                </div>
-                <div class="output-field" data-output-for="sacn">
-                  <label for="inpSacnIp">Unicast IP</label>
-                  <input id="inpSacnIp" oninput="outputFormDirty = true" type="text" inputmode="decimal" placeholder="Empty = multicast" />
-                </div>
-                <div class="output-field" data-output-for="enttec_pro open_dmx">
-                  <label for="inpUsbPort">Port</label>
-                  <input id="inpUsbPort" oninput="outputFormDirty = true" type="text" placeholder="Empty = auto-detect (e.g. COM3)" />
-                </div>
-                <div class="output-field" data-output-for="enttec_pro open_dmx">
-                  <label for="selUsbUniverse">Universe</label>
-                  <select id="selUsbUniverse" onchange="outputFormDirty = true">
-                    <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
-                  </select>
-                </div>
-                <div class="output-field" data-output-for="artnet sacn enttec_pro open_dmx">
-                  <label for="inpRefreshHz">Refresh</label>
-                  <input id="inpRefreshHz" oninput="outputFormDirty = true" type="number" min="1" max="44" step="1" />
-                </div>
-                <div class="config-actions">
-                  <button id="btnOutputSave" class="primary" onclick="saveOutputSettings()">Save and restart engine</button>
-                  <span id="outputStatus" class="output-status" role="status"></span>
-                </div>
-              </div>
-            </div>
-          </section>
-
           <section id="settingsPane-connection" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-connection" data-settings-pane="connection" hidden>
             <dl class="status-list">
               <div><dt>Web server</dt><dd id="webStatusDetail">Connected</dd></div>
@@ -3404,7 +3555,7 @@
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
-              <div><dt><kbd>1</kbd> - <kbd>7</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Settings)</dd></div>
+              <div><dt><kbd>1</kbd> - <kbd>8</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Input/Output, Settings)</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or Simple Desk faders page</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -3478,7 +3629,7 @@
     const IS_POPOUT_MODE = new URLSearchParams(window.location.search).get("popout") === "stage";
     const PAGE_FADERS_MODE = new URLSearchParams(window.location.search).get("page") === "faders";
     const DOCK_FORCED = new URLSearchParams(window.location.search).get("dock") === "1";
-    const TAB_ORDER = ["stage", "aim", "audio", "scenes", "node", "desk", "settings"];
+    const TAB_ORDER = ["stage", "aim", "audio", "scenes", "node", "desk", "io", "settings"];
     const MODE_LOCKED = IS_POPOUT_MODE || PAGE_FADERS_MODE;
     let activeTab = IS_POPOUT_MODE ? "stage" : (PAGE_FADERS_MODE ? "desk" : "stage");
     let scenesDirty = true;
@@ -4365,6 +4516,14 @@
           }
           return;
         }
+        if (msg.type === "io_state") {
+          ioOnState(msg);
+          return;
+        }
+        if (msg.type === "io_result") {
+          ioOnResult(msg);
+          return;
+        }
         if (msg.type === "output_result") {
           outputOnResult(msg);
           return;
@@ -4403,7 +4562,7 @@
           if (msg.ml_cfg) mlSyncControls(msg.ml_cfg);
           if (msg.ml) mlRender(msg.ml);
           eqOnSnapshot();
-          outputFillForm(false);
+          ioOnSnapshot();
           syncRestartButtons();
           if (typeof msg.audio_paused_by_blackout === "boolean") {
             setAudioPauseHint(msg.audio_paused_by_blackout);
@@ -4835,61 +4994,734 @@
       state.beam_spread = Math.max(35, Math.min(110, Number(input.value) || 68));
     }
 
-    // ---- Settings > Output and restarts ----
-    const OUTPUT_NAMES = {
-      qlc: "QLC+ 5", artnet: "Art-Net", sacn: "sACN",
-      enttec_pro: "DMX USB Pro", open_dmx: "Open DMX"
+    // ---- Input/Output tab (QLC+-style universe patch) ----
+    // Each universe row: input device -> universe -> output device, plus the
+    // Global Audio row. Edits stay in a draft until "Save and restart engine".
+    const IO_UNIVERSES = 4;
+    const IO_PLUGIN_NAMES = {
+      none: "None", qlc: "QLC+ 5 bridge", artnet: "Art-Net", sacn: "E1.31 (sACN)", dmx_usb: "DMX USB"
     };
-    let outputFormDirty = false;
+    const IO_PLUGIN_ICONS = { qlc: "i-scenes", artnet: "i-net", sacn: "i-net", dmx_usb: "i-usb" };
+    const ioUi = {
+      draft: null, savedJson: "", selected: 1, side: "output", devices: null, status: null,
+      running: null, audioDevice: "", refreshHz: 40, pollTimer: 0, monitorOpen: false,
+      monitorSource: "output", monitorData: null, scanned: false, saving: false
+    };
 
-    function outputSyncFields() {
-      const backend = document.getElementById("selOutputBackend").value;
-      document.querySelectorAll("[data-output-for]").forEach((row) => {
-        row.hidden = !row.dataset.outputFor.split(" ").includes(backend);
-      });
-      outputFormDirty = true;
+    function ioDefaultUniverse(u) {
+      return { universe: u, name: `Universe ${u}`, output: { plugin: "none", enabled: true }, input: { plugin: "none" }, passthrough: false };
     }
 
-    // Fill the form from the snapshot unless the user is mid-edit.
-    function outputFillForm(force) {
+    function ioDraftJson() {
+      return JSON.stringify({ u: ioUi.draft, hz: Number(ioUi.refreshHz), a: ioUi.audioDevice || "" });
+    }
+
+    function ioIsDirty() {
+      return !!ioUi.draft && ioDraftJson() !== ioUi.savedJson;
+    }
+
+    function ioOnSnapshot() {
       const cfg = state.output_cfg;
-      if (!cfg || (outputFormDirty && !force)) return;
-      document.getElementById("selOutputBackend").value = cfg.backend || "qlc";
-      document.getElementById("inpArtnetIp").value = (cfg.artnet && cfg.artnet.target_ip) || "";
-      document.getElementById("inpSacnIp").value = (cfg.sacn && cfg.sacn.unicast_ip) || "";
-      document.getElementById("inpUsbPort").value = (cfg.usb && cfg.usb.port) || "";
-      document.getElementById("selUsbUniverse").value = String((cfg.usb && cfg.usb.universe) || 1);
-      document.getElementById("inpRefreshHz").value = Math.round(Number(cfg.refresh_hz) || 40);
-      outputSyncFields();
-      outputFormDirty = false;
+      if (!cfg || !Array.isArray(cfg.universes)) return;
+      const saved = {
+        u: cfg.universes.map((row) => JSON.parse(JSON.stringify(row))),
+        hz: Number(cfg.refresh_hz) || 40,
+        a: cfg.audio_device || ""
+      };
+      const dirty = ioIsDirty();
+      ioUi.savedJson = JSON.stringify(saved);
+      if (!dirty || !ioUi.draft) {
+        ioUi.draft = saved.u;
+        ioUi.refreshHz = saved.hz;
+        ioUi.audioDevice = saved.a;
+      }
+      if (activeTab === "io") ioRender();
     }
 
-    function outputSetStatus(text, isError) {
-      const el = document.getElementById("outputStatus");
+    function ioRevert() {
+      if (!ioUi.savedJson) return;
+      const saved = JSON.parse(ioUi.savedJson);
+      ioUi.draft = saved.u;
+      ioUi.refreshHz = saved.hz;
+      ioUi.audioDevice = saved.a;
+      ioSetStatus("");
+      ioRender();
+    }
+
+    function ioMarkDirty() {
+      const hz = document.getElementById("ioRefreshHz");
+      if (hz) ioUi.refreshHz = Number(hz.value) || 0;
+      ioSyncFooter();
+    }
+
+    function ioEntry(u) {
+      return (ioUi.draft || [])[u - 1] || ioDefaultUniverse(u);
+    }
+
+    function ioUsbDevice(port) {
+      const list = (ioUi.devices && ioUi.devices.usb && ioUi.devices.usb.devices) || [];
+      return list.find((d) => String(d.port).toLowerCase() === String(port || "").toLowerCase()) || null;
+    }
+
+    function ioOutputText(out) {
+      const p = out.plugin;
+      if (p === "artnet") return [IO_PLUGIN_NAMES.artnet, `${out.ip || "255.255.255.255"} · universe ${out.universe}`];
+      if (p === "sacn") return [IO_PLUGIN_NAMES.sacn, `universe ${out.universe} · ${out.ip || "multicast"}`];
+      if (p === "dmx_usb") {
+        const dev = ioUsbDevice(out.port);
+        const name = dev ? dev.name : "DMX USB";
+        const serial = dev && dev.serial ? ` (S/N: ${dev.serial})` : "";
+        return [name + serial, `${out.port || "auto-detect"} · ${out.mode === "open" ? "Open TX" : "Pro TX"}`];
+      }
+      if (p === "qlc") return [IO_PLUGIN_NAMES.qlc, "QLC+ patches its own outputs"];
+      return ["", ""];
+    }
+
+    function ioInputText(inp) {
+      if (inp.plugin === "artnet") return [`${IO_PLUGIN_NAMES.artnet} in`, `universe ${inp.universe}`];
+      if (inp.plugin === "sacn") return [`${IO_PLUGIN_NAMES.sacn} in`, `universe ${inp.universe}`];
+      return ["", ""];
+    }
+
+    function ioRunningRow(u) {
+      return (ioUi.running || []).find((r) => r.universe === u) || null;
+    }
+
+    function ioStatusRow(u) {
+      return (ioUi.status || []).find((r) => r.universe === u) || null;
+    }
+
+    // Dot + tooltip for an output: compares the saved patch with what the
+    // engine is running now.
+    function ioOutputState(u) {
+      const entry = ioEntry(u);
+      const running = ioRunningRow(u);
+      const st = ioStatusRow(u);
+      if (entry.output.plugin === "none") return ["", ""];
+      if (!liveConnected || !st) return ["", "Engine not connected"];
+      if (!running || JSON.stringify(running.output) !== JSON.stringify(entry.output)) {
+        return ["warn", "Not running yet: save and restart the engine"];
+      }
+      if (!entry.output.enabled) return ["", "Output is off"];
+      const out = st.output;
+      if (out.error) return ["err", out.error];
+      if (entry.output.plugin === "dmx_usb") {
+        return out.connected ? ["ok", `Sending on ${out.port || "USB"}`] : ["err", "Dongle not connected"];
+      }
+      if (entry.output.plugin === "qlc") {
+        return out.connected ? ["ok", "QLC+ 5 connected"] : ["err", "QLC+ 5 not connected"];
+      }
+      return out.running ? ["ok", `Sending (${out.packets || 0} packets)`] : ["warn", "Not running"];
+    }
+
+    function ioInputState(u) {
+      const entry = ioEntry(u);
+      const st = ioStatusRow(u);
+      if (entry.input.plugin === "none") return ["", ""];
+      const running = ioRunningRow(u);
+      if (!liveConnected || !st) return ["", "Engine not connected"];
+      if (!running || JSON.stringify(running.input) !== JSON.stringify(entry.input)) {
+        return ["warn", "Not listening yet: save and restart the engine"];
+      }
+      const inp = st.input || {};
+      if (inp.error) return ["err", inp.error];
+      if (inp.live) return ["ok", `Receiving from ${inp.source || "network"}`];
+      return ["", inp.packets ? "No packets in the last few seconds" : "Waiting for packets"];
+    }
+
+    function ioBoxHtml(kind, u) {
+      const entry = ioEntry(u);
+      const isOut = kind === "output";
+      const cfg = isOut ? entry.output : entry.input;
+      if (cfg.plugin === "none") {
+        return `<div class="io-box is-empty" data-io-drop="${kind}" data-u="${u}">${isOut ? "No output" : "No input"}</div>`;
+      }
+      const [name, sub] = isOut ? ioOutputText(cfg) : ioInputText(cfg);
+      const [dot, tip] = isOut ? ioOutputState(u) : ioInputState(u);
+      const icon = IO_PLUGIN_ICONS[cfg.plugin] || "i-io-out";
+      const off = isOut && !cfg.enabled;
+      const toggle = isOut
+        ? `<button class="io-box-btn ${cfg.enabled ? "is-on" : ""}" onclick="event.stopPropagation(); ioToggleOutput(${u})" title="${cfg.enabled ? "Output on (click to turn off)" : "Output off (click to turn on)"}" aria-pressed="${cfg.enabled ? "true" : "false"}"><svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg></button>
+           <button class="io-box-btn" onclick="event.stopPropagation(); ioSelect(${u}); ioOpenMonitor()" title="DMX monitor"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg></button>`
+        : "";
+      return `<div class="io-box ${off ? "is-off" : ""}" data-io-drop="${kind}" data-u="${u}">
+        ${isOut ? toggle : ""}
+        <svg class="icon" aria-hidden="true"><use href="#${icon}"></use></svg>
+        <div class="io-box-text"><div class="io-box-name">${escapeHtml(name)}</div><div class="io-box-sub">${escapeHtml(sub)}</div></div>
+        <span class="io-dot ${dot}" title="${escapeHtml(tip)}"></span>
+      </div>`;
+    }
+
+    function ioAudioRowHtml() {
+      const running = state.audio_device || "";
+      const chosen = ioUi.audioDevice || "";
+      const name = chosen || "Default device";
+      const sub = chosen ? "Chosen output device" : (running && running !== "Unavailable" ? `Now: ${running}` : "System default");
+      const sel = ioUi.selected === 0 ? " is-selected" : "";
+      const avail = state.audio_available !== false;
+      return `<div class="io-row${sel}" role="option" tabindex="0" aria-selected="${ioUi.selected === 0}" data-u="0">
+        <div class="io-box"><svg class="icon" aria-hidden="true"><use href="#i-audio"></use></svg>
+          <div class="io-box-text"><div class="io-box-name">System sound</div><div class="io-box-sub">Loopback of the output device</div></div></div>
+        <div class="io-wire ${avail ? "is-on" : ""}"></div>
+        <div class="io-universe is-audio"><div class="io-universe-name">Global Audio</div><div class="io-universe-sub">${avail ? "capturing" : "N/A"}</div></div>
+        <div class="io-wire ${avail ? "is-on" : ""}"></div>
+        <div class="io-box"><svg class="icon" aria-hidden="true"><use href="#i-audio"></use></svg>
+          <div class="io-box-text"><div class="io-box-name">${escapeHtml(name)}</div><div class="io-box-sub">${escapeHtml(sub)}</div></div></div>
+      </div>`;
+    }
+
+    function ioRender(keepFields) {
+      const rowsEl = document.getElementById("ioRows");
+      if (!rowsEl || !ioUi.draft) return;
+      let html = ioAudioRowHtml();
+      for (let u = 1; u <= IO_UNIVERSES; u++) {
+        const e = ioEntry(u);
+        const sel = ioUi.selected === u ? " is-selected" : "";
+        const first = (u - 1) * 512 + 1;
+        html += `<div class="io-row${sel}" role="option" tabindex="0" aria-selected="${ioUi.selected === u}" data-u="${u}">
+          ${ioBoxHtml("input", u)}
+          <div class="io-wire ${e.input.plugin !== "none" ? "is-on" : ""}"></div>
+          <div class="io-universe"><div class="io-universe-name">${escapeHtml(e.name)}</div><div class="io-universe-sub">ch ${first}-${first + 511}</div>${e.passthrough ? '<span class="io-pass" title="Passthrough on">P</span>' : ""}</div>
+          <div class="io-wire ${e.output.plugin !== "none" && e.output.enabled ? "is-on" : ""}"></div>
+          ${ioBoxHtml("output", u)}
+        </div>`;
+      }
+      // Polls redraw every second; only touch the DOM when something
+      // changed, so a click in progress is never swallowed.
+      if (rowsEl.dataset.html !== html) {
+        rowsEl.innerHTML = html;
+        rowsEl.dataset.html = html;
+      }
+      const hz = document.getElementById("ioRefreshHz");
+      if (hz && document.activeElement !== hz) hz.value = Math.round(Number(ioUi.refreshHz) || 40);
+      if (!keepFields) {
+        ioRenderSide();
+        ioRenderUsbDialog();
+      }
+      ioSyncFooter();
+    }
+
+    function ioSyncFooter() {
+      const dirty = ioIsDirty();
+      const save = document.getElementById("ioSaveBtn");
+      const revert = document.getElementById("ioRevertBtn");
+      if (save) {
+        save.disabled = !dirty || !liveConnected || ioUi.saving;
+        save.textContent = state.supervised ? "Save and restart engine" : "Save";
+      }
+      if (revert) revert.disabled = !dirty;
+      const u = ioUi.selected;
+      const pass = document.getElementById("ioToolPass");
+      if (pass) {
+        pass.disabled = u === 0;
+        pass.setAttribute("aria-pressed", u > 0 && ioEntry(u).passthrough ? "true" : "false");
+      }
+      ["ioToolOutput", "ioToolInput", "ioToolMonitor"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = u === 0;
+      });
+      const outBtn = document.getElementById("ioToolOutput");
+      const inBtn = document.getElementById("ioToolInput");
+      if (outBtn) outBtn.setAttribute("aria-pressed", u > 0 && ioUi.side === "output" ? "true" : "false");
+      if (inBtn) inBtn.setAttribute("aria-pressed", u > 0 && ioUi.side === "input" ? "true" : "false");
+      if (dirty && !ioUi.saving) {
+        const el = document.getElementById("ioStatus");
+        if (el && !el.textContent) el.textContent = "Unsaved changes";
+      } else if (!dirty && !ioUi.saving) {
+        const el = document.getElementById("ioStatus");
+        if (el && el.textContent === "Unsaved changes") el.textContent = "";
+      }
+    }
+
+    function ioSetStatus(text, isError) {
+      const el = document.getElementById("ioStatus");
       if (!el) return;
       el.textContent = text || "";
       el.classList.toggle("is-error", !!isError);
     }
 
-    function saveOutputSettings() {
-      if (!liveConnected) {
-        outputSetStatus("Engine is not connected.", true);
+    function ioDeviceItem(attrs, icon, title, small, on, used) {
+      return `<button class="io-device ${on ? "is-on" : ""}" draggable="true" ${attrs} aria-pressed="${on ? "true" : "false"}">
+        <svg class="icon" aria-hidden="true"><use href="#${icon}"></use></svg>
+        <span>${escapeHtml(title)}${small ? `<small>${escapeHtml(small)}</small>` : ""}</span>
+        ${used ? `<span class="io-device-used">${escapeHtml(used)}</span>` : ""}
+      </button>`;
+    }
+
+    function ioUsedBy(plugin, port, exceptU) {
+      for (let u = 1; u <= IO_UNIVERSES; u++) {
+        if (u === exceptU) continue;
+        const out = ioEntry(u).output;
+        if (out.plugin === plugin && String(out.port || "").toLowerCase() === String(port || "").toLowerCase()) return `U${u}`;
+      }
+      return "";
+    }
+
+    function ioSetHtml(el, html) {
+      if (el.dataset.html === html) return;
+      el.innerHTML = html;
+      el.dataset.html = html;
+    }
+
+    function ioRenderSide() {
+      const title = document.getElementById("ioSideTitle");
+      const hint = document.getElementById("ioSideHint");
+      const list = document.getElementById("ioDeviceList");
+      const fields = document.getElementById("ioDeviceFields");
+      if (!list || !fields) return;
+      const u = ioUi.selected;
+      if (u === 0) {
+        title.textContent = "Audio output device";
+        const names = (ioUi.devices && ioUi.devices.audio) || [];
+        hint.textContent = names.length
+          ? "Global Audio listens to what plays on this device (loopback)."
+          : (ioUi.devices ? "No audio devices found. They are listed on Windows when the soundcard package is installed." : "Looking for devices...");
+        let html = ioDeviceItem('data-audio=""', "i-audio", "Default device", "Follows the Windows default", !ioUi.audioDevice, "");
+        names.forEach((name) => {
+          html += ioDeviceItem(`data-audio="${escapeHtml(name)}"`, "i-audio", name, "", ioUi.audioDevice === name, "");
+        });
+        ioSetHtml(list, html);
+        ioSetHtml(fields, "");
         return;
       }
-      const backend = document.getElementById("selOutputBackend").value;
-      const output = {
-        backend,
-        refresh_hz: Number(document.getElementById("inpRefreshHz").value) || 40,
-        usb: {
-          port: document.getElementById("inpUsbPort").value.trim(),
-          universe: Number(document.getElementById("selUsbUniverse").value) || 1
+      const entry = ioEntry(u);
+      const side = ioUi.side;
+      title.textContent = `${entry.name}: ${side === "output" ? "output" : "input"}`;
+      let html = "";
+      if (side === "output") {
+        hint.textContent = "Click a device (or drag it onto a row) to patch it.";
+        const cur = entry.output;
+        html += ioDeviceItem('data-plugin="none"', "i-close", "None", "", cur.plugin === "none", "");
+        html += '<div class="io-group">Network</div>';
+        const ifaces = (ioUi.devices && ioUi.devices.interfaces) || [];
+        html += ioDeviceItem('data-plugin="artnet"', "i-net", "Art-Net", ifaces.length ? `This PC: ${ifaces.slice(0, 2).join(", ")}` : "", cur.plugin === "artnet", "");
+        html += ioDeviceItem('data-plugin="sacn"', "i-net", "E1.31 (sACN)", "", cur.plugin === "sacn", "");
+        html += '<div class="io-group">DMX USB</div>';
+        const usb = (ioUi.devices && ioUi.devices.usb) || null;
+        const devs = (usb && usb.devices) || [];
+        devs.forEach((d) => {
+          const on = cur.plugin === "dmx_usb" && String(cur.port || "").toLowerCase() === String(d.port).toLowerCase();
+          const small = [d.port, d.serial ? `S/N ${d.serial}` : ""].filter(Boolean).join(" · ");
+          html += ioDeviceItem(`data-plugin="dmx_usb" data-port="${escapeHtml(d.port)}"`, "i-usb", d.name, small, on, ioUsedBy("dmx_usb", d.port, u));
+        });
+        html += ioDeviceItem('data-plugin="dmx_usb" data-port=""', "i-usb", "DMX USB (auto-detect)", "First FTDI / ENTTEC device", cur.plugin === "dmx_usb" && !cur.port, ioUsedBy("dmx_usb", "", u));
+        if (usb && usb.error) html += `<p class="hint">${escapeHtml(usb.error)}</p>`;
+        else if (usb && !devs.length) html += '<p class="hint">No serial devices found. Plug the dongle in and press Refresh.</p>';
+        html += '<div class="io-group">QLC+</div>';
+        html += ioDeviceItem('data-plugin="qlc"', "i-scenes", "QLC+ 5 bridge", "Send through QLC+ over WebSocket", cur.plugin === "qlc", "");
+      } else {
+        hint.textContent = "DMX from a desk or another controller on the network.";
+        const cur = entry.input;
+        html += ioDeviceItem('data-plugin="none"', "i-close", "None", "", cur.plugin === "none", "");
+        html += '<div class="io-group">Network</div>';
+        html += ioDeviceItem('data-plugin="artnet"', "i-net", "Art-Net", "Listens on UDP 6454", cur.plugin === "artnet", "");
+        html += ioDeviceItem('data-plugin="sacn"', "i-net", "E1.31 (sACN)", "Listens on UDP 5568", cur.plugin === "sacn", "");
+      }
+      ioSetHtml(list, html);
+      ioSetHtml(fields, ioFieldsHtml(u, side));
+    }
+
+    function ioFieldsHtml(u, side) {
+      const entry = ioEntry(u);
+      let html = `<label for="ioFieldName">Name</label><input id="ioFieldName" type="text" maxlength="40" value="${escapeHtml(entry.name)}" data-io-field="name" />`;
+      if (side === "output") {
+        const out = entry.output;
+        if (out.plugin === "artnet") {
+          html += `<label for="ioFieldIp">Node IP</label><input id="ioFieldIp" type="text" inputmode="decimal" placeholder="255.255.255.255" value="${escapeHtml(out.ip || "")}" data-io-field="output.ip" />`;
+          html += `<label for="ioFieldUni">Art-Net universe</label><input id="ioFieldUni" type="number" min="0" max="32767" value="${out.universe}" data-io-field="output.universe" />`;
+          html += '<p class="hint">Broadcast reaches every node on the network; a node IP (unicast) is more reliable. Universe 0 is the first Art-Net universe, as in QLC+.</p>';
+        } else if (out.plugin === "sacn") {
+          html += `<label for="ioFieldIp">Unicast IP</label><input id="ioFieldIp" type="text" inputmode="decimal" placeholder="Empty = multicast" value="${escapeHtml(out.ip || "")}" data-io-field="output.ip" />`;
+          html += `<label for="ioFieldUni">sACN universe</label><input id="ioFieldUni" type="number" min="1" max="63999" value="${out.universe}" data-io-field="output.universe" />`;
+          html += `<label for="ioFieldPrio">Priority</label><input id="ioFieldPrio" type="number" min="0" max="200" value="${out.priority ?? 100}" data-io-field="output.priority" />`;
+        } else if (out.plugin === "dmx_usb") {
+          html += `<label for="ioFieldPort">Port</label><input id="ioFieldPort" type="text" placeholder="Empty = auto-detect" value="${escapeHtml(out.port || "")}" data-io-field="output.port" />`;
+          html += `<label for="ioFieldMode">Mode</label><select id="ioFieldMode" data-io-field="output.mode">
+            <option value="pro" ${out.mode !== "open" ? "selected" : ""}>Pro TX (DMX USB Pro)</option>
+            <option value="open" ${out.mode === "open" ? "selected" : ""}>Open TX (Open DMX / FTDI)</option></select>`;
+          html += '<p class="hint">One dongle drives one universe. Pro TX is for ENTTEC DMX USB Pro and clones; Open TX for plain FTDI cables like the FT232R.</p>';
+        } else if (out.plugin === "qlc") {
+          html += '<p class="hint">QLC+ 5 must run with its WebSocket on. QLC+ decides where each universe goes, so it can\'t be mixed with direct outputs here.</p>';
         }
-      };
-      const artnetIp = document.getElementById("inpArtnetIp").value.trim();
-      output.artnet = { target_ip: artnetIp || "255.255.255.255" };
-      output.sacn = { unicast_ip: document.getElementById("inpSacnIp").value.trim() };
-      outputSetStatus("Saving...");
-      sendMsg({ type: "set_output", output, restart: true });
+      } else {
+        const inp = entry.input;
+        if (inp.plugin === "artnet") {
+          html += `<label for="ioFieldInUni">Art-Net universe</label><input id="ioFieldInUni" type="number" min="0" max="32767" value="${inp.universe}" data-io-field="input.universe" />`;
+        } else if (inp.plugin === "sacn") {
+          html += `<label for="ioFieldInUni">sACN universe</label><input id="ioFieldInUni" type="number" min="1" max="63999" value="${inp.universe}" data-io-field="input.universe" />`;
+        }
+        if (inp.plugin !== "none") {
+          html += `<label for="ioFieldPass">Passthrough</label><label class="io-check"><input id="ioFieldPass" type="checkbox" ${entry.passthrough ? "checked" : ""} data-io-field="passthrough" /> Merge input into the output (highest wins)</label>`;
+          html += '<p class="hint">Without passthrough the input is only shown in the DMX monitor.</p>';
+        }
+      }
+      return html;
+    }
+
+    function ioDefaultOutput(plugin, u, port) {
+      if (plugin === "artnet") return { plugin, enabled: true, ip: "255.255.255.255", universe: u - 1 };
+      if (plugin === "sacn") return { plugin, enabled: true, ip: "", universe: u, priority: 100 };
+      if (plugin === "dmx_usb") {
+        const dev = ioUsbDevice(port);
+        const open = dev && !/pro/i.test(dev.name || "") && /ft232|uart|open/i.test(dev.name || "");
+        return { plugin, enabled: true, port: port || "", mode: open ? "open" : "pro" };
+      }
+      return { plugin, enabled: true };
+    }
+
+    function ioDefaultInput(plugin, u) {
+      if (plugin === "artnet") return { plugin, universe: u - 1 };
+      if (plugin === "sacn") return { plugin, universe: u };
+      return { plugin: "none" };
+    }
+
+    function ioPatch(u, kind, plugin, port) {
+      if (!ioUi.draft || u < 1) return;
+      const entry = ioEntry(u);
+      if (kind === "output") {
+        // Picking a dongle that another universe uses moves it here.
+        if (plugin === "dmx_usb") {
+          const usedBy = ioUsedBy("dmx_usb", port, u);
+          if (usedBy) ioUi.draft[Number(usedBy.slice(1)) - 1].output = { plugin: "none", enabled: true };
+        }
+        const same = entry.output.plugin === plugin && (plugin !== "dmx_usb" || String(entry.output.port || "") === String(port || ""));
+        if (!same) entry.output = ioDefaultOutput(plugin, u, port);
+      } else {
+        if (entry.input.plugin !== plugin) entry.input = ioDefaultInput(plugin, u);
+        if (plugin === "none") entry.passthrough = false;
+      }
+      ioUi.draft[u - 1] = entry;
+      ioSetStatus("");
+      ioRender();
+    }
+
+    function ioSelect(u) {
+      ioUi.selected = u;
+      if (activeTab === "io") ioRender();
+    }
+
+    function ioShowSide(side) {
+      if (ioUi.selected === 0) return;
+      ioUi.side = side;
+      ioRender();
+    }
+
+    function ioToggleOutput(u) {
+      const entry = ioEntry(u);
+      entry.output.enabled = !entry.output.enabled;
+      ioRender();
+    }
+
+    function ioTogglePassthrough() {
+      const u = ioUi.selected;
+      if (u < 1) return;
+      const entry = ioEntry(u);
+      entry.passthrough = !entry.passthrough;
+      if (entry.passthrough && entry.input.plugin === "none") {
+        ioUi.side = "input";
+        ioSetStatus("Pick an input for passthrough.");
+      }
+      ioRender();
+    }
+
+    function ioOnField(target) {
+      const key = target.dataset.ioField;
+      const u = ioUi.selected;
+      if (!key || u < 1) return;
+      const entry = ioEntry(u);
+      if (key === "name") entry.name = target.value;
+      else if (key === "passthrough") entry.passthrough = target.checked;
+      else {
+        const [part, field] = key.split(".");
+        const isNum = target.type === "number";
+        entry[part][field] = isNum ? Number(target.value) : (target.tagName === "SELECT" ? target.value : target.value.trim());
+      }
+      // Redraw the rows but not the side fields, so the caret stays put.
+      ioRender(target.type !== "checkbox");
+    }
+
+    function ioSave() {
+      if (!liveConnected || !ioUi.draft) {
+        ioSetStatus("Engine is not connected.", true);
+        return;
+      }
+      ioUi.saving = true;
+      ioSetStatus("Saving...");
+      sendMsg({
+        type: "set_io",
+        io: { universes: ioUi.draft, refresh_hz: Number(ioUi.refreshHz) || 40 },
+        audio_device: ioUi.audioDevice || "",
+        restart: true
+      });
+      ioSyncFooter();
+    }
+
+    function ioOnResult(msg) {
+      ioUi.saving = false;
+      if (!msg.ok) {
+        ioSetStatus(msg.error || "Could not save.", true);
+        ioSyncFooter();
+        return;
+      }
+      ioSetStatus(msg.restarting ? "Saved. Engine restarting..." : "Saved. Restart the app to apply (start it with run.py to restart from here).");
+      ioSyncFooter();
+    }
+
+    function ioOnState(msg) {
+      ioUi.status = msg.status || null;
+      ioUi.running = msg.running || null;
+      if (msg.devices) {
+        ioUi.devices = msg.devices;
+        ioUi.scanned = true;
+      }
+      if (msg.monitor) {
+        ioUi.monitorData = msg.monitor;
+        ioRenderMonitor();
+      }
+      const st = document.getElementById("ioStatus");
+      if (st && st.textContent.startsWith("Saved. Engine restarting") && ioUi.running && liveConnected
+          && JSON.stringify(ioUi.running) === JSON.stringify((ioUi.draft || []).map((e) => ({ universe: e.universe, output: e.output, input: e.input, passthrough: e.passthrough })))) {
+        st.textContent = "Saved. The engine is running this patch.";
+      }
+      if (activeTab !== "io") return;
+      // Keep typing undisturbed: only redraw rows when a side field has focus.
+      const focus = document.activeElement;
+      ioRender(!!(focus && focus.closest && focus.closest("#ioDeviceFields, #ioUsbDialog, .io-footer")));
+    }
+
+    function ioQuery(scan) {
+      sendMsg({ type: "io_query", scan: !!scan || !ioUi.scanned, monitor: ioUi.monitorOpen ? ioUi.selected : null });
+    }
+
+    function ioScan() {
+      ioQuery(true);
+    }
+
+    function ioSchedulePoll() {
+      clearTimeout(ioUi.pollTimer);
+      if (activeTab !== "io") return;
+      ioUi.pollTimer = setTimeout(() => {
+        ioQuery(false);
+        ioSchedulePoll();
+      }, ioUi.monitorOpen ? 250 : 1000);
+    }
+
+    function ioTabShown() {
+      ioOnSnapshot();
+      ioRender();
+      ioQuery(!ioUi.scanned);
+      ioSchedulePoll();
+    }
+
+    function ioTabHidden() {
+      clearTimeout(ioUi.pollTimer);
+      ioCloseDialogs();
+    }
+
+    function ioRenderUsbDialog() {
+      const body = document.getElementById("ioUsbRows");
+      if (!body) return;
+      const usb = (ioUi.devices && ioUi.devices.usb) || null;
+      const devs = (usb && usb.devices) || [];
+      const rows = devs.map((d) => {
+        let usedU = 0;
+        for (let u = 1; u <= IO_UNIVERSES; u++) {
+          const out = ioEntry(u).output;
+          if (out.plugin === "dmx_usb" && String(out.port || "").toLowerCase() === String(d.port).toLowerCase()) usedU = u;
+        }
+        const mode = usedU ? ioEntry(usedU).output.mode : "";
+        const uniOpts = [`<option value="0" ${usedU ? "" : "selected"}>None</option>`]
+          .concat([1, 2, 3, 4].map((u) => `<option value="${u}" ${usedU === u ? "selected" : ""}>${escapeHtml(ioEntry(u).name)}</option>`))
+          .join("");
+        return `<tr>
+          <td>${escapeHtml(d.name)}</td><td class="mono">${escapeHtml(d.serial || "-")}</td><td class="mono">${escapeHtml(d.port)}</td>
+          <td><select data-usb-mode="${escapeHtml(d.port)}" ${usedU ? "" : "disabled"}>
+            <option value="pro" ${mode !== "open" ? "selected" : ""}>Pro TX</option>
+            <option value="open" ${mode === "open" ? "selected" : ""}>Open TX</option></select></td>
+          <td><select data-usb-universe="${escapeHtml(d.port)}">${uniOpts}</select></td>
+        </tr>`;
+      });
+      ioSetHtml(body, rows.join("") || `<tr><td colspan="5" class="muted">${usb ? escapeHtml(usb.error || "No serial devices found.") : "Looking for devices..."}</td></tr>`);
+      const note = document.getElementById("ioUsbNote");
+      if (note) note.textContent = `Output frequency is the DMX refresh rate (${Math.round(Number(ioUi.refreshHz) || 40)} Hz) set below the universe list. Changes apply when you save.`;
+    }
+
+    function ioOpenUsbDialog() {
+      const dlg = document.getElementById("ioUsbDialog");
+      if (!dlg) return;
+      ioRenderUsbDialog();
+      dlg.hidden = false;
+      ioScan();
+    }
+
+    function ioOpenMonitor() {
+      if (ioUi.selected < 1) return;
+      const dlg = document.getElementById("ioMonitorDialog");
+      if (!dlg) return;
+      ioUi.monitorOpen = true;
+      ioUi.monitorData = null;
+      document.getElementById("ioMonitorTitle").textContent = `DMX monitor: ${ioEntry(ioUi.selected).name}`;
+      ioRenderMonitor();
+      dlg.hidden = false;
+      ioQuery(false);
+      ioSchedulePoll();
+    }
+
+    function ioMonitorSource(src) {
+      ioUi.monitorSource = src;
+      document.getElementById("ioMonOut").classList.toggle("is-on", src === "output");
+      document.getElementById("ioMonIn").classList.toggle("is-on", src === "input");
+      document.getElementById("ioMonOut").setAttribute("aria-pressed", src === "output" ? "true" : "false");
+      document.getElementById("ioMonIn").setAttribute("aria-pressed", src === "input" ? "true" : "false");
+      ioRenderMonitor();
+    }
+
+    function ioRenderMonitor() {
+      const grid = document.getElementById("ioMonitorGrid");
+      if (!grid || !ioUi.monitorOpen) return;
+      const data = ioUi.monitorData;
+      const values = data && data.universe === ioUi.selected ? data[ioUi.monitorSource] || [] : [];
+      if (grid.childElementCount !== 512) {
+        let html = "";
+        for (let i = 1; i <= 512; i++) html += `<div class="io-cell"><b>${i}</b><span>-</span></div>`;
+        grid.innerHTML = html;
+      }
+      const cells = grid.children;
+      for (let i = 0; i < 512; i++) {
+        const v = values.length ? Number(values[i] || 0) : null;
+        const span = cells[i].lastChild;
+        const text = v === null ? "-" : String(v);
+        if (span.textContent !== text) span.textContent = text;
+        cells[i].classList.toggle("is-set", !!v);
+      }
+    }
+
+    function ioCloseDialogs() {
+      ["ioUsbDialog", "ioMonitorDialog"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.hidden = true;
+      });
+      if (ioUi.monitorOpen) {
+        ioUi.monitorOpen = false;
+        ioSchedulePoll();
+      }
+    }
+
+    function ioInit() {
+      const panel = document.getElementById("tab-io");
+      if (!panel) return;
+      panel.addEventListener("click", (event) => {
+        const t = event.target;
+        if (!(t instanceof Element)) return;
+        if (t.classList.contains("io-dialog")) { ioCloseDialogs(); return; }
+        const dev = t.closest(".io-device");
+        if (dev) {
+          if (dev.dataset.audio !== undefined) {
+            ioUi.audioDevice = dev.dataset.audio;
+            ioRender();
+            return;
+          }
+          ioPatch(ioUi.selected, ioUi.side, dev.dataset.plugin, dev.dataset.port || "");
+          return;
+        }
+        const row = t.closest(".io-row");
+        if (row) {
+          const u = Number(row.dataset.u);
+          const box = t.closest("[data-io-drop]");
+          if (box && u > 0) ioUi.side = box.dataset.ioDrop;
+          ioSelect(u);
+        }
+      });
+      panel.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { ioCloseDialogs(); return; }
+        const row = event.target instanceof Element ? event.target.closest(".io-row") : null;
+        if (!row || event.target !== row) return;
+        const u = Number(row.dataset.u);
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); ioSelect(u); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const next = Math.max(0, Math.min(IO_UNIVERSES, u + (event.key === "ArrowDown" ? 1 : -1)));
+          ioSelect(next);
+          const el = document.querySelector(`#ioRows .io-row[data-u="${next}"]`);
+          if (el) el.focus();
+        }
+      });
+      panel.addEventListener("input", (event) => {
+        const t = event.target;
+        if (t instanceof HTMLElement && t.dataset.ioField && t.type !== "checkbox") ioOnField(t);
+      });
+      panel.addEventListener("change", (event) => {
+        const t = event.target;
+        if (!(t instanceof HTMLElement)) return;
+        if (t.dataset.ioField) {
+          // Text fields already applied on input; redrawing rows on their
+          // blur would swallow the click that caused it.
+          if (t.type === "checkbox" || t.tagName === "SELECT") ioOnField(t);
+          return;
+        }
+        if (t.dataset.usbUniverse !== undefined) {
+          const port = t.dataset.usbUniverse;
+          const target = Number(t.value);
+          for (let u = 1; u <= IO_UNIVERSES; u++) {
+            const out = ioEntry(u).output;
+            if (out.plugin === "dmx_usb" && String(out.port || "").toLowerCase() === port.toLowerCase() && u !== target) {
+              ioUi.draft[u - 1].output = { plugin: "none", enabled: true };
+            }
+          }
+          if (target > 0) ioPatch(target, "output", "dmx_usb", port);
+          else ioRender();
+          return;
+        }
+        if (t.dataset.usbMode !== undefined) {
+          for (let u = 1; u <= IO_UNIVERSES; u++) {
+            const out = ioEntry(u).output;
+            if (out.plugin === "dmx_usb" && String(out.port || "").toLowerCase() === t.dataset.usbMode.toLowerCase()) out.mode = t.value;
+          }
+          ioRender();
+        }
+      });
+      // Drag a device from the list onto a row's input or output box.
+      panel.addEventListener("dragstart", (event) => {
+        const dev = event.target instanceof Element ? event.target.closest(".io-device") : null;
+        if (!dev || dev.dataset.audio !== undefined || !event.dataTransfer) return;
+        event.dataTransfer.setData("text/plain", JSON.stringify({ side: ioUi.side, plugin: dev.dataset.plugin, port: dev.dataset.port || "" }));
+        event.dataTransfer.effectAllowed = "link";
+      });
+      panel.addEventListener("dragover", (event) => {
+        const box = event.target instanceof Element ? event.target.closest("[data-io-drop]") : null;
+        if (!box || box.dataset.ioDrop !== ioUi.side) return;
+        event.preventDefault();
+        document.querySelectorAll("#ioRows .is-drop").forEach((el) => { if (el !== box) el.classList.remove("is-drop"); });
+        box.classList.add("is-drop");
+      });
+      panel.addEventListener("dragleave", (event) => {
+        const box = event.target instanceof Element ? event.target.closest("[data-io-drop]") : null;
+        if (box) box.classList.remove("is-drop");
+      });
+      panel.addEventListener("drop", (event) => {
+        const box = event.target instanceof Element ? event.target.closest("[data-io-drop]") : null;
+        if (!box || !event.dataTransfer) return;
+        event.preventDefault();
+        try {
+          const data = JSON.parse(event.dataTransfer.getData("text/plain"));
+          if (data.side !== box.dataset.ioDrop) return;
+          const u = Number(box.dataset.u);
+          ioUi.selected = u;
+          ioPatch(u, data.side, data.plugin, data.port);
+        } catch (err) { /* not one of ours */ }
+      });
+    }
+
+    // ---- Settings > Output and restarts ----
+    const OUTPUT_NAMES = {
+      qlc: "QLC+ 5", artnet: "Art-Net", sacn: "sACN",
+      enttec_pro: "DMX USB Pro", open_dmx: "Open DMX", none: "None"
+    };
+    function outputSetStatus(text, isError) {
+      const el = document.getElementById("outputStatus");
+      if (!el) return;
+      el.textContent = text || "";
+      el.classList.toggle("is-error", !!isError);
     }
 
     function outputOnResult(msg) {
@@ -4899,7 +5731,6 @@
         if (restartEl) restartEl.textContent = msg.error || "";
         return;
       }
-      outputFormDirty = false;
       if (msg.restarting) {
         outputSetStatus("Saved. Engine restarting...");
         if (restartEl) restartEl.textContent = "Engine restarting...";
@@ -8492,6 +9323,11 @@
       } else {
         nodeTabHidden();
       }
+      if (next === "io") {
+        ioTabShown();
+      } else {
+        ioTabHidden();
+      }
       if (next === "desk") {
         renderFaders();
         syncFadersRealtime(true);
@@ -8544,7 +9380,7 @@
     }
 
     // ---- Settings sub-tabs ----
-    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "output", "connection", "shortcuts"];
+    const SETTINGS_TAB_ORDER = ["display", "config", "protected", "connection", "shortcuts"];
     const LS_SETTINGS_TAB = "lc.settingsTab.v1";
     let activeSettingsTab = "display";
 
@@ -8599,7 +9435,7 @@
         return;
       }
       if (typing || event.ctrlKey || event.altKey || event.metaKey) return;
-      // 1..7 follow the tab bar order, so Aim is 2.
+      // 1..8 follow the tab bar order, so Aim is 2.
       const idx = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
       if (idx >= 0 && idx < TAB_ORDER.length && !MODE_LOCKED) {
         event.preventDefault();
@@ -13446,17 +14282,15 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      ioRefreshHz: ["DMX refresh", "Frames sent per second on every direct output, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or dongle drops frames.", "40"],
+      ioSaveBtn: ["Save and restart engine", "Saves the patch and restarts only the DMX engine, so the new outputs and inputs open. Lights pause briefly; this page stays open."],
+      ioToolPass: ["Passthrough", "Merges the selected universe's input into its output. For each channel the higher value wins, so a desk can add to what the app sends."],
+      ioToolMonitor: ["DMX monitor", "Shows all 512 channel values of the selected universe, as sent (Output) or as received (Input)."],
+      ioToolConfig: ["DMX USB devices", "Lists USB serial devices with their serial numbers. Pick which universe each dongle drives and its mode: Pro TX for DMX USB Pro, Open TX for plain FTDI cables."],
       addLightMode: ["Light type", "Type of light the Light button adds. 18ch Beam 300W and 8ch LED par come from the .R20 files in config/fixtures; drop another .R20 there and restart to add a type."],
       deskBankSelect: ["Channel bank", "The 16 channels the desk shows. Use the arrows or pick any block of the universe, 1 to 512. Right-click a light on the Stage and pick Show in Simple Desk to jump straight to its channels."],
       deskFixtureChip: ["Highlighted light", "The light whose channels are outlined in amber, with each channel's job under its fader. Press x to clear it."],
       addLightBtn: ["Add light", "Adds one light of the chosen type to the selected bar, on the next free channel of the current universe."],
-      selOutputBackend: ["DMX output", "Where the app sends DMX. QLC+ 5 routes through QLC+ over WebSocket. Art-Net and sACN go over the network to a node. The USB options drive one DMX line from a dongle."],
-      inpArtnetIp: ["Art-Net node IP", "IP address of your Art-Net node or fixture. Leave it empty to broadcast to the whole local network. A fixed IP (unicast) is more reliable on busy or Wi-Fi networks.", "192.168.1.50 or 2.0.0.10"],
-      inpSacnIp: ["sACN unicast IP", "Leave it empty to multicast to 239.255.0.<universe>, which most sACN gear listens to. Enter a receiver's IP to send only to that device.", "192.168.1.60"],
-      inpUsbPort: ["USB serial port", "Serial port of the DMX dongle. Leave it empty to pick the first FTDI device automatically (ENTTEC dongles use FTDI chips).", "COM3 on Windows, /dev/ttyUSB0 on Linux"],
-      selUsbUniverse: ["USB universe", "A dongle drives one DMX line. Pick which app universe it outputs: universe 1 is channels 1 to 512, universe 2 is 513 to 1024, and so on."],
-      inpRefreshHz: ["Refresh rate", "DMX frames sent per second, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or fixture drops frames.", "40"],
-      btnOutputSave: ["Save and restart engine", "Saves these output settings and restarts only the DMX engine. Lights pause briefly; this page stays open."],
       btnRestartEngine: ["Restart engine", "Restarts audio capture, the show and DMX output. Lights pause briefly; this page stays open. Needs the app started with python run.py."],
       btnRestartWeb: ["Restart web server", "Restarts only the server behind this page. Lights keep running and the page reconnects by itself."],
       webStatusDetail: ["Web server", "Serves this page and relays it to the DMX engine."],
@@ -13664,6 +14498,7 @@
     eqInit();
     audInit();
     initSettingsTabs();
+    ioInit();
     initTabs();
     helpTipsInit();
     perfSetup();

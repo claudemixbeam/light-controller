@@ -1613,6 +1613,26 @@
     .desk-panel .fader-col.is-fine .fader-value,
     .desk-panel .fader-col.is-fine .fader-pct { color: var(--muted); }
     .desk-panel .fader-col.is-fine:not(.is-fixture-ch) .fader-role { color: var(--muted); }
+    /* Channel Copy: a target strip follows its source (violet); the source
+       strip lists where it is copied to. */
+    .desk-panel .fader-copy {
+      display: block; min-height: 0; margin-bottom: 2px; font-size: 10px; line-height: 12px; font-weight: 700;
+      color: #c4b5fd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+    }
+    .desk-panel .fader-copy:empty { display: none; }
+    .desk-panel .fader-col.is-copy-target { border-color: #a78bfa; box-shadow: inset 0 0 0 1px #a78bfa; }
+    .desk-panel .fader-col.is-copy-target.is-off { border-color: #a78bfa; }
+    .desk-panel .fader-col.is-copy-target .fader-fill { filter: hue-rotate(60deg); }
+    .desk-panel .fader-col.is-copy-target .fader-ch { color: #c4b5fd; }
+    .desk-panel .fader-col.is-copy-source .fader-copy { color: #a78bfa; font-weight: 600; }
+    .copy-pop { padding: 8px; min-width: 230px; }
+    .copy-pop-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; }
+    .copy-pop-row select, .copy-pop-row input {
+      min-height: 28px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg, #111); color: var(--text); font-size: 12.5px;
+    }
+    .copy-pop-row input { width: 72px; font-variant-numeric: tabular-nums; }
+    .copy-pop-error { min-height: 14px; font-size: 11px; color: #f87171; }
+    .copy-pop-actions { display: flex; justify-content: flex-end; gap: 6px; }
     .desk-panel .fader-col.is-fixture-flash { animation: fixture-flash 0.9s ease-out 2; }
     @keyframes fixture-flash { 0% { background: rgba(245,158,11,0.28); } 100% { background: var(--panel); } }
     @media (prefers-reduced-motion: reduce) { .desk-panel .fader-col.is-fixture-flash { animation: none; } }
@@ -3345,7 +3365,7 @@
         <div id="studioDeskHeader" class="desk-header">
           <div>
             <h2>Simple Desk <span class="muted">Universe <span id="deskUniv">1</span></span></h2>
-            <p id="deskTelemetryText" class="muted">Live telemetry. Drag any fader to override; double-click a channel label to reset it.</p>
+            <p id="deskTelemetryText" class="muted">Live telemetry. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.</p>
           </div>
           <div class="desk-controls">
             <span id="deskFixtureChip" class="desk-fixture-chip" hidden>
@@ -4363,9 +4383,9 @@
         if (!connected) {
           deskText.textContent = "Offline. Reconnecting…";
         } else if (stale) {
-          deskText.textContent = "No telemetry for 1 s. Drag any fader to override; double-click a channel label to reset it.";
+          deskText.textContent = "No telemetry for 1 s. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.";
         } else {
-          deskText.textContent = `Live ${rateText || "…"} telemetry. Drag any fader to override; double-click a channel label to reset it.`;
+          deskText.textContent = `Live ${rateText || "…"} telemetry. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.`;
         }
       }
       uiStatus.telemetryText = !connected
@@ -4546,6 +4566,8 @@
           nodeUiOnGraphResult(msg);
         } else if (msg.type === "protected_channels_result") {
           noteProtectedResult(msg);
+        } else if (msg.type === "channel_copies_result") {
+          noteChannelCopyResult(msg);
         } else if (msg.type === "node_graph_changed") {
           nodeUiOnGraphChanged(msg);
         } else if (msg.type === "node_graph") {
@@ -7817,6 +7839,7 @@
         const fineInfo = fine.get(globalCh) || null;
         strip.col.classList.toggle("is-fixture-ch", role !== null);
         strip.col.classList.toggle("is-fine", fineInfo !== null);
+        applyDeskCopy(strip, globalCh);
         const text = role || (fineInfo ? fineInfo.role : "");
         const roleEl = strip.col.querySelector(".fader-role");
         if (roleEl && roleEl.textContent !== text) roleEl.textContent = text;
@@ -7885,13 +7908,179 @@
       return true;
     }
 
-    let stageCtxMenuEl = null;
-
-    function closeStageContextMenu() {
-      if (stageCtxMenuEl) stageCtxMenuEl.hidden = true;
+    // --- Channel Copy (Desk) ---
+    // state.channel_copies = [{from, to}] in global channels. The server
+    // sends the source's final value to the target every frame; the Desk
+    // only shows it and edits the list.
+    function deskCopySources() {
+      const map = new Map();
+      for (const c of Array.isArray(state.channel_copies) ? state.channel_copies : []) {
+        map.set(Number(c.to), Number(c.from));
+      }
+      return map;
     }
 
-    function openStageContextMenu(fx, clientX, clientY) {
+    function deskCopyTargetsOf(source) {
+      return (Array.isArray(state.channel_copies) ? state.channel_copies : [])
+        .filter((c) => Number(c.from) === source)
+        .map((c) => Number(c.to))
+        .sort((a, b) => a - b);
+    }
+
+    // "CH 08" on the same universe as `here`, else "U2 CH 08".
+    function deskChannelName(globalCh, here) {
+      const u = Math.floor((globalCh - 1) / 512) + 1;
+      const local = String(((globalCh - 1) % 512) + 1).padStart(2, "0");
+      const hereU = here ? Math.floor((here - 1) / 512) + 1 : u;
+      return u === hereU ? `CH ${local}` : `U${u} CH ${local}`;
+    }
+
+    function applyDeskCopy(strip, globalCh) {
+      const col = strip.col;
+      const el = col.querySelector(".fader-copy");
+      const source = deskCopySources().get(globalCh);
+      const targets = deskCopyTargetsOf(globalCh);
+      const isTarget = source !== undefined;
+      col.classList.toggle("is-copy-target", isTarget);
+      col.classList.toggle("is-copy-source", targets.length > 0);
+      let text = "";
+      let title = "";
+      if (isTarget) {
+        text = `= ${deskChannelName(source, globalCh)}`;
+        title = `Copy of ${deskChannelName(source, globalCh)}: this channel always sends the same value. Click or right-click to change or stop.`;
+      } else if (targets.length) {
+        text = `→ ${targets.map((t) => deskChannelName(t, globalCh).replace("CH ", "")).join(", ")}`;
+        title = `Copied to ${targets.map((t) => deskChannelName(t, globalCh)).join(", ")}. Click to manage.`;
+      }
+      if (el) {
+        if (el.textContent !== text) el.textContent = text;
+        el.title = title;
+      }
+      if (strip.input) {
+        const locked = protectedKeySet().has(globalCh);
+        strip.input.disabled = locked || isTarget;
+        if (!locked) strip.input.title = isTarget ? title : "";
+      }
+    }
+
+    function sendChannelCopies(copies) {
+      if (!liveConnected) return;
+      deskCopyPending = true;
+      sendMsg({ type: "set_channel_copies", copies });
+    }
+
+    let deskCopyPending = false;
+    let deskCopyErrorEl = null;
+    function noteChannelCopyResult(msg) {
+      deskCopyPending = false;
+      if (msg.ok) {
+        closeStageContextMenu();
+      } else if (deskCopyErrorEl && deskCopyErrorEl.isConnected) {
+        deskCopyErrorEl.textContent = msg.error || "Could not save the copy.";
+      }
+    }
+
+    function removeChannelCopy(target) {
+      const list = (state.channel_copies || []).filter((c) => Number(c.to) !== target);
+      sendChannelCopies(list);
+    }
+
+    function setChannelCopy(source, target) {
+      const list = (state.channel_copies || []).filter((c) => Number(c.to) !== target);
+      list.push({ from: source, to: target });
+      sendChannelCopies(list);
+    }
+
+    function deskCtxItem(label, hint, onClick) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "ctx-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.innerHTML = `<span></span><span class="ctx-menu-hint"></span>`;
+      item.firstChild.textContent = label;
+      item.lastChild.textContent = hint || "";
+      item.addEventListener("click", onClick);
+      return item;
+    }
+
+    function openDeskCopyMenuFor(el, event) {
+      const col = el.closest(".fader-col");
+      if (!col) return;
+      event.stopPropagation();
+      const r = el.getBoundingClientRect();
+      openDeskCopyMenu(Number(col.dataset.globalCh), r.left, r.top - 4);
+    }
+
+    function openDeskCopyMenu(globalCh, clientX, clientY) {
+      const menu = ensureCtxMenu();
+      const head = document.createElement("div");
+      head.className = "ctx-menu-head";
+      head.textContent = `U${Math.floor((globalCh - 1) / 512) + 1} · ${deskChannelName(globalCh, globalCh)}`;
+      const children = [head];
+      const source = deskCopySources().get(globalCh);
+      if (source !== undefined) {
+        children.push(deskCtxItem(`Stop copying ${deskChannelName(source, globalCh)}`, "", () => removeChannelCopy(globalCh)));
+      }
+      for (const t of deskCopyTargetsOf(globalCh)) {
+        children.push(deskCtxItem(`Stop copy to ${deskChannelName(t, globalCh)}`, "", () => removeChannelCopy(t)));
+      }
+      // "Copy from" form: this channel follows the one picked here.
+      const form = document.createElement("form");
+      form.className = "copy-pop";
+      const here = Math.floor((globalCh - 1) / 512) + 1;
+      const preset = source !== undefined ? source : Math.min(globalCh + 1, here * 512);
+      const presetU = Math.floor((preset - 1) / 512) + 1;
+      const presetCh = ((preset - 1) % 512) + 1;
+      form.innerHTML = `
+        <div class="ctx-menu-hint">${source !== undefined ? "Copy a different channel here" : "Copy another channel onto this one"}</div>
+        <div class="copy-pop-row">
+          <span>From</span>
+          <select aria-label="Source universe"><option value="1">U1</option><option value="2">U2</option></select>
+          <input type="number" min="1" max="512" aria-label="Source channel" />
+        </div>
+        <div class="copy-pop-error" role="alert"></div>
+        <div class="copy-pop-actions"><button type="submit" class="seg-btn is-active">Copy here</button></div>`;
+      const sel = form.querySelector("select");
+      const input = form.querySelector("input");
+      sel.value = String(presetU);
+      input.value = String(presetCh);
+      deskCopyErrorEl = form.querySelector(".copy-pop-error");
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const ch = Math.round(Number(input.value));
+        if (!(ch >= 1 && ch <= 512)) {
+          deskCopyErrorEl.textContent = "Pick a channel 1-512.";
+          return;
+        }
+        const from = (Number(sel.value) - 1) * 512 + ch;
+        if (from === globalCh) {
+          deskCopyErrorEl.textContent = "A channel cannot copy itself.";
+          return;
+        }
+        deskCopyErrorEl.textContent = "";
+        setChannelCopy(from, globalCh);
+      });
+      children.push(form);
+      menu.replaceChildren(...children);
+      showCtxMenuAt(menu, clientX, clientY);
+      input.focus({ preventScroll: true });
+      input.select();
+    }
+
+    (function initDeskCopyMenu() {
+      const grid = document.getElementById("fadersGrid");
+      if (!grid) return;
+      grid.addEventListener("contextmenu", (e) => {
+        const col = e.target.closest && e.target.closest(".fader-col.desk-strip");
+        if (!col) return;
+        e.preventDefault();
+        openDeskCopyMenu(Number(col.dataset.globalCh), e.clientX, e.clientY);
+      });
+    })();
+
+    let stageCtxMenuEl = null;
+
+    function ensureCtxMenu() {
       if (!stageCtxMenuEl) {
         stageCtxMenuEl = document.createElement("div");
         stageCtxMenuEl.id = "stageCtxMenu";
@@ -7909,6 +8098,25 @@
         window.addEventListener("blur", closeStageContextMenu);
         window.addEventListener("resize", closeStageContextMenu);
       }
+      return stageCtxMenuEl;
+    }
+
+    function showCtxMenuAt(menu, clientX, clientY) {
+      menu.hidden = false;
+      const w = menu.offsetWidth;
+      const h = menu.offsetHeight;
+      const x = Math.max(4, Math.min(clientX, window.innerWidth - w - 4));
+      const y = Math.max(4, Math.min(clientY, window.innerHeight - h - 4));
+      menu.style.left = `${x}px`;
+      menu.style.top = `${y}px`;
+    }
+
+    function closeStageContextMenu() {
+      if (stageCtxMenuEl) stageCtxMenuEl.hidden = true;
+    }
+
+    function openStageContextMenu(fx, clientX, clientY) {
+      ensureCtxMenu();
       const span = fixtureDeskSpan(fx);
       const end = span.start + span.width - 1;
       const where = `U${span.universe} · CH ${span.width > 1 ? `${span.start}-${end}` : span.start}`;
@@ -8217,7 +8425,7 @@
               oninput="onFader(Number(this.dataset.globalCh), this.value)"
             />
           </div>
-          <div class="fader-footer"><span class="fader-role"></span><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
+          <div class="fader-footer"><span class="fader-copy" onclick="openDeskCopyMenuFor(this, event)"></span><span class="fader-role"></span><span class="fader-ch" title="Double-click to hand this channel back to the show (0 if nothing drives it)" ondblclick="resetFaderChannel(Number(this.closest('.fader-col').dataset.globalCh))" onpointerup="handleFaderLabelTap(event, Number(this.closest('.fader-col').dataset.globalCh))">CH ${String(localCh).padStart(2, "0")}</span>${locked ? `<span class="fader-lock" title="Protected in Settings" aria-label="Protected in Settings">🔒</span>` : ""}</div>
           <div class="fader-glow" style="opacity:${level}"></div>
         </div>
       `;
@@ -8415,6 +8623,8 @@
       if (!liveConnected) return;
       // A protected channel is never queued, whatever input produced the move.
       if (protectedKeySet().has(globalCh)) return;
+      // A copy target follows its source; its own fader does nothing.
+      if (deskCopySources().has(globalCh)) return;
       const v = Number(val);
       state.channels[String(globalCh)] = v;
       faderHoldUntil[globalCh] = Date.now() + FADER_TELEMETRY_HOLD_MS;

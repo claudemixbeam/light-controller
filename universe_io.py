@@ -114,7 +114,7 @@ def _clean_output(raw: Any, universe: int) -> dict[str, Any]:
         out["priority"] = _int_in(raw.get("priority", 100), 0, 200, f"{label}: sACN priority")
     elif plugin == "dmx_usb":
         out["port"] = str(raw.get("port") or "").strip()[:64]
-        mode = str(raw.get("mode") or "pro").strip().lower()
+        mode = str(raw.get("mode") or "open").strip().lower()  # Open TX is the default
         if mode not in USB_MODES:
             raise ValueError(f"{label}: USB mode must be Pro TX or Open TX")
         out["mode"] = mode

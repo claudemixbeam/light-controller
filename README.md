@@ -248,7 +248,7 @@ as `output.universes` in `config/config.json`:
 
 ```json
 "universes": [
-  { "universe": 1, "name": "FOH",  "output": { "plugin": "dmx_usb", "port": "COM3", "mode": "pro" } },
+  { "universe": 1, "name": "FOH",  "output": { "plugin": "dmx_usb", "port": "COM3", "mode": "open" } },
   { "universe": 2, "name": "Back", "output": { "plugin": "artnet", "ip": "2.0.0.10", "universe": 1 },
     "input": { "plugin": "sacn", "universe": 2 }, "passthrough": true }
 ]
@@ -257,8 +257,8 @@ as `output.universes` in `config/config.json`:
 - Output plugins: `none`, `qlc` (QLC+ 5 bridge; QLC+ patches its own outputs, so
   it can't be mixed with direct outputs), `artnet` (`ip`, Art-Net `universe`
   from 0), `sacn` (`ip` empty = multicast, `universe` from 1, `priority`),
-  `dmx_usb` (`port` empty = auto-detect, `mode` `pro` = Pro TX for DMX USB Pro,
-  `open` = Open TX for Open DMX / FTDI cables). `enabled: false` turns an
+  `dmx_usb` (`port` empty = auto-detect, `mode` `open` = Open TX for Open DMX /
+  FTDI cables (the default), `pro` = Pro TX for DMX USB Pro). `enabled: false` turns an
   output off without unpatching it.
 - Input plugins: `none`, `artnet`, `sacn` (DMX from a desk or another
   controller). With `passthrough` the input is merged into the output, highest

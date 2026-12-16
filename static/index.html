@@ -5071,7 +5071,7 @@
         const dev = ioUsbDevice(out.port);
         const name = dev ? dev.name : "DMX USB";
         const serial = dev && dev.serial ? ` (S/N: ${dev.serial})` : "";
-        return [name + serial, `${out.port || "auto-detect"} · ${out.mode === "open" ? "Open TX" : "Pro TX"}`];
+        return [name + serial, `${out.port || "auto-detect"} · ${out.mode === "pro" ? "Pro TX" : "Open TX"}`];
       }
       if (p === "qlc") return [IO_PLUGIN_NAMES.qlc, "QLC+ patches its own outputs"];
       return ["", ""];
@@ -5337,9 +5337,9 @@
         } else if (out.plugin === "dmx_usb") {
           html += `<label for="ioFieldPort">Port</label><input id="ioFieldPort" type="text" placeholder="Empty = auto-detect" value="${escapeHtml(out.port || "")}" data-io-field="output.port" />`;
           html += `<label for="ioFieldMode">Mode</label><select id="ioFieldMode" data-io-field="output.mode">
-            <option value="pro" ${out.mode !== "open" ? "selected" : ""}>Pro TX (DMX USB Pro)</option>
-            <option value="open" ${out.mode === "open" ? "selected" : ""}>Open TX (Open DMX / FTDI)</option></select>`;
-          html += '<p class="hint">One dongle drives one universe. Pro TX is for ENTTEC DMX USB Pro and clones; Open TX for plain FTDI cables like the FT232R.</p>';
+            <option value="open" ${out.mode !== "pro" ? "selected" : ""}>Open TX (Open DMX / FTDI)</option>
+            <option value="pro" ${out.mode === "pro" ? "selected" : ""}>Pro TX (DMX USB Pro)</option></select>`;
+          html += '<p class="hint">One dongle drives one universe. Open TX (the default) is for Open DMX and plain FTDI cables like the FT232R; Pro TX for ENTTEC DMX USB Pro and clones.</p>';
         } else if (out.plugin === "qlc") {
           html += '<p class="hint">QLC+ 5 must run with its WebSocket on. QLC+ decides where each universe goes, so it can\'t be mixed with direct outputs here.</p>';
         }
@@ -5361,11 +5361,8 @@
     function ioDefaultOutput(plugin, u, port) {
       if (plugin === "artnet") return { plugin, enabled: true, ip: "255.255.255.255", universe: u - 1 };
       if (plugin === "sacn") return { plugin, enabled: true, ip: "", universe: u, priority: 100 };
-      if (plugin === "dmx_usb") {
-        const dev = ioUsbDevice(port);
-        const open = dev && !/pro/i.test(dev.name || "") && /ft232|uart|open/i.test(dev.name || "");
-        return { plugin, enabled: true, port: port || "", mode: open ? "open" : "pro" };
-      }
+      // Open TX (Open DMX / FTDI) is the default; switch to Pro TX for a DMX USB Pro.
+      if (plugin === "dmx_usb") return { plugin, enabled: true, port: port || "", mode: "open" };
       return { plugin, enabled: true };
     }
 
@@ -5536,8 +5533,8 @@
         return `<tr>
           <td>${escapeHtml(d.name)}</td><td class="mono">${escapeHtml(d.serial || "-")}</td><td class="mono">${escapeHtml(d.port)}</td>
           <td><select data-usb-mode="${escapeHtml(d.port)}" ${usedU ? "" : "disabled"}>
-            <option value="pro" ${mode !== "open" ? "selected" : ""}>Pro TX</option>
-            <option value="open" ${mode === "open" ? "selected" : ""}>Open TX</option></select></td>
+            <option value="open" ${mode !== "pro" ? "selected" : ""}>Open TX</option>
+            <option value="pro" ${mode === "pro" ? "selected" : ""}>Pro TX</option></select></td>
           <td><select data-usb-universe="${escapeHtml(d.port)}">${uniOpts}</select></td>
         </tr>`;
       });
@@ -14286,7 +14283,7 @@
       ioSaveBtn: ["Save and restart engine", "Saves the patch and restarts only the DMX engine, so the new outputs and inputs open. Lights pause briefly; this page stays open."],
       ioToolPass: ["Passthrough", "Merges the selected universe's input into its output. For each channel the higher value wins, so a desk can add to what the app sends."],
       ioToolMonitor: ["DMX monitor", "Shows all 512 channel values of the selected universe, as sent (Output) or as received (Input)."],
-      ioToolConfig: ["DMX USB devices", "Lists USB serial devices with their serial numbers. Pick which universe each dongle drives and its mode: Pro TX for DMX USB Pro, Open TX for plain FTDI cables."],
+      ioToolConfig: ["DMX USB devices", "Lists USB serial devices with their serial numbers. Pick which universe each dongle drives and its mode: Open TX (default) for Open DMX and plain FTDI cables, Pro TX for DMX USB Pro."],
       addLightMode: ["Light type", "Type of light the Light button adds. 18ch Beam 300W and 8ch LED par come from the .R20 files in config/fixtures; drop another .R20 there and restart to add a type."],
       deskBankSelect: ["Channel bank", "The 16 channels the desk shows. Use the arrows or pick any block of the universe, 1 to 512. Right-click a light on the Stage and pick Show in Simple Desk to jump straight to its channels."],
       deskFixtureChip: ["Highlighted light", "The light whose channels are outlined in amber, with each channel's job under its fader. Press x to clear it."],

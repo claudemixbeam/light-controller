@@ -99,7 +99,9 @@ class ValidationTests(unittest.TestCase):
             u2={"output": {"plugin": "dmx_usb", "port": "COM4", "mode": "open"}},
         )
         rows = universe_io.clean_universes(ok)
-        self.assertEqual(universe_io.summary_backend(rows), "enttec_pro")
+        # No mode given: Open TX (Open DMX / FTDI) is the default.
+        self.assertEqual(rows[0]["output"]["mode"], "open")
+        self.assertEqual(universe_io.summary_backend(rows), "open_dmx")
 
     def test_input_same_as_output_loops(self):
         with self.assertRaises(ValueError):

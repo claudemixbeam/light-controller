@@ -2783,6 +2783,8 @@
                 <button type="button" onclick="stage3dSetView('front')" title="View from the back of the seats (or double-click)">Front</button>
                 <button type="button" onclick="stage3dSetView('top')" title="Look straight down on the plan">Top</button>
                 <button type="button" onclick="stage3dSetView('side')" title="View from the side of the hall">Side</button>
+                <button id="stage3dReal" type="button" aria-pressed="false" onclick="stage3dSetReal(!stage3d.real)"
+                  title="Realistic: real spot lights with soft shadows, glow (bloom), drifting haze and filmic colour. Needs a real graphics card; turn off if the preview stutters.">Realistic</button>
                 <label class="stage3d-haze" title="How much haze the beams show in">Haze
                   <input id="stage3dHaze" type="range" min="5" max="100" value="55" oninput="stage3dSetHaze(this.value)" />
                 </label>
@@ -7962,7 +7964,19 @@
     const STAGE3D_KEY = "lc.stage3d";
     const STAGE3D_HAZE_KEY = "lc.stage3dHaze";
     const STAGE3D_BEAM_HALF_DEG = 2.5;
+    const STAGE3D_REAL_KEY = "lc.stage3dReal";
+    // Realistic mode: this many real spot lights stand in for the whole rig
+    // (each one carries the summed light of its nearest fixtures), the first
+    // STAGE3D_SHADOW_SPOTS of them cast shadows.
+    const STAGE3D_REAL_SPOTS = 12;
+    const STAGE3D_SHADOW_SPOTS = 4;
     const stage3d = {
+      real: (() => { try { return localStorage.getItem(STAGE3D_REAL_KEY) === "1"; } catch (err) { return false; } })(),
+      composer: null,
+      bloom: null,
+      spots: [],
+      hemi: null,
+      glowTex: null,
       on: (() => { try { return localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
       haze: (() => {
         try {
@@ -8075,12 +8089,12 @@
     }
 
     function stage3dRoomKey() {
-      return JSON.stringify([aimStageDims(), aimHallCfg()]);
+      return JSON.stringify([aimStageDims(), aimHallCfg(), stage3d.real]);
     }
 
     function stage3dRigKey() {
       return JSON.stringify([
-        aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
+        stage3d.real, aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
         (state.trusses || []).map((t) => [t.id, t.depth_m, t.height_m, t.y]),
         (state.fixtures || []).map((f) => [f.id, f.mode, f.truss_id, f.x, f.aim, f.locked])
       ]);
@@ -8107,28 +8121,58 @@
     // the edges (view-angle falloff), so it reads as a beam in haze.
     function stage3dBeamMaterial(T) {
       return new T.ShaderMaterial({
-        uniforms: { uColor: { value: new T.Color(1, 1, 1) }, uAlpha: { value: 0 } },
+        uniforms: {
+          uColor: { value: new T.Color(1, 1, 1) },
+          uAlpha: { value: 0 },
+          uTime: { value: 0 },
+          uReal: { value: 0 }
+        },
         vertexShader: `
           varying float vAlong;
           varying vec3 vN;
           varying vec3 vV;
+          varying vec3 vW;
           void main() {
             vAlong = 1.0 - uv.y;
             vN = normalize(normalMatrix * normal);
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             vV = -mv.xyz;
+            vW = (modelMatrix * vec4(position, 1.0)).xyz;
             gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader: `
           uniform vec3 uColor;
           uniform float uAlpha;
+          uniform float uTime;
+          uniform float uReal;
           varying float vAlong;
           varying vec3 vN;
           varying vec3 vV;
+          varying vec3 vW;
+          // Cheap value noise for drifting haze (Realistic mode).
+          float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+          float n3(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+              mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y),
+              f.z);
+          }
           void main() {
-            float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+            float facing = abs(dot(normalize(vN), normalize(vV)));
+            float edge = pow(facing, 1.6);
             float fall = pow(1.0 - vAlong, 1.3);
-            gl_FragColor = vec4(uColor, uAlpha * edge * fall);
+            float a = uAlpha * edge * fall;
+            if (uReal > 0.5) {
+              vec3 q = vW * 0.55 + vec3(uTime * 0.03, uTime * 0.05, -uTime * 0.02);
+              float haze = 0.45 * n3(q) + 0.35 * n3(q * 2.3) + 0.2 * n3(q * 5.1);
+              a *= 0.35 + 1.3 * haze;
+              // Hot core near the lens, like a real beam in haze.
+              a += uAlpha * pow(facing, 8.0) * pow(1.0 - vAlong, 6.0) * 0.4;
+            }
+            gl_FragColor = vec4(uColor, a);
           }`,
         transparent: true,
         depthWrite: false,
@@ -8175,7 +8219,9 @@
       }
       renderer.setClearColor(0x050508, 1);
       const scene = new T.Scene();
-      scene.add(new T.HemisphereLight(0xaab3c8, 0x101018, 1.6));
+      const hemi = new T.HemisphereLight(0xaab3c8, 0x101018, 1.6);
+      scene.add(hemi);
+      stage3d.hemi = hemi;
       const camera = new T.PerspectiveCamera(50, 2, 0.1, 200);
       const controls = new T.OrbitControls(camera, canvas);
       controls.enableDamping = false;
@@ -8201,6 +8247,7 @@
       stage3d.camera = camera;
       stage3d.controls = controls;
       stage3d.poolTex = stage3dPoolTexture(T);
+      stage3d.glowTex = stage3d.poolTex;
       stage3dInitPointer(canvas);
       return true;
     }
@@ -8252,15 +8299,23 @@
       const deckH = -floorY;
       const halfW = room.on ? Math.max(room.W, room.hall.width_m) / 2 : room.xHalf + 4;
       const depth = room.on ? room.D + room.hall.front_m + room.hall.audience_m : room.zMax + 6;
-      const mat = (hex) => new T.MeshLambertMaterial({ color: hex });
+      const real = stage3d.real;
+      // Realistic: physically based surfaces, lighter so the real spot
+      // lights read on them; walls stay dark.
+      const mat = (hex, rough = 0.85) => real
+        ? new T.MeshStandardMaterial({ color: stage3dRealTone(hex), roughness: rough, metalness: 0 })
+        : new T.MeshLambertMaterial({ color: hex });
 
-      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(0x14151b));
+      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(0x14151b, 0.55));
+      floor.receiveShadow = true;
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, floorY - 0.001, depth / 2);
       g.add(floor);
 
       // Stage deck.
-      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(0x1c1d24));
+      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(0x1c1d24, 0.6));
+      deck.receiveShadow = true;
+      deck.castShadow = true;
       deck.position.set(0, -Math.max(0.04, deckH) / 2, room.D / 2);
       g.add(deck);
       const edge = new T.LineSegments(
@@ -8274,12 +8329,14 @@
       const wallH = 9;
       const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(0x0b0c11));
       back.position.set(0, floorY + wallH / 2, 0);
+      back.receiveShadow = true;
       g.add(back);
       if (room.on) {
         for (const side of [-1, 1]) {
           const wall = new T.Mesh(new T.PlaneGeometry(depth, wallH), mat(0x0a0b0f));
           wall.rotation.y = -side * Math.PI / 2;
           wall.position.set(side * halfW, floorY + wallH / 2, depth / 2);
+          wall.receiveShadow = true;
           g.add(wall);
         }
         // Seats: instanced chairs, aisle down the middle.
@@ -8296,6 +8353,8 @@
           o.updateMatrix();
           chairs.setMatrixAt(n++, o.matrix);
         }
+        chairs.castShadow = true;
+        chairs.receiveShadow = true;
         g.add(chairs);
         // Podium.
         const pod = aimPodiumUv();
@@ -8306,6 +8365,8 @@
           mat(0x2a2b33)
         );
         podium.position.set(pp.x, floorY + ph / 2, pp.z);
+        podium.castShadow = true;
+        podium.receiveShadow = true;
         g.add(podium);
       }
       stage3d.scene.add(g);
@@ -8319,7 +8380,10 @@
       stage3d.targets = [];
       const g = new T.Group();
       const room = seRoom();
-      const barMat = new T.MeshLambertMaterial({ color: 0x3b3e4a });
+      const real = stage3d.real;
+      const barMat = real
+        ? new T.MeshStandardMaterial({ color: 0x9a9da6, roughness: 0.35, metalness: 0.85 })
+        : new T.MeshLambertMaterial({ color: 0x3b3e4a });
       for (const t of state.trusses || []) {
         const on = (state.fixtures || []).filter((f) => f.truss_id === t.id);
         let u0 = 0;
@@ -8331,11 +8395,16 @@
         const bar = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, len, 8), barMat);
         bar.rotation.z = Math.PI / 2;
         bar.position.set(((u0 + u1) / 2 - 0.5) * room.W, h + 0.32, z);
+        bar.castShadow = real;
         g.add(bar);
       }
 
-      const bodyMat = new T.MeshLambertMaterial({ color: 0x2c2f3a });
-      const selMat = new T.MeshLambertMaterial({ color: 0x0ea5e9 });
+      const bodyMat = real
+        ? new T.MeshStandardMaterial({ color: 0x2a2c33, roughness: 0.45, metalness: 0.6 })
+        : new T.MeshLambertMaterial({ color: 0x2c2f3a });
+      const selMat = real
+        ? new T.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.3 })
+        : new T.MeshLambertMaterial({ color: 0x0ea5e9 });
       const parGeo = new T.CylinderGeometry(0.13, 0.11, 0.24, 16);
       const canGeo = new T.CylinderGeometry(0.1, 0.1, 0.42, 16);
       const headGeo = new T.BoxGeometry(0.26, 0.3, 0.26);
@@ -8362,6 +8431,7 @@
         const aim = new T.Group();
         const body = new T.Mesh(mover ? headGeo : isDimmerMode(fx.mode) ? canGeo : parGeo, bodyMat);
         body.userData.sharedMat = true;
+        body.castShadow = real;
         const bodyLen = mover ? 0.3 : isDimmerMode(fx.mode) ? 0.42 : 0.24;
         body.position.y = bodyLen / 2;
         aim.add(body);
@@ -8387,8 +8457,35 @@
         pool.rotation.x = -Math.PI / 2;
         pool.renderOrder = 1;
         poolRoot.add(pool);
+        // Lens glow (Realistic): a soft sprite that the bloom pass spreads.
+        let glow = null;
+        if (real) {
+          glow = new T.Sprite(new T.SpriteMaterial({
+            map: stage3d.glowTex, color: 0xffffff, transparent: true, depthWrite: false,
+            blending: T.AdditiveBlending, opacity: 0
+          }));
+          glow.renderOrder = 3;
+          g.add(glow);
+        }
         g.add(root, beam, poolRoot);
-        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, bodyMat, selMat });
+        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, glow, bodyMat, selMat });
+      }
+      // Real spot lights, reused every frame (a fixed count keeps the
+      // shaders from recompiling while lights change).
+      stage3d.spots = [];
+      if (real) {
+        for (let i = 0; i < STAGE3D_REAL_SPOTS; i++) {
+          const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
+          if (i < STAGE3D_SHADOW_SPOTS) {
+            spot.castShadow = true;
+            spot.shadow.mapSize.set(512, 512);
+            spot.shadow.bias = -0.0005;
+            spot.shadow.camera.near = 0.3;
+            spot.shadow.camera.far = 40;
+          }
+          g.add(spot, spot.target);
+          stage3d.spots.push(spot);
+        }
       }
       stage3d.scene.add(g);
       stage3d.rig = g;
@@ -8408,8 +8505,95 @@
         stage3d.camera.aspect = w / h;
         stage3d.camera.updateProjectionMatrix();
       }
+      if (stage3d.composer) {
+        const key = `${w}x${h}@${dpr}`;
+        if (stage3d.composerKey !== key) {
+          stage3d.composer.setPixelRatio(dpr);
+          stage3d.composer.setSize(w, h);
+          stage3d.composerKey = key;
+        }
+      }
     }
 
+    // Realistic surfaces: the dark-theme colours lifted so real light shows.
+    function stage3dRealTone(hex) {
+      const r = Math.min(255, ((hex >> 16) & 255) * 2.4);
+      const g = Math.min(255, ((hex >> 8) & 255) * 2.4);
+      const b = Math.min(255, (hex & 255) * 2.4);
+      return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
+    }
+
+    // Renderer settings for the current mode: ACES tone mapping, soft
+    // shadows and a bloom pass only while Realistic is on.
+    function stage3dApplyReal() {
+      const T = stage3d.T;
+      const r = stage3d.renderer;
+      const real = stage3d.real;
+      if (r.shadowMap.enabled !== real) {
+        r.shadowMap.enabled = real;
+        r.shadowMap.type = T.PCFSoftShadowMap;
+        r.shadowMap.needsUpdate = true;
+      }
+      r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
+      r.toneMappingExposure = 0.95;
+      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0.22 : 1.6;
+      if (real && !stage3d.composer) {
+        const size = r.getSize(new T.Vector2());
+        const composer = new T.EffectComposer(r);
+        composer.addPass(new T.RenderPass(stage3d.scene, stage3d.camera));
+        stage3d.bloom = new T.UnrealBloomPass(new T.Vector2(size.x, size.y), 0.3, 0.3, 0.95);
+        composer.addPass(stage3d.bloom);
+        composer.addPass(new T.OutputPass());
+        stage3d.composer = composer;
+        stage3d.composerKey = "";
+      } else if (!real && stage3d.composer) {
+        stage3d.composer.dispose();
+        stage3d.composer = null;
+        stage3d.bloom = null;
+      }
+    }
+
+    // Group lit beams into at most n real spot lights. Seeds are the
+    // brightest beams whose landings are at least minDist metres apart;
+    // every lit beam adds its light and colour to the nearest seed, so the
+    // room gets the whole rig's light from a few lamps.
+    function stage3dClusterSpots(beams, n, minDist = 1.6) {
+      const lit = beams.filter((b) => b.intensity > 0.01);
+      const order = [...lit].sort((a, b) => b.intensity - a.intensity);
+      const seeds = [];
+      for (const b of order) {
+        if (seeds.length >= n) break;
+        if (seeds.every((s) => Math.hypot(s.end.x - b.end.x, s.end.z - b.end.z) >= minDist)) seeds.push(b);
+      }
+      for (const b of order) {
+        if (seeds.length >= n) break;
+        if (!seeds.includes(b)) seeds.push(b);
+      }
+      const clusters = seeds.map((seed) => ({ seed, total: 0, r: 0, g: 0, b: 0, reach: 0 }));
+      if (!clusters.length) return clusters;
+      for (const b of lit) {
+        let best = clusters[0];
+        let bestD = Infinity;
+        for (const c of clusters) {
+          const d = Math.hypot(c.seed.end.x - b.end.x, c.seed.end.z - b.end.z);
+          if (d < bestD) { bestD = d; best = c; }
+        }
+        best.total += b.intensity;
+        best.r += b.r * b.intensity;
+        best.g += b.g * b.intensity;
+        best.b += b.b * b.intensity;
+        best.reach = Math.max(best.reach, bestD);
+      }
+      for (const c of clusters) {
+        const k = c.total > 0 ? 1 / c.total : 0;
+        c.r *= k;
+        c.g *= k;
+        c.b *= k;
+      }
+      return clusters;
+    }
+
+    const STAGE3D_SPOT_CD = 16;
     const stage3dDown = { x: 0, y: -1, z: 0 };
     function stage3dDraw(now) {
       const canvas = document.getElementById("stage3dCanvas");
@@ -8420,6 +8604,7 @@
       }
       if (!stage3dInit()) return;
       const T = stage3d.T;
+      stage3dApplyReal();
       stage3dResize(canvas);
       const roomKey = stage3dRoomKey();
       if (roomKey !== stage3d.roomKey) { stage3dBuildRoom(); stage3d.roomKey = roomKey; }
@@ -8427,6 +8612,7 @@
       if (rigKey !== stage3d.rigKey) { stage3dBuildRig(); stage3d.rigKey = rigKey; }
       if (!stage3d.viewSet) stage3dSetView("front");
 
+      const real = stage3d.real;
       const dt = stage3d.lastAt > 0 ? Math.min(100, now - stage3d.lastAt) : 16;
       stage3d.lastAt = now;
       const fixtures = state.fixtures || [];
@@ -8434,6 +8620,7 @@
       const crowd = Math.min(1, Math.sqrt(12 / Math.max(1, fixtures.length)));
       const dir = new T.Vector3();
       const down = new T.Vector3(stage3dDown.x, stage3dDown.y, stage3dDown.z);
+      const litBeams = [];
       for (const fx of fixtures) {
         const it = stage3d.items.get(fx.id);
         if (!it) continue;
@@ -8450,12 +8637,19 @@
         it.aim.quaternion.setFromUnitVectors(down, dir);
         it.body.material = fx.id === selectedFixtureId ? it.selMat : it.bodyMat;
         const on = live.intensity > 0.01;
-        if (on) it.lens.material.color.setRGB(
-          Math.min(1, (live.r + 50) / 255), Math.min(1, (live.g + 50) / 255), Math.min(1, (live.b + 50) / 255), T.SRGBColorSpace);
-        else it.lens.material.color.setHex(0x14141a);
+        if (on) {
+          it.lens.material.color.setRGB(
+            Math.min(1, (live.r + 50) / 255), Math.min(1, (live.g + 50) / 255), Math.min(1, (live.b + 50) / 255), T.SRGBColorSpace);
+          // Over-bright lens in Realistic mode so the bloom pass catches it.
+          if (real) it.lens.material.color.multiplyScalar(1 + 1.5 * live.intensity);
+        } else {
+          it.lens.material.color.setHex(0x14141a);
+        }
 
         it.beam.visible = on;
-        it.poolRoot.visible = on && b.floor;
+        // Realistic: the spot lights paint the floor, so no fake pools.
+        it.poolRoot.visible = on && b.floor && !real;
+        if (it.glow) it.glow.visible = on;
         if (!on) continue;
         const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
         it.beam.position.set(b.o.x, b.o.y, b.o.z);
@@ -8463,8 +8657,17 @@
         it.beam.scale.set(radius, b.len, radius);
         const u = it.beam.material.uniforms;
         u.uColor.value.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-        u.uAlpha.value = Math.min(1, live.intensity * stage3d.haze * crowd * 0.55 / Math.max(1, radius * 0.7));
-        if (b.floor) {
+        u.uAlpha.value = Math.min(1, live.intensity * stage3d.haze * crowd * (real ? 0.4 : 0.55) / Math.max(1, radius * 0.7));
+        u.uReal.value = real ? 1 : 0;
+        u.uTime.value = now / 1000;
+        if (it.glow) {
+          it.glow.position.set(b.o.x + b.d.x * 0.03, b.o.y + b.d.y * 0.03, b.o.z + b.d.z * 0.03);
+          const sz = (isMoverMode(fx.mode) ? 0.3 : 0.4) * (0.5 + live.intensity);
+          it.glow.scale.set(sz, sz, sz);
+          it.glow.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
+          it.glow.material.opacity = Math.min(1, live.intensity * 0.22);
+        }
+        if (b.floor && !real) {
           const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
           it.poolRoot.position.set(b.end.x, b.end.y + 0.01, b.end.z);
           it.poolRoot.rotation.y = Math.atan2(b.d.x, b.d.z);
@@ -8472,8 +8675,30 @@
           it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
           it.pool.material.opacity = Math.min(1, live.intensity * 0.6 * crowd);
         }
+        if (real) litBeams.push({ ...b, intensity: live.intensity, r: live.r, g: live.g, b: live.b });
       }
-      stage3d.renderer.render(stage3d.scene, stage3d.camera);
+      if (real) {
+        const clusters = stage3dClusterSpots(litBeams, stage3d.spots.length);
+        stage3d.spots.forEach((spot, i) => {
+          const c = clusters[i];
+          // Unused spots stay in the scene at zero, so the light count (and
+          // the compiled shaders) never change.
+          if (!c) { spot.intensity = 0; return; }
+          const s = c.seed;
+          spot.position.set(s.o.x, s.o.y, s.o.z);
+          spot.target.position.set(s.end.x, s.end.y, s.end.z);
+          spot.target.updateMatrixWorld();
+          const half = (s.half * Math.PI) / 180;
+          spot.angle = aimClamp(Math.max(half * 1.25, Math.atan2(c.reach + Math.tan(half) * s.len, s.len)), 0.03, 1.2);
+          spot.penumbra = 0.55;
+          spot.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
+          // Narrow beams pack their light into a smaller cone: brighter.
+          const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
+          spot.intensity = STAGE3D_SPOT_CD * c.total * Math.max(1, narrow);
+        });
+      }
+      if (real && stage3d.composer) stage3d.composer.render();
+      else stage3d.renderer.render(stage3d.scene, stage3d.camera);
     }
 
     function stage3dFixtureAt(e, canvas) {
@@ -8530,6 +8755,13 @@
       requestStageDraw();
     }
 
+    function stage3dSetReal(on) {
+      stage3d.real = !!on;
+      try { localStorage.setItem(STAGE3D_REAL_KEY, stage3d.real ? "1" : "0"); } catch (err) {}
+      stage3dSyncUi();
+      requestStageDraw();
+    }
+
     function stage3dSetHaze(value) {
       stage3d.haze = aimClamp(Number(value) / 100, 0.05, 1);
       try { localStorage.setItem(STAGE3D_HAZE_KEY, String(stage3d.haze)); } catch (err) {}
@@ -8546,6 +8778,8 @@
       if (bar) bar.hidden = !active;
       const wrap = document.getElementById("stageWrap");
       if (wrap) wrap.classList.toggle("is-3d", active);
+      const realBtn = document.getElementById("stage3dReal");
+      if (realBtn) realBtn.setAttribute("aria-pressed", stage3d.real ? "true" : "false");
       const haze = document.getElementById("stage3dHaze");
       if (haze) haze.value = String(Math.round(stage3d.haze * 100));
     }
@@ -8557,6 +8791,8 @@
 
     function stageWantsFrames(now) {
       if (!stageAllowed()) return false;
+      // Realistic 3D: the haze drifts, so keep drawing (FPS cap still applies).
+      if (stage3dActive() && stage3d.real) return true;
       // Keep drawing while the classic <-> physical blend eases, so switching
       // Aim on or off never jumps.
       if (stagePhysBlend !== stagePhysicalTarget()) return true;
@@ -17178,6 +17414,7 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      stage3dReal: ["Realistic", "Real spot lights with soft shadows, glowing lenses, drifting haze and a film-style colour curve. Heavier on the graphics card: turn off if the preview stutters."],
       btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],

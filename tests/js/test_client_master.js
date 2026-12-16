@@ -98,7 +98,7 @@ check("Master sits in the top bar before Blackout", html.indexOf('id="topMaster"
 check("Master is disabled when offline", html.includes('".top-blackout button, .top-white button, #masterLevel"'));
 check("hotkeys B and W wired", /key === "b"\) \{[^}]*triggerBlackoutAll\(\)/.test(html) && /key === "w"\) \{[^}]*toggleAllWhite\(\)/.test(html));
 check("shortcut list documents the keys", html.includes("<kbd>B</kbd></dt><dd>Blackout all universes"));
-check("master has a help tip", /HELP_TIPS = \{\s*masterLevel:/.test(html));
+check("master has a help tip", /HELP_TIPS = \{[\s\S]*?\n\s*masterLevel: \["Master"/.test(html));
 check("telemetry and snapshot sync master", (html.match(/syncMasterUi\(msg\.master\)/g) || []).length === 2);
 
 // ---- desk patch labels ----

@@ -4508,6 +4508,8 @@
       if (badge) {
         badge.textContent = connected ? "Python: Connected" : (engineDown ? "Engine: restarting..." : "Python: Reconnecting...");
         badge.className = `badge ${connected ? "ok" : "err"}`;
+        badge.title = "Python server connection";
+        engineErrorsShown = "";
       }
       if (!connected) {
         uiStatus.qlc = false;
@@ -4670,7 +4672,11 @@
             selectedFixtureId = state.fixtures[0].id;
           }
           const configText = `Config: v${state.config_version || 1}`;
-          document.getElementById("cfgBadge").textContent = configText;
+          const cfgBadge = document.getElementById("cfgBadge");
+          cfgBadge.textContent = state.config_error ? "Config: problem" : configText;
+          // A broken or rejected config file must be visible, not just logged.
+          cfgBadge.className = state.config_error ? "badge err" : "badge";
+          cfgBadge.title = state.config_error || "Loaded configuration version";
           const configVersionText = document.getElementById("configVersionText");
           if (configVersionText) configVersionText.textContent = `v${state.config_version || 1}`;
           syncControlsFromState();
@@ -4724,6 +4730,7 @@
           }
           nodeUiOnTelemetry(msg);
           if (msg.ml) mlRender(msg.ml);
+          engineErrorsOnTelemetry(msg.loop_errors);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
           if (msg.aim && typeof msg.aim === "object") {
@@ -9662,6 +9669,23 @@
     });
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => positionTabIndicator(false));
+    }
+
+    // The engine keeps its DMX and telemetry loops running through an error
+    // and reports a count; show it on the Python badge so it is not missed.
+    let engineErrorsShown = "";
+    function engineErrorsOnTelemetry(errors) {
+      const badge = document.getElementById("pyBadge");
+      if (!badge || !errors || typeof errors !== "object") return;
+      const parts = Object.entries(errors).map(
+        ([loop, e]) => `${loop}: ${Number(e && e.count) || 0} errors, last ${String((e && e.last) || "")}`
+      );
+      const text = parts.join("\n");
+      if (!text || text === engineErrorsShown) return;
+      engineErrorsShown = text;
+      badge.textContent = "Python: Errors";
+      badge.className = "badge err";
+      badge.title = `Engine kept running but hit errors (see the engine console):\n${text}`;
     }
 
     function activateTab(tab, options = {}) {

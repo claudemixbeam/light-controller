@@ -1738,6 +1738,11 @@
     .stage-edit-bar button { padding: 3px 9px; font-size: 12px; }
     .stage-edit-bar button[aria-pressed="true"] { border-color: rgba(14, 165, 233, 0.6); color: #7dd3fc; }
     .stage-wrap.is-picking canvas { cursor: crosshair; }
+    #stage3dCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
+    #stage3dCanvas[hidden] { display: none; }
+    .stage-wrap.is-3d #stageCanvas { visibility: hidden; }
+    .stage3d-haze { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 4px; }
+    .stage3d-haze input { width: 90px; }
     .desk-panel .fader-col:has(.fader-input:focus-visible) { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .desk-panel .fader-col.is-keyboard-focus { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .faders-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2745,6 +2750,10 @@
               title="Top-down plan of the room in metres: drag the stage, hall, bars, podium and lights. Right-click for more.">
               <span class="toggle-dot" aria-hidden="true"></span><span>Edit stage</span>
             </button>
+            <button id="btnStage3d" class="backdrop-toggle" aria-pressed="false" onclick="setStage3d(!stage3d.on)"
+              title="3D view of the same plan: drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu.">
+              <span class="toggle-dot" aria-hidden="true"></span><span>3D view</span>
+            </button>
             <button id="btnStageBackdrop" class="backdrop-toggle" aria-pressed="true" onclick="setStageBackdrop(stageBackdrop === 'hall' ? 'plain' : 'hall')"
               title="Show or hide the Ubali hall room behind the stage preview">
               <span class="toggle-dot" aria-hidden="true"></span><span>Hall background</span>
@@ -2769,6 +2778,15 @@
           <div class="stage-main">
             <div class="stage-wrap" id="stageWrap">
               <canvas id="stageCanvas" aria-label="Live stage preview"></canvas>
+              <canvas id="stage3dCanvas" aria-label="3D stage preview" hidden></canvas>
+              <div id="stage3dBar" class="stage-edit-bar" role="group" aria-label="3D view" hidden>
+                <button type="button" onclick="stage3dSetView('front')" title="View from the back of the seats (or double-click)">Front</button>
+                <button type="button" onclick="stage3dSetView('top')" title="Look straight down on the plan">Top</button>
+                <button type="button" onclick="stage3dSetView('side')" title="View from the side of the hall">Side</button>
+                <label class="stage3d-haze" title="How much haze the beams show in">Haze
+                  <input id="stage3dHaze" type="range" min="5" max="100" value="55" oninput="stage3dSetHaze(this.value)" />
+                </label>
+              </div>
               <div id="stageEditBar" class="stage-edit-bar" role="group" aria-label="Stage editor" hidden>
                 <button id="stageEditUndo" type="button" onclick="stageEditUndo()" title="Undo the last stage edit (Ctrl+Z)" disabled>Undo</button>
                 <button type="button" onclick="stageEditFit()" title="Fit the whole room (or double-click empty floor). Scroll to zoom, drag empty floor to move.">Fit</button>
@@ -7544,6 +7562,10 @@
         drawStageEditor(now);
         return;
       }
+      if (stage3dActive()) {
+        stage3dDraw(now);
+        return;
+      }
       const drawStart = performance.now();
       const view = stageView;
       const ctx = stageCtx;
@@ -7931,6 +7953,604 @@
       }
     }
 
+    // ===== STAGE-3D: three.js view of the same plan (lazy loaded) =====
+    // Built from the stage editor / Aim room in metres, so every bar, light
+    // and landing point matches Edit stage. three.js (static/vendor/
+    // three-stage.min.js) loads only the first time 3D view is turned on.
+    // World: x metres to the right (seen from the audience), y metres up
+    // from the stage deck, z metres from the back wall towards the audience.
+    const STAGE3D_KEY = "lc.stage3d";
+    const STAGE3D_HAZE_KEY = "lc.stage3dHaze";
+    const STAGE3D_BEAM_HALF_DEG = 2.5;
+    const stage3d = {
+      on: (() => { try { return localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
+      haze: (() => {
+        try {
+          const v = Number(localStorage.getItem(STAGE3D_HAZE_KEY));
+          return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.55;
+        } catch (err) { return 0.55; }
+      })(),
+      T: null,
+      loading: null,
+      failed: "",
+      renderer: null,
+      scene: null,
+      camera: null,
+      controls: null,
+      room: null,
+      rig: null,
+      roomKey: "",
+      rigKey: "",
+      items: new Map(),
+      targets: [],
+      poolTex: null,
+      lastAt: 0,
+      down: null,
+      orbiting: false,
+      viewSet: false
+    };
+
+    function stage3dActive() {
+      return stage3d.on && !stageEdit.on && !stage3d.failed;
+    }
+
+    // Plan point -> world metres.
+    function stage3dPoint(u, v, y) {
+      const m = seUvToM(u, v);
+      return { x: m.xm, y, z: m.zm };
+    }
+
+    // Hall floor height (below the deck when the hall is on).
+    function stage3dHallFloorY() {
+      const hall = aimHallCfg();
+      return hall.enabled ? -Math.max(0, aimNumber(hall.stage_height_m, 1)) : 0;
+    }
+
+    // Moving head beam direction from live pan/tilt bytes: the same angles
+    // aimFloorPoint uses, kept as a 3D unit vector so a beam aimed into the
+    // air still shows. Tilt 0 = straight down.
+    function stage3dMoverDir(fx, pan, tilt) {
+      const cal = aimCalFor(fx);
+      let panDeg = (aimClamp(aimNumber(pan, 0), 0, 255) - cal.pan_center_byte) * (cal.pan_total_deg / 255);
+      if (cal.invert_pan) panDeg = -panDeg;
+      let tiltDeg = (cal.tilt_down_byte - aimClamp(aimNumber(tilt, 0), 0, 255)) * (cal.tilt_total_deg / 255);
+      if (cal.invert_tilt) tiltDeg = -tiltDeg;
+      const p = ((panDeg + cal.rotation_deg) * Math.PI) / 180;
+      const t = (tiltDeg * Math.PI) / 180;
+      return { x: Math.sin(p) * Math.sin(t), y: -Math.cos(t), z: Math.cos(p) * Math.sin(t) };
+    }
+
+    // Where a ray from o along unit d meets the deck, the hall floor or the
+    // back wall. floor: true when it lands on a floor (a pool is drawn).
+    function stage3dHit(o, d) {
+      const hall = aimHallCfg();
+      const floorY = stage3dHallFloorY();
+      let len = 30;
+      let floor = false;
+      if (d.y < -0.01) {
+        const tDeck = o.y / -d.y;
+        const px = o.x + d.x * tDeck;
+        const pz = o.z + d.z * tDeck;
+        const uv = seMToUv(px, pz);
+        if (!hall.enabled || aimOnStage(uv.u, uv.v)) {
+          len = tDeck;
+        } else {
+          len = (o.y - floorY) / -d.y;
+        }
+        floor = true;
+      }
+      if (d.z < -1e-6) {
+        const tWall = o.z / -d.z;
+        if (tWall < len) { len = tWall; floor = false; }
+      }
+      len = Math.max(0.2, Math.min(40, len));
+      return { len, floor, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
+    }
+
+    // One light's beam in world metres: origin, unit direction, length,
+    // half angle (degrees) and whether it ends on a floor.
+    function stage3dBeam(fx, pan, tilt) {
+      const head = aimPlanFor(fx);
+      const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
+      let d;
+      if (isMoverMode(fx.mode)) {
+        d = stage3dMoverDir(fx, pan, tilt);
+      } else {
+        // Fixed lights land where the stage editor says (set or default).
+        const land = seLandFor(fx) || seDefaultLand(fx);
+        const hall = aimHallCfg();
+        let y = aimFloorZ(land.u, land.v);
+        if (aimNearPodium(land.u, land.v)) y = -hall.stage_height_m + hall.podium_height_m;
+        const t = stage3dPoint(land.u, land.v, y);
+        const dx = t.x - o.x;
+        const dy = t.y - o.y;
+        const dz = t.z - o.z;
+        const n = Math.hypot(dx, dy, dz) || 1;
+        d = { x: dx / n, y: dy / n, z: dz / n };
+      }
+      const hit = stage3dHit(o, d);
+      const spread = Number(state.beam_spread || 68);
+      const half = isMoverMode(fx.mode) ? STAGE3D_BEAM_HALF_DEG : aimClamp(spread * 0.2, 5, 30);
+      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, half };
+    }
+
+    function stage3dRoomKey() {
+      return JSON.stringify([aimStageDims(), aimHallCfg()]);
+    }
+
+    function stage3dRigKey() {
+      return JSON.stringify([
+        aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
+        (state.trusses || []).map((t) => [t.id, t.depth_m, t.height_m, t.y]),
+        (state.fixtures || []).map((f) => [f.id, f.mode, f.truss_id, f.x, f.aim, f.locked])
+      ]);
+    }
+
+    // Soft round pool texture (white, tinted per light).
+    function stage3dPoolTexture(T) {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext("2d");
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.55, "rgba(255,255,255,0.55)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      const tex = new T.CanvasTexture(c);
+      tex.colorSpace = T.SRGBColorSpace;
+      return tex;
+    }
+
+    // Additive cone: bright at the lens, fading along its length, soft at
+    // the edges (view-angle falloff), so it reads as a beam in haze.
+    function stage3dBeamMaterial(T) {
+      return new T.ShaderMaterial({
+        uniforms: { uColor: { value: new T.Color(1, 1, 1) }, uAlpha: { value: 0 } },
+        vertexShader: `
+          varying float vAlong;
+          varying vec3 vN;
+          varying vec3 vV;
+          void main() {
+            vAlong = 1.0 - uv.y;
+            vN = normalize(normalMatrix * normal);
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vV = -mv.xyz;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uAlpha;
+          varying float vAlong;
+          varying vec3 vN;
+          varying vec3 vV;
+          void main() {
+            float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+            float fall = pow(1.0 - vAlong, 1.3);
+            gl_FragColor = vec4(uColor, uAlpha * edge * fall);
+          }`,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide
+      });
+    }
+
+    function stage3dLoad() {
+      if (stage3d.T) return Promise.resolve(stage3d.T);
+      if (!stage3d.loading) {
+        stage3d.loading = import("/vendor/three-stage.min.js")
+          .then((mod) => { stage3d.T = mod; return mod; })
+          .catch((err) => {
+            stage3d.loading = null;
+            stage3dFail("3D view could not load (" + (err && err.message ? err.message : "network") + ").");
+            throw err;
+          });
+      }
+      return stage3d.loading;
+    }
+
+    function stage3dFail(text) {
+      stage3d.failed = text;
+      setStage3d(false);
+      const hint = document.getElementById("stageHint");
+      if (hint) {
+        hint.textContent = text;
+        hint.hidden = false;
+        setTimeout(() => { if (hint.textContent === text) hint.hidden = true; }, 6000);
+      }
+    }
+
+    function stage3dInit() {
+      const T = stage3d.T;
+      const canvas = document.getElementById("stage3dCanvas");
+      if (!T || !canvas || stage3d.renderer) return !!stage3d.renderer;
+      let renderer;
+      try {
+        renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      } catch (err) {
+        stage3dFail("3D view needs WebGL, which this browser or GPU driver does not offer.");
+        return false;
+      }
+      renderer.setClearColor(0x050508, 1);
+      const scene = new T.Scene();
+      scene.add(new T.HemisphereLight(0xaab3c8, 0x101018, 1.6));
+      const camera = new T.PerspectiveCamera(50, 2, 0.1, 200);
+      const controls = new T.OrbitControls(camera, canvas);
+      controls.enableDamping = false;
+      controls.screenSpacePanning = true;
+      controls.maxPolarAngle = Math.PI * 0.495;
+      controls.minDistance = 1.5;
+      controls.maxDistance = 90;
+      // Left drag orbits, middle or Shift+left drag pans, wheel zooms.
+      // Right click stays free for the light menu.
+      controls.mouseButtons = { LEFT: T.MOUSE.ROTATE, MIDDLE: T.MOUSE.PAN, RIGHT: null };
+      controls.addEventListener("change", () => requestStageDraw());
+      controls.addEventListener("start", () => { stage3d.orbiting = true; });
+      controls.addEventListener("end", () => {
+        stage3d.orbiting = false;
+        canvas.style.cursor = "";
+      });
+      canvas.addEventListener("webglcontextlost", (e) => {
+        e.preventDefault();
+        stage3dFail("3D view stopped: the GPU dropped the drawing context. Turn 3D view on again to retry.");
+      });
+      stage3d.renderer = renderer;
+      stage3d.scene = scene;
+      stage3d.camera = camera;
+      stage3d.controls = controls;
+      stage3d.poolTex = stage3dPoolTexture(T);
+      stage3dInitPointer(canvas);
+      return true;
+    }
+
+    // Camera presets. front: from the back of the seats; top: plan; side.
+    function stage3dSetView(name) {
+      if (!stage3d.camera) return;
+      const room = seRoom();
+      const hallY = stage3dHallFloorY();
+      const zMid = room.zMax / 2;
+      let pos;
+      let target;
+      if (name === "top") {
+        pos = [0, Math.max(14, room.zMax * 1.15), zMid + 0.01];
+        target = [0, 0, zMid];
+      } else if (name === "side") {
+        pos = [room.xHalf + Math.max(6, room.D), 5, room.D * 0.9];
+        target = [0, 1.2, room.D * 0.8];
+      } else {
+        const back = room.on ? room.D + room.hall.front_m + room.hall.audience_m - 0.5 : room.D + Math.max(8, room.W);
+        pos = [0, hallY + 6.5, back];
+        target = [0, 0.8, room.D * 0.6];
+      }
+      stage3d.camera.position.set(pos[0], pos[1], pos[2]);
+      stage3d.controls.target.set(target[0], target[1], target[2]);
+      stage3d.controls.update();
+      stage3d.viewSet = true;
+      requestStageDraw();
+    }
+
+    function stage3dDispose(group) {
+      if (!group) return;
+      group.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material && !o.userData.sharedMat) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) m.dispose();
+        }
+      });
+      if (group.parent) group.parent.remove(group);
+    }
+
+    function stage3dBuildRoom() {
+      const T = stage3d.T;
+      stage3dDispose(stage3d.room);
+      const room = seRoom();
+      const g = new T.Group();
+      const floorY = stage3dHallFloorY();
+      const deckH = -floorY;
+      const halfW = room.on ? Math.max(room.W, room.hall.width_m) / 2 : room.xHalf + 4;
+      const depth = room.on ? room.D + room.hall.front_m + room.hall.audience_m : room.zMax + 6;
+      const mat = (hex) => new T.MeshLambertMaterial({ color: hex });
+
+      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(0x14151b));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, floorY - 0.001, depth / 2);
+      g.add(floor);
+
+      // Stage deck.
+      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(0x1c1d24));
+      deck.position.set(0, -Math.max(0.04, deckH) / 2, room.D / 2);
+      g.add(deck);
+      const edge = new T.LineSegments(
+        new T.EdgesGeometry(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D)),
+        new T.LineBasicMaterial({ color: 0x3a3d4a })
+      );
+      edge.position.copy(deck.position);
+      g.add(edge);
+
+      // Back wall and side walls (dark, so beams stay the brightest thing).
+      const wallH = 9;
+      const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(0x0b0c11));
+      back.position.set(0, floorY + wallH / 2, 0);
+      g.add(back);
+      if (room.on) {
+        for (const side of [-1, 1]) {
+          const wall = new T.Mesh(new T.PlaneGeometry(depth, wallH), mat(0x0a0b0f));
+          wall.rotation.y = -side * Math.PI / 2;
+          wall.position.set(side * halfW, floorY + wallH / 2, depth / 2);
+          g.add(wall);
+        }
+        // Seats: instanced chairs, aisle down the middle.
+        const rows = [];
+        const z0 = room.D + room.hall.front_m + 0.6;
+        for (let z = z0; z < room.D + room.hall.front_m + room.hall.audience_m - 0.4; z += 1.0) rows.push(z);
+        const xs = [];
+        for (let x = -halfW + 0.9; x < halfW - 0.9; x += 0.55) if (Math.abs(x) > 0.7) xs.push(x);
+        const chairs = new T.InstancedMesh(new T.BoxGeometry(0.44, 0.45, 0.44), mat(0x1a1b22), rows.length * xs.length);
+        const o = new T.Object3D();
+        let n = 0;
+        for (const z of rows) for (const x of xs) {
+          o.position.set(x, floorY + 0.225, z);
+          o.updateMatrix();
+          chairs.setMatrixAt(n++, o.matrix);
+        }
+        g.add(chairs);
+        // Podium.
+        const pod = aimPodiumUv();
+        const pp = stage3dPoint(pod.u, pod.v, 0);
+        const ph = Math.max(0.2, room.hall.podium_height_m);
+        const podium = new T.Mesh(
+          new T.CylinderGeometry(room.hall.podium_radius_m * 0.75, room.hall.podium_radius_m, ph, 24),
+          mat(0x2a2b33)
+        );
+        podium.position.set(pp.x, floorY + ph / 2, pp.z);
+        g.add(podium);
+      }
+      stage3d.scene.add(g);
+      stage3d.room = g;
+    }
+
+    function stage3dBuildRig() {
+      const T = stage3d.T;
+      stage3dDispose(stage3d.rig);
+      stage3d.items.clear();
+      stage3d.targets = [];
+      const g = new T.Group();
+      const room = seRoom();
+      const barMat = new T.MeshLambertMaterial({ color: 0x3b3e4a });
+      for (const t of state.trusses || []) {
+        const on = (state.fixtures || []).filter((f) => f.truss_id === t.id);
+        let u0 = 0;
+        let u1 = 1;
+        for (const f of on) { const u = aimPlanFor(f).u; u0 = Math.min(u0, u); u1 = Math.max(u1, u); }
+        const h = on.length ? Math.max(...on.map((f) => aimHeadHeight(f))) : aimInheritedHeight({ truss_id: t.id });
+        const z = aimTrussPlanV(t) * room.D;
+        const len = (u1 - u0) * room.W + 0.6;
+        const bar = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, len, 8), barMat);
+        bar.rotation.z = Math.PI / 2;
+        bar.position.set(((u0 + u1) / 2 - 0.5) * room.W, h + 0.32, z);
+        g.add(bar);
+      }
+
+      const bodyMat = new T.MeshLambertMaterial({ color: 0x2c2f3a });
+      const selMat = new T.MeshLambertMaterial({ color: 0x0ea5e9 });
+      const parGeo = new T.CylinderGeometry(0.13, 0.11, 0.24, 16);
+      const canGeo = new T.CylinderGeometry(0.1, 0.1, 0.42, 16);
+      const headGeo = new T.BoxGeometry(0.26, 0.3, 0.26);
+      const yokeGeo = new T.BoxGeometry(0.34, 0.08, 0.2);
+      const lensGeo = new T.CircleGeometry(1, 20);
+      const coneGeo = new T.ConeGeometry(1, 1, 40, 1, true);
+      coneGeo.translate(0, -0.5, 0); // apex at the origin, opening down -y
+      const poolGeo = new T.PlaneGeometry(1, 1);
+      const hitGeo = new T.SphereGeometry(0.3, 8, 6);
+      const hitMat = new T.MeshBasicMaterial({ visible: false });
+      for (const fx of state.fixtures || []) {
+        const head = aimPlanFor(fx);
+        const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
+        const mover = isMoverMode(fx.mode);
+        const root = new T.Group();
+        root.position.set(o.x, o.y, o.z);
+        if (mover) {
+          const yoke = new T.Mesh(yokeGeo, bodyMat);
+          yoke.position.y = 0.26;
+          yoke.userData.sharedMat = true;
+          root.add(yoke);
+        }
+        // aim group: its -y axis points along the beam.
+        const aim = new T.Group();
+        const body = new T.Mesh(mover ? headGeo : isDimmerMode(fx.mode) ? canGeo : parGeo, bodyMat);
+        body.userData.sharedMat = true;
+        const bodyLen = mover ? 0.3 : isDimmerMode(fx.mode) ? 0.42 : 0.24;
+        body.position.y = bodyLen / 2;
+        aim.add(body);
+        const lensR = mover ? 0.09 : isDimmerMode(fx.mode) ? 0.085 : 0.11;
+        const lens = new T.Mesh(lensGeo, new T.MeshBasicMaterial({ color: 0x14141a }));
+        lens.scale.set(lensR, lensR, lensR);
+        lens.rotation.x = Math.PI / 2;
+        lens.position.y = -0.002;
+        aim.add(lens);
+        root.add(aim);
+        const hit = new T.Mesh(hitGeo, hitMat);
+        hit.userData = { fxId: fx.id, sharedMat: true };
+        root.add(hit);
+        stage3d.targets.push(hit);
+
+        const beam = new T.Mesh(coneGeo, stage3dBeamMaterial(T));
+        beam.frustumCulled = false;
+        beam.renderOrder = 2;
+        const poolRoot = new T.Group();
+        const pool = new T.Mesh(poolGeo, new T.MeshBasicMaterial({
+          map: stage3d.poolTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0
+        }));
+        pool.rotation.x = -Math.PI / 2;
+        pool.renderOrder = 1;
+        poolRoot.add(pool);
+        g.add(root, beam, poolRoot);
+        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, bodyMat, selMat });
+      }
+      stage3d.scene.add(g);
+      stage3d.rig = g;
+    }
+
+    function stage3dResize(canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      const quality = effectiveStageQuality();
+      const dpr = Math.min(window.devicePixelRatio || 1, quality === "low" ? 1 : quality === "high" ? 2 : 1.5);
+      const r = stage3d.renderer;
+      if (r.getPixelRatio() !== dpr) r.setPixelRatio(dpr);
+      const size = r.getSize(new stage3d.T.Vector2());
+      if (size.x !== w || size.y !== h) {
+        r.setSize(w, h, false);
+        stage3d.camera.aspect = w / h;
+        stage3d.camera.updateProjectionMatrix();
+      }
+    }
+
+    const stage3dDown = { x: 0, y: -1, z: 0 };
+    function stage3dDraw(now) {
+      const canvas = document.getElementById("stage3dCanvas");
+      if (!canvas) return;
+      if (!stage3d.T) {
+        stage3dLoad().then(() => requestStageDraw()).catch(() => {});
+        return;
+      }
+      if (!stage3dInit()) return;
+      const T = stage3d.T;
+      stage3dResize(canvas);
+      const roomKey = stage3dRoomKey();
+      if (roomKey !== stage3d.roomKey) { stage3dBuildRoom(); stage3d.roomKey = roomKey; }
+      const rigKey = stage3dRigKey();
+      if (rigKey !== stage3d.rigKey) { stage3dBuildRig(); stage3d.rigKey = rigKey; }
+      if (!stage3d.viewSet) stage3dSetView("front");
+
+      const dt = stage3d.lastAt > 0 ? Math.min(100, now - stage3d.lastAt) : 16;
+      stage3d.lastAt = now;
+      const fixtures = state.fixtures || [];
+      // Additive beams from a big rig burn out: scale down as it grows.
+      const crowd = Math.min(1, Math.sqrt(12 / Math.max(1, fixtures.length)));
+      const dir = new T.Vector3();
+      const down = new T.Vector3(stage3dDown.x, stage3dDown.y, stage3dDown.z);
+      for (const fx of fixtures) {
+        const it = stage3d.items.get(fx.id);
+        if (!it) continue;
+        const live = getFixtureTelemetry(fx);
+        let pan = live.pan;
+        let tilt = live.tilt;
+        if (isMoverMode(fx.mode)) {
+          const eased = stageSmoothedPanTilt(fx, pan, tilt, dt);
+          pan = eased.pan;
+          tilt = eased.tilt;
+        }
+        const b = stage3dBeam(fx, pan, tilt);
+        dir.set(b.d.x, b.d.y, b.d.z);
+        it.aim.quaternion.setFromUnitVectors(down, dir);
+        it.body.material = fx.id === selectedFixtureId ? it.selMat : it.bodyMat;
+        const on = live.intensity > 0.01;
+        if (on) it.lens.material.color.setRGB(
+          Math.min(1, (live.r + 50) / 255), Math.min(1, (live.g + 50) / 255), Math.min(1, (live.b + 50) / 255), T.SRGBColorSpace);
+        else it.lens.material.color.setHex(0x14141a);
+
+        it.beam.visible = on;
+        it.poolRoot.visible = on && b.floor;
+        if (!on) continue;
+        const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
+        it.beam.position.set(b.o.x, b.o.y, b.o.z);
+        it.beam.quaternion.setFromUnitVectors(down, dir);
+        it.beam.scale.set(radius, b.len, radius);
+        const u = it.beam.material.uniforms;
+        u.uColor.value.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
+        u.uAlpha.value = Math.min(1, live.intensity * stage3d.haze * crowd * 0.55 / Math.max(1, radius * 0.7));
+        if (b.floor) {
+          const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
+          it.poolRoot.position.set(b.end.x, b.end.y + 0.01, b.end.z);
+          it.poolRoot.rotation.y = Math.atan2(b.d.x, b.d.z);
+          it.poolRoot.scale.set(radius * 2.4, 1, radius * 2.4 * stretch);
+          it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
+          it.pool.material.opacity = Math.min(1, live.intensity * 0.6 * crowd);
+        }
+      }
+      stage3d.renderer.render(stage3d.scene, stage3d.camera);
+    }
+
+    function stage3dFixtureAt(e, canvas) {
+      if (!stage3d.camera || !stage3d.targets.length) return null;
+      const T = stage3d.T;
+      const rect = canvas.getBoundingClientRect();
+      const p = new T.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const ray = new T.Raycaster();
+      ray.setFromCamera(p, stage3d.camera);
+      const hits = ray.intersectObjects(stage3d.targets, false);
+      return hits.length ? seFixtureById(hits[0].object.userData.fxId) : null;
+    }
+
+    function stage3dInitPointer(canvas) {
+      canvas.addEventListener("pointerdown", (e) => {
+        stage3d.down = { x: e.clientX, y: e.clientY, button: e.button };
+        if (e.button === 0) canvas.style.cursor = "grabbing";
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (stage3d.orbiting || e.buttons) return;
+        const fx = stage3dFixtureAt(e, canvas);
+        canvas.style.cursor = fx ? "pointer" : "";
+      });
+      canvas.addEventListener("pointerup", (e) => {
+        const d = stage3d.down;
+        stage3d.down = null;
+        canvas.style.cursor = "";
+        if (!d || d.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+        // A click (not a drag): pick a light, or clear the selection.
+        const fx = stage3dFixtureAt(e, canvas);
+        if (fx) { selectFixture(fx); requestStageDraw(); } else deselectFixture();
+      });
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const fx = stage3dFixtureAt(e, canvas);
+        if (!fx) { closeStageContextMenu(); return; }
+        if (fx.id !== selectedFixtureId) selectFixture(fx);
+        requestStageDraw();
+        openStageContextMenu(fx, e.clientX, e.clientY);
+      });
+      canvas.addEventListener("dblclick", () => stage3dSetView("front"));
+    }
+
+    function setStage3d(on) {
+      stage3d.on = !!on;
+      if (stage3d.on) stage3d.failed = "";
+      try { localStorage.setItem(STAGE3D_KEY, stage3d.on ? "1" : "0"); } catch (err) {}
+      if (stage3d.on && stageEdit.on) setStageEditor(false);
+      stage3dSyncUi();
+      if (stage3d.on) stage3dLoad().then(() => requestStageDraw()).catch(() => {});
+      requestStageDraw();
+    }
+
+    function stage3dSetHaze(value) {
+      stage3d.haze = aimClamp(Number(value) / 100, 0.05, 1);
+      try { localStorage.setItem(STAGE3D_HAZE_KEY, String(stage3d.haze)); } catch (err) {}
+      requestStageDraw();
+    }
+
+    function stage3dSyncUi() {
+      const active = stage3dActive();
+      const btn = document.getElementById("btnStage3d");
+      if (btn) btn.setAttribute("aria-pressed", stage3d.on ? "true" : "false");
+      const canvas = document.getElementById("stage3dCanvas");
+      if (canvas) canvas.hidden = !active;
+      const bar = document.getElementById("stage3dBar");
+      if (bar) bar.hidden = !active;
+      const wrap = document.getElementById("stageWrap");
+      if (wrap) wrap.classList.toggle("is-3d", active);
+      const haze = document.getElementById("stage3dHaze");
+      if (haze) haze.value = String(Math.round(stage3d.haze * 100));
+    }
+    // ===== STAGE-3D END =====
+
     function stageAllowed() {
       return !PAGE_FADERS_MODE && activeTab === "stage" && !document.hidden;
     }
@@ -8160,6 +8780,7 @@
       canvas.addEventListener("pointerup", endDrag);
       canvas.addEventListener("pointercancel", endDrag);
       initStageEditor(canvas);
+      stage3dSyncUi();
 
       measureStage(true);
       startStageLoop();
@@ -8397,6 +9018,11 @@
     function setStageEditor(on) {
       stageEdit.on = !!on;
       try { localStorage.setItem(STAGE_EDIT_KEY, stageEdit.on ? "1" : "0"); } catch (err) {}
+      // The plan editor is 2D: editing turns the 3D view off.
+      if (stageEdit.on && stage3d.on) {
+        stage3d.on = false;
+        try { localStorage.setItem(STAGE3D_KEY, "0"); } catch (err) {}
+      }
       stageEdit.drag = null;
       const canvas = document.getElementById("stageCanvas");
       if (canvas) canvas.style.cursor = "";
@@ -8420,6 +9046,7 @@
         wrap.classList.toggle("is-picking", !!stageEdit.pick);
       }
       seSyncHint();
+      stage3dSyncUi();
     }
 
     function seSyncHint() {
@@ -16551,6 +17178,7 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],

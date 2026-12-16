@@ -20,6 +20,7 @@ STATIC_DIR = BASE_DIR / "static"
 VENDOR_FILES = {
     "litegraph.min.js": "text/javascript",
     "litegraph.css": "text/css",
+    "three-stage.min.js": "text/javascript",
 }
 
 

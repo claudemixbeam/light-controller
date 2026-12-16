@@ -49,12 +49,13 @@ const names = [
   "seRotatedLand", "seSetRotation", "seDefaultLand", "fixtureFocus", "getFixtureYNorm",
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
-  "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium"
+  "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
-  "const STAGE_VH = 600; const stageFixedAngles = new Map();",
+  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5;",
   ...names.map(extractFunction)
 ].join("\n");
 
@@ -168,6 +169,31 @@ test("hall view to scale: fixed lights lean the same way as in the plan", () => 
   }
   state.fixtures = [];
   env.setBackdrop("plain");
+});
+
+test("3D beams land where the plan says", () => {
+  // Moving head: the 3D ray meets the floor at aimFloorPoint's spot.
+  for (const rot of [0, 45, -120]) {
+    const fx = mover({ rotation_deg: rot });
+    const raw = env.aimBytesRaw(fx, { u: 0.65, v: 0.7 }, 0);
+    const beam = env.stage3dBeam(fx, raw.pan, raw.tilt);
+    const spot = env.aimFloorPoint(fx, raw.pan, raw.tilt);
+    const want = env.stage3dPoint(spot.u, spot.v, 0);
+    assert.ok(beam.floor, "mover hits the floor");
+    near(beam.end.x, want.x, 0.05, `mover x at ${rot}`);
+    near(beam.end.z, want.z, 0.05, `mover z at ${rot}`);
+    near(beam.end.y, 0, 1e-6, "on the deck");
+  }
+  // Fixed light: aimed at its stage editor landing, on the hall floor.
+  const fx = par({ land: { u: 0.3, v: 1.3 } });
+  const beam = env.stage3dBeam(fx, 0, 0);
+  const want = env.stage3dPoint(0.3, 1.3, -1);
+  near(beam.end.x, want.x, 1e-6, "par x");
+  near(beam.end.z, want.z, 1e-6, "par z");
+  near(beam.end.y, -1, 1e-6, "hall floor below the deck");
+  // Tilted up into the air: no floor, beam still drawn.
+  const up = env.stage3dHit({ x: 0, y: 4, z: 3 }, { x: 0, y: 0.5, z: Math.sqrt(0.75) });
+  assert.strictEqual(up.floor, false);
 });
 
 console.log(`\n${passed} passed`);

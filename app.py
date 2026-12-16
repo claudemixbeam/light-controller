@@ -601,6 +601,21 @@ def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | No
     return shape_envelope_curve(strength * math.exp(-age / max(1e-3, tau)), curve)
 
 
+def active_beat_clock() -> tuple | None:
+    """Tap tempo when set (a hand-set grid always flashes), else the detected clock."""
+    tap = state.tap
+    if tap.active:
+        return (
+            tap.anchor,
+            tap.period,
+            0.95,
+            kick_release_tau(state.beat_decay),
+            state.decay_curve,
+            None,
+        )
+    return state.beat_clock
+
+
 def clock_next_show_time(clock: tuple | None, t: float, offset: float) -> float | None:
     """When the next clock beat should be on stage (wall time), or None."""
     if clock is None or clock[5] is not None:
@@ -1304,6 +1319,9 @@ class RigState:
         # Locked beat clock for the engine: (next_beat, period, strength,
         # tau, curve), or None while it is not locked. Replaced atomically.
         self.beat_clock: tuple | None = None
+        # Tap tempo (T key / Tap button): while set it replaces the detected
+        # clock for kick flashes.
+        self.tap = beatclock.TapTempo()
         self.beat_bpm: float | None = None
         # "locked" (flashes on the grid), "hold" (breakdown, grid kept) or "".
         self.beat_lock: str = ""
@@ -3348,7 +3366,7 @@ async def dmx_loop() -> None:
             now = time.monotonic()
             # Locked beat clock: the Kick value comes from the grid at this exact
             # frame time (the audio thread only updates it every hop).
-            clock_value = clock_beat_value(state.beat_clock, now, beat_clock_offset())
+            clock_value = clock_beat_value(active_beat_clock(), now, beat_clock_offset())
             if clock_value is not None:
                 state.beat = clock_value
             aim_dt = max(0.0, min(0.25, now - last_aim_at))
@@ -3428,7 +3446,7 @@ async def dmx_loop() -> None:
 
         # Put a frame exactly on the next clock beat, so the flash timing
         # does not depend on where the beat falls between two frames.
-        beat_at = clock_next_show_time(state.beat_clock, now, beat_clock_offset())
+        beat_at = clock_next_show_time(active_beat_clock(), now, beat_clock_offset())
         # A beat just after the next regular frame stretches this wait a
         # little instead (frames never come closer than the minimum gap).
         if (
@@ -3504,6 +3522,7 @@ async def telemetry_loop() -> None:
                 "bpm": round(state.beat_bpm, 1)
                 if state.audio_enabled and state.beat_lock and state.beat_bpm
                 else None,
+                "tap_bpm": round(state.tap.bpm, 1) if state.tap.active else None,
                 "nodes_enabled": state.nodes.enabled,
                 "nodes_fault": state.nodes.fault,
                 "nodes_guard": state.nodes.guard_active,
@@ -4673,6 +4692,22 @@ async def dashboard_ws(ws: WebSocket):
                     await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
                     if result.get("ok"):
                         await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype in ("tap_tempo", "set_tap_bpm", "clear_tap_tempo"):
+                    if mtype == "tap_tempo":
+                        state.tap.tap(time.monotonic())
+                    elif mtype == "set_tap_bpm":
+                        try:
+                            bpm = float(msg.get("bpm"))
+                        except (TypeError, ValueError):
+                            bpm = 0.0
+                        if not math.isfinite(bpm) or not state.tap.set_bpm(bpm, time.monotonic()):
+                            await ws.send_text(json.dumps({
+                                "type": "error",
+                                "error": f"Tempo must be {beatclock.TAP_MIN_BPM:.0f}-{beatclock.TAP_MAX_BPM:.0f} BPM",
+                            }))
+                    else:
+                        state.tap.clear()
 
                 elif mtype == "delete_preset":
                     name = str(msg.get("name", ""))

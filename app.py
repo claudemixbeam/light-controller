@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import aim
+import channel_copy
 import audio_bands
 import audio_ml
 import beatclock
@@ -1149,6 +1150,12 @@ class RigState:
         self.protected_channels: list[dict[str, Any]] = []
         self.protected_channels_version: int = 0
 
+        # Channel Copy (Desk): {"from": 8, "to": 7} sends channel 8's final
+        # value to channel 7 too. copy_sources is the {target: source} map
+        # the DMX loop uses.
+        self.channel_copies: list[dict[str, int]] = []
+        self.copy_sources: dict[int, int] = {}
+
         # Spectrum subscription and the latest immutable bins. The audio
         # thread replaces the tuple in one assignment; nothing mutates it.
         self.spectrum_wanted: bool = False
@@ -1225,6 +1232,18 @@ class RigState:
             self.protected_channels
         )
         self.protected_channels_version += 1
+
+    def set_channel_copies(self, copies: list[dict[str, int]]) -> dict[int, int]:
+        """Replace the copy list (callers pass normalized entries).
+
+        Returns the previous {target: source} map so the caller can release
+        targets that stopped copying.
+        """
+        old = self.copy_sources
+        self.channel_copies = [dict(c) for c in copies]
+        self.copy_sources = channel_copy.source_map(self.channel_copies)
+        self.config["channel_copies"] = copy.deepcopy(self.channel_copies)
+        return old
 
     def replace_fixtures(self, fixtures: list[dict[str, Any]]) -> None:
         """Swap the fixture list and drop state for channels it no longer uses.
@@ -1325,6 +1344,7 @@ class RigState:
         cfg["output"] = output_cfg
         output_cfg["protected_channels"] = copy.deepcopy(self.protected_channels)
         self.protected_channels_version += 1
+        self.set_channel_copies(channel_copy.normalize(cfg.get("channel_copies")))
 
         self.sample_rate: int = int(finite_float(audio.get("sample_rate", 48000), 48000))
         self.block_size: int = int(finite_float(audio.get("block_size", 1024), 1024))
@@ -1455,6 +1475,7 @@ class RigState:
         self.config.setdefault("output", {})["protected_channels"] = copy.deepcopy(
             self.protected_channels
         )
+        self.config["channel_copies"] = copy.deepcopy(self.channel_copies)
         if not write_to_disk:
             return
         CONFIG_FILE.write_text(json.dumps(self.config, indent=2), encoding="utf-8")
@@ -3137,6 +3158,11 @@ async def dmx_loop() -> None:
             updates = apply_all_white(
                 updates, state.fixtures, state.white_universes
             )
+            # Channel Copy runs after every writer so a target always equals
+            # its source's final value. Protected channels still win below.
+            updates = channel_copy.apply(
+                updates, state.copy_sources, state.channels
+            )
             # Protected holds ride every frame so they survive reconnects and
             # are enforced even when no writer touches the channel. The final
             # authority is still the choke point inside set_channels.
@@ -3384,6 +3410,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "all_white": sorted(state.white_universes),
         "protected_channels": state.protected_channels,
         "protected_keys": sorted(qlc.protected_map()),
+        "channel_copies": state.channel_copies,
         "audio_mode": state.audio_mode,
         "beat_sensitivity": state.beat_sensitivity,
         "attack_rate": state.attack_rate,
@@ -3760,6 +3787,20 @@ async def apply_protected_channel_entries(raw: Any) -> bool:
     return True
 
 
+async def apply_channel_copies(copies: list[dict[str, int]]) -> None:
+    """Install a validated copy list, save it, and release removed targets."""
+    old = state.set_channel_copies(copies)
+    state.persist_runtime_to_config()
+    manual = {
+        (universe - 1) * 512 + channel: value
+        for (universe, channel), value in state.manual_channels.items()
+    }
+    frame = channel_copy.release_frame(old, state.copy_sources, manual)
+    if frame:
+        async with qlc.frame_lock:
+            await qlc.set_channels(frame)
+
+
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
     state.set_audio_enabled(False, blackout=True)
@@ -4086,6 +4127,19 @@ async def dashboard_ws(ws: WebSocket):
                         "ok": True,
                         "error": None,
                     }))
+                await ui_hub.broadcast(get_full_snapshot())
+
+            elif mtype == "set_channel_copies":
+                copies, error = channel_copy.validate(msg.get("copies"))
+                if copies is None:
+                    await ws.send_text(json.dumps({
+                        "type": "channel_copies_result", "ok": False, "error": error,
+                    }))
+                    continue
+                await apply_channel_copies(copies)
+                await ws.send_text(json.dumps({
+                    "type": "channel_copies_result", "ok": True, "error": None,
+                }))
                 await ui_hub.broadcast(get_full_snapshot())
 
             elif mtype == "toggle_function":

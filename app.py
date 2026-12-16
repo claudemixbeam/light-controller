@@ -389,8 +389,53 @@ def normalize_fixtures(raw_fixtures: list[Any], trusses: list[dict[str, Any]] | 
         focus = str(item.get("focus") or "").lower()
         if focus in FIXTURE_FOCUS_TARGETS:
             fixture["focus"] = focus
+        # Stage editor: plan yaw, where the beam lands, and the edit lock.
+        rotation = item.get("rotation_deg")
+        if isinstance(rotation, (int, float)) and not isinstance(rotation, bool) and math.isfinite(rotation):
+            fixture["rotation_deg"] = round(aim.wrap_deg(float(rotation)), 2)
+        land = normalize_land(item.get("land"))
+        if land is not None:
+            fixture["land"] = land
+        if item.get("locked") is True:
+            fixture["locked"] = True
         normalized.append(fixture)
     return normalized
+
+
+def normalize_land(raw: Any) -> dict[str, float] | None:
+    """Plan point (Aim u/v) where a light's beam lands, or None."""
+    if not isinstance(raw, dict):
+        return None
+    u = raw.get("u")
+    v = raw.get("v")
+    if not all(isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n) for n in (u, v)):
+        return None
+    return {
+        "u": round(max(aim.PLAN_U_MIN, min(aim.PLAN_U_MAX, float(u))), 4),
+        "v": round(max(0.0, min(aim.PLAN_V_MAX, float(v))), 4),
+    }
+
+
+def mover_home_bytes(fx: dict[str, Any]) -> tuple[float, float] | None:
+    """Pan/tilt bytes that put a moving head's beam on its ``land`` point.
+
+    The engine sweeps around this home instead of the fixed 128/140 centre,
+    so a head set in the stage editor plays its moves where it was focused.
+    """
+    land = fx.get("land")
+    if not isinstance(land, dict):
+        return None
+    try:
+        cfg = state.aim_config
+        head = aim.plan_position(fx, state.trusses, cfg)
+        height = aim.head_height_m(fx, state.trusses, cfg)
+        u, v = float(land["u"]), float(land["v"])
+        return aim.aim_bytes(
+            head, (u, v), aim.fixture_calibration(fx), cfg, height,
+            aim.floor_z_m(cfg, u, v),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def write_json_atomic(path: Path, data: Any) -> None:
@@ -2887,16 +2932,29 @@ def current_look_values(
             energy = mh_raw_energy()
         bass = state.bass if state.mh_bass is None else state.mh_bass
         direction = 1 if index % 2 == 0 else -1
-        pan = int(128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1))
-        tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20)
-        pan_byte = max(0, min(255, pan))
-        tilt_byte = max(0, min(255, tilt))
-        if "pan_fine" in profile.roles or "tilt_fine" in profile.roles:
-            # 16-bit heads: keep the fraction so the fine channel moves too.
-            pan_f = 128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1)
-            tilt_f = 140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20
+        home = mover_home_bytes(fx)
+        if home is not None:
+            # Sweep around the stage editor's landing point instead of the
+            # fixed 128/140 centre (heads with no landing keep the old moves).
+            home_pan, home_tilt = home
+            pan_f = home_pan + 0.35 * direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1)
+            tilt_f = home_tilt + 0.35 * state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 8
             pan_byte = max(0.0, min(255.0, pan_f))
             tilt_byte = max(0.0, min(255.0, tilt_f))
+            if not ("pan_fine" in profile.roles or "tilt_fine" in profile.roles):
+                pan_byte = int(round(pan_byte))
+                tilt_byte = int(round(tilt_byte))
+        else:
+            pan = int(128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1))
+            tilt = int(140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20)
+            pan_byte = max(0, min(255, pan))
+            tilt_byte = max(0, min(255, tilt))
+            if "pan_fine" in profile.roles or "tilt_fine" in profile.roles:
+                # 16-bit heads: keep the fraction so the fine channel moves too.
+                pan_f = 128 + direction * state.mh_pan_range * energy * math.sin(phase + index * 1.1)
+                tilt_f = 140 + state.mh_tilt_range * math.cos(phase * 0.7 + index * 0.85) - bass * 20
+                pan_byte = max(0.0, min(255.0, pan_f))
+                tilt_byte = max(0.0, min(255.0, tilt_f))
 
     return (
         dim / 255.0,
@@ -3675,7 +3733,7 @@ def aim_calibrate_reply(msg: dict[str, Any]) -> dict[str, Any]:
     result = aim.solve_scales(
         head,
         state.aim_config,
-        aim.normalize_calibration(fixture.get("aim")),
+        aim.fixture_calibration(fixture),
         (msg.get("target_u"), msg.get("target_v")),
         (msg.get("observed_u"), msg.get("observed_v")),
         height,

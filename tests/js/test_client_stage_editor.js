@@ -1,0 +1,138 @@
+/*
+ * Stage editor client tests: rotation in the Aim math, rotating a fixed
+ * light around its throw, and the live-view floor inverse.
+ *
+ * Run: node test_client_stage_editor.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const html = fs.readFileSync(path.join(__dirname, "..", "..", "static", "index.html"), "utf8");
+
+function extractFunction(name) {
+  const start = html.indexOf(`function ${name}(`);
+  if (start < 0) throw new Error(`function ${name} not found`);
+  const open = html.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < html.length; i++) {
+    if (html[i] === "{") depth++;
+    else if (html[i] === "}") {
+      depth--;
+      if (depth === 0) return html.slice(start, i + 1);
+    }
+  }
+  throw new Error(`unbalanced braces in ${name}`);
+}
+
+function extractConst(name) {
+  const start = html.indexOf(`const ${name} = {`);
+  if (start < 0) throw new Error(`const ${name} not found`);
+  const open = html.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < html.length; i++) {
+    if (html[i] === "{") depth++;
+    else if (html[i] === "}") {
+      depth--;
+      if (depth === 0) return html.slice(start, i + 1) + ";";
+    }
+  }
+  throw new Error(`unbalanced braces in ${name}`);
+}
+
+const names = [
+  "aimClamp", "aimNumber", "aimOptionalHeight", "aimHallCfg", "aimStageDims", "aimTargetBounds",
+  "aimPodiumUv", "aimOnStage", "aimFloorZ", "aimCalFor", "aimWrapDeg", "aimTrussFor", "aimTrussPlanV",
+  "aimPlanFor", "aimInheritedHeight", "aimHeadHeight", "aimBytesRaw", "aimFloorPoint",
+  "seWrap", "seUvToM", "seMToUv", "seClampLand", "seLandFor", "seAngleTo", "seFacing", "seSnapAngle",
+  "seRotatedLand", "seSetRotation", "seDefaultLand", "fixtureFocus", "getFixtureYNorm",
+  "stageFloorPoint", "stageFloorInverse", "hallFloorPoint"
+];
+const src = [
+  extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
+  "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
+  ...names.map(extractFunction)
+].join("\n");
+
+const state = {
+  trusses: [{ id: "back", label: "Back", y: 0.1, depth_m: 0.8 }, { id: "foh", label: "FOH", y: 0.5, depth_m: 9 }],
+  fixtures: []
+};
+const stageEdit = { pick: null };
+let stageBackdrop = "plain";
+function isMoverMode(mode) { return mode === "MOVING"; }
+
+const env = new Function("state", "stageEdit", "isMoverMode", "getStageBackdrop", `
+  let stageBackdrop = getStageBackdrop();
+  ${src}
+  const aimUi = { cfg: { ...AIM_CONFIG_DEFAULTS, hall: { ...AIM_HALL_DEFAULTS, enabled: true } } };
+  return { aimUi, ${names.join(", ")}, setBackdrop(v) { stageBackdrop = v; } };
+`)(state, stageEdit, isMoverMode, () => stageBackdrop);
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log(`ok - ${name}`);
+}
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
+
+const mover = (extra = {}) => ({ id: "m", label: "Beam", mode: "MOVING", truss_id: "back", x: 0.3, ...extra });
+const par = (extra = {}) => ({ id: "p", label: "Par", mode: "LEDPAR", truss_id: "foh", x: 0.4, ...extra });
+
+test("rotation 0 keeps the old pan", () => {
+  const a = env.aimBytesRaw(mover(), { u: 0.7, v: 0.8 }, 0);
+  const b = env.aimBytesRaw(mover({ rotation_deg: 0 }), { u: 0.7, v: 0.8 }, 0);
+  assert.deepStrictEqual(a, b);
+});
+
+test("rotation shifts pan by its angle", () => {
+  const a = env.aimBytesRaw(mover(), { u: 0.7, v: 0.8 }, 0);
+  const b = env.aimBytesRaw(mover({ rotation_deg: 30 }), { u: 0.7, v: 0.8 }, 0);
+  near(a.pan - b.pan, 30 / (540 / 255), 1e-9, "pan offset");
+  near(a.tilt, b.tilt, 1e-9, "tilt");
+});
+
+test("rotated head round-trips through aimFloorPoint", () => {
+  for (const rot of [-150, -45, 0, 60, 179]) {
+    const fx = mover({ rotation_deg: rot });
+    const raw = env.aimBytesRaw(fx, { u: 0.55, v: 0.7 }, 0);
+    const hit = env.aimFloorPoint(fx, raw.pan, raw.tilt);
+    near(hit.u, 0.55, 0.01, `u at ${rot}`);
+    near(hit.v, 0.7, 0.01, `v at ${rot}`);
+  }
+});
+
+test("turning a fixed light keeps its throw", () => {
+  const fx = par({ land: { u: 0.4, v: 1.2 } });
+  const head = env.seUvToM(env.aimPlanFor(fx).u, env.aimPlanFor(fx).v);
+  const before = env.seUvToM(fx.land.u, fx.land.v);
+  const dist = Math.hypot(before.xm - head.xm, before.zm - head.zm);
+  env.seSetRotation(fx, env.seFacing(fx) + 45);
+  const after = env.seUvToM(fx.land.u, fx.land.v);
+  near(Math.hypot(after.xm - head.xm, after.zm - head.zm), dist, 0.01, "throw");
+  near(env.seFacing(fx), fx.rotation_deg, 0.2, "facing follows land");
+});
+
+test("turning a mover changes its mount, not its landing", () => {
+  const fx = mover({ land: { u: 0.5, v: 0.5 } });
+  env.seSetRotation(fx, 200);
+  assert.strictEqual(fx.rotation_deg, -160);
+  assert.deepStrictEqual(fx.land, { u: 0.5, v: 0.5 });
+});
+
+test("live view click maps back to the floor point", () => {
+  for (const backdrop of ["plain", "hall"]) {
+    env.setBackdrop(backdrop);
+    for (const [u, v] of [[0.2, 0.3], [0.5, 0.9], [0.8, 1.4], [-0.3, 2.0]]) {
+      const p = env.stageFloorPoint(u, v, 1200, 600);
+      const back = env.stageFloorInverse(p.x, p.y, 1200, 600);
+      const again = env.stageFloorPoint(back.u, back.v, 1200, 600);
+      near(again.x, p.x, 1.5, `${backdrop} x`);
+      near(again.y, p.y, 1.5, `${backdrop} y`);
+    }
+  }
+});
+
+console.log(`\n${passed} passed`);

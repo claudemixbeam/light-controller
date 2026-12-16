@@ -47,6 +47,8 @@ datas += [(str(ROOT / name), ".") for name in SCRIPT_NAMES if (ROOT / name).is_f
 # Every root module, found by glob: a hand-kept list missed new ones (aim,
 # looks, universe_io, channel_copy).
 hiddenimports = [Path(name).stem for name in SCRIPT_NAMES if name != "setup_ml.py"] + [
+    # app.py imports segno only when a QR code is drawn.
+    "segno",
     # uvicorn picks these by string, so static analysis cannot see them.
     "uvicorn.logging",
     "uvicorn.loops",

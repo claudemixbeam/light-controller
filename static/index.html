@@ -4624,7 +4624,12 @@
           aimRenderCalibration();
           if (state.fixtures.length > 0) {
             const sel = state.fixtures.find(f => f.id === selectedFixtureId) || state.fixtures[0];
-            syncTesterFromFixture(sel);
+            // Every snapshot (a saved copy, protected channel, preset...)
+            // lands here. Only follow the light's universe when the light or
+            // its universe changed, else the Desk jumped to that universe.
+            const selKey = `${sel.id}|${Number(sel.universe) || 1}`;
+            syncTesterFromFixture(sel, selKey === lastSnapshotFixtureKey);
+            lastSnapshotFixtureKey = selKey;
           }
           scenesDirty = true;
           if (activeTab === "scenes") renderScenes();
@@ -6209,10 +6214,14 @@
       return fixtureProfile(mode).width || 5;
     }
 
-    function syncTesterFromFixture(fx) {
+    let lastSnapshotFixtureKey = null;
+
+    function syncTesterFromFixture(fx, keepUniverse = false) {
       if (!fx) return;
-      currentUniverse = Number(fx.universe) || 1;
-      syncUniverseControls();
+      if (!keepUniverse) {
+        currentUniverse = Number(fx.universe) || 1;
+        syncUniverseControls();
+      }
       document.getElementById("rgbAddr").value = fx.start_addr;
       // Options follow the engine's profiles, so R20 fixtures show up here too.
       document.getElementById("testerMode").innerHTML = fixtureModeOptions(fx.mode);

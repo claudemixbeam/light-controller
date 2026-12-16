@@ -47,11 +47,14 @@ const names = [
   "aimPlanFor", "aimInheritedHeight", "aimHeadHeight", "aimBytesRaw", "aimFloorPoint",
   "seWrap", "seUvToM", "seMToUv", "seClampLand", "seLandFor", "seAngleTo", "seFacing", "seSnapAngle",
   "seRotatedLand", "seSetRotation", "seDefaultLand", "fixtureFocus", "getFixtureYNorm",
-  "stageFloorPoint", "stageFloorInverse", "hallFloorPoint"
+  "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
+  "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
+  "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
+  "const STAGE_VH = 600; const stageFixedAngles = new Map();",
   ...names.map(extractFunction)
 ].join("\n");
 
@@ -133,6 +136,38 @@ test("live view click maps back to the floor point", () => {
       near(again.y, p.y, 1.5, `${backdrop} y`);
     }
   }
+});
+
+test("hall view to scale: fixed lights lean the same way as in the plan", () => {
+  env.setBackdrop("hall");
+  const W = 1200;
+  const H = 600;
+  const truss = state.trusses[1];
+  state.fixtures = [];
+  const cases = [
+    par({ id: "a", x: 0.2, land: { u: -0.3, v: 1.4 } }),   // far left, like a podium light
+    par({ id: "b", x: 0.5, land: { u: 0.5, v: 1.0 } }),    // straight back to the stage
+    par({ id: "c", x: 0.8, land: { u: 1.1, v: 1.6 } }),    // right
+    par({ id: "d", x: 0.7 })                               // default landing
+  ];
+  state.fixtures = cases;
+  for (const fx of cases) {
+    const head = env.seUvToM(env.aimPlanFor(fx).u, env.aimPlanFor(fx).v);
+    const land = env.seLandFor(fx, false) || env.seDefaultLand(fx);
+    const to = env.seUvToM(land.u, land.v);
+    const planDx = to.xm - head.xm;
+    const cx = env.getFixtureScreenX(fx, W);
+    const aim = env.stageFixedAim(fx, cx, truss.y * H, W, H);
+    if (Math.abs(planDx) < 0.05) near(aim.angle, 0, 0.03, `${fx.id} straight`);
+    else assert.strictEqual(Math.sign(aim.angle), Math.sign(planDx), `${fx.id} leans ${planDx}`);
+  }
+  // Lights sit at their plan u on the bar, and dragging maps back.
+  for (const fx of cases) {
+    const x = env.getFixtureScreenX(fx, W);
+    near(env.stageBarU(truss, x, W), fx.x, 1e-9, `${fx.id} u round-trip`);
+  }
+  state.fixtures = [];
+  env.setBackdrop("plain");
 });
 
 console.log(`\n${passed} passed`);

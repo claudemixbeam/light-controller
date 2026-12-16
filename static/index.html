@@ -125,9 +125,8 @@
       width: 100%;
       height: 100%;
       display: block;
-      cursor: grab;
+      cursor: default;
     }
-    #stageCanvas:active { cursor: grabbing; }
     .fixture-strip {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -1085,8 +1084,9 @@
       overflow: hidden;
       background: #050508;
     }
-    #stageCanvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-    #stageCanvas:active { cursor: grabbing; }
+    /* Idle = plain arrow. JS shows grab only over a light that can move,
+       and grabbing only while a drag is running (liveStageCursor, seCursor). */
+    #stageCanvas { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
 
     .stage-side {
       min-width: 0;
@@ -6603,6 +6603,15 @@
       if (inspectorAutoOpen) openInspector();
     }
 
+    // Click on empty stage: nothing selected (tester and panel go idle).
+    function deselectFixture() {
+      if (selectedFixtureId === null) return;
+      selectedFixtureId = null;
+      renderTrussStrip();
+      renderFixtureStrip();
+      requestStageDraw();
+    }
+
     function addFixture(mode = "DRGBW") {
       const targetTruss = state.trusses.find(t => t.id === selectedTrussId) || state.trusses[0];
       const nextNum = state.fixtures.length + 1;
@@ -6625,7 +6634,7 @@
         audio_sync: true
       };
       const stageWidth = stageVirtualWidth();
-      if (stageWidth > 0) {
+      if (stageWidth > 0 && !stageToScale()) {
         newFx.x = Number((getFixtureScreenX(newFx, stageWidth) / stageWidth).toFixed(3));
       }
       state.fixtures.push(newFx);
@@ -6665,7 +6674,7 @@
         if (truss) {
           state.fixtures[idx].y = truss.y;
           const stageWidth = stageVirtualWidth();
-          if (stageWidth > 0) {
+          if (stageWidth > 0 && !stageToScale()) {
             state.fixtures[idx].x = Number((getFixtureScreenX(state.fixtures[idx], stageWidth) / stageWidth).toFixed(3));
           }
         }
@@ -6875,8 +6884,39 @@
       return Math.max(64, W * (0.11 - trussYNorm * 0.03));
     }
 
+    // Hall view with the hall on: bars and lights sit at their plan metres
+    // on the drawn room (hallFloorPoint at the bar's depth), so every light
+    // points the same way as in Edit stage.
+    function stageToScale() {
+      return stageBackdrop === "hall" && !!aimHallCfg().enabled;
+    }
+
+    // Screen x of plan u on a bar (to-scale view), and back.
+    function stageBarX(truss, u, W) {
+      return hallFloorPoint(u, aimTrussPlanV(truss), W, STAGE_VH).x;
+    }
+
+    function stageBarU(truss, x, W) {
+      const x0 = stageBarX(truss, 0, W);
+      const x1 = stageBarX(truss, 1, W);
+      return Math.abs(x1 - x0) < 1e-6 ? 0.5 : (x - x0) / (x1 - x0);
+    }
+
     // Horizontal extent of the drawn truss bar, in virtual-stage units.
     function getTrussSpanX(truss, W) {
+      if (stageToScale()) {
+        // The bar spans the stage width, like the plan, and reaches any
+        // light hung past its ends.
+        let u0 = 0;
+        let u1 = 1;
+        for (const fx of state.fixtures || []) {
+          if (fx.truss_id !== truss.id) continue;
+          const u = aimPlanFor(fx).u;
+          u0 = Math.min(u0, u);
+          u1 = Math.max(u1, u);
+        }
+        return { left: stageBarX(truss, u0, W) - 14, right: stageBarX(truss, u1, W) + 14 };
+      }
       const left = getTrussLeftMargin(W, truss.y);
       const right = W - W * (0.06 - truss.y * 0.03);
       return { left, right };
@@ -6919,10 +6959,31 @@
       return truss ? Number(truss.y) : Number(fx.y || 0.14);
     }
 
+    // Body size in the live view. To scale, a crowded bar shrinks its
+    // bodies so neighbours don't overlap.
+    function stageBodyScale(fx, W) {
+      const base = 0.85 + getFixtureYNorm(fx) * 0.35;
+      if (!stageToScale()) return base;
+      const truss = state.trusses.find((t) => t.id === fx.truss_id);
+      if (!truss) return base;
+      const xs = state.fixtures
+        .filter((f) => f.truss_id === truss.id)
+        .map((f) => getFixtureScreenX(f, W))
+        .sort((a, b) => a - b);
+      const cx = getFixtureScreenX(fx, W);
+      let gap = Infinity;
+      for (const x of xs) {
+        const d = Math.abs(x - cx);
+        if (d > 0.5) gap = Math.min(gap, d);
+      }
+      return Math.max(0.45, Math.min(base, gap / 34));
+    }
+
     // Snap a fixture's mount point onto its truss so it can never hang past an end.
     function getFixtureScreenX(fx, W) {
       const truss = state.trusses.find(t => t.id === fx.truss_id);
       if (!truss) return fx.x * W;
+      if (stageToScale()) return stageBarX(truss, aimPlanFor(fx).u, W);
       const span = getTrussSpanX(truss, W);
       const inset = 20;
       if (span.right - inset < span.left + inset) return W / 2;
@@ -6934,7 +6995,7 @@
       ctx.save();
       ctx.font = "700 11px system-ui, sans-serif";
       const obstacles = trusses.map((t) => {
-        const right = getTrussLeftMargin(W, t.y) - 12;
+        const right = getTrussSpanX(t, W).left - 12;
         const textW = ctx.measureText(t.label.toUpperCase()).width;
         const cy = t.y * STAGE_VH;
         return { x0: right - textW, x1: right, y0: cy - 10, y1: cy + 5 };
@@ -7132,15 +7193,15 @@
       for (const t of sortedTrusses) {
         const ty = t.y * H;
         const depthScale = 0.85 + t.y * 0.4;
-        const leftMargin = getTrussLeftMargin(W, t.y);
-        const rightMargin = W * (0.06 - t.y * 0.03);
+        const span = getTrussSpanX(t, W);
+        const leftMargin = span.left;
         const isSelRow = t.id === selectedTrussId;
 
         ctx.fillStyle = isSelRow ? "#252936" : "#1b1b23";
-        ctx.fillRect(leftMargin, ty - 4 * depthScale, W - leftMargin - rightMargin, 8 * depthScale);
+        ctx.fillRect(leftMargin, ty - 4 * depthScale, span.right - leftMargin, 8 * depthScale);
         ctx.strokeStyle = isSelRow ? "rgba(14,165,233,0.45)" : "#323240";
         ctx.lineWidth = 1;
-        ctx.strokeRect(leftMargin, ty - 4 * depthScale, W - leftMargin - rightMargin, 8 * depthScale);
+        ctx.strokeRect(leftMargin, ty - 4 * depthScale, span.right - leftMargin, 8 * depthScale);
 
         ctx.save();
         ctx.fillStyle = isSelRow ? "#7dd3fc" : "#a1a1aa";
@@ -7209,24 +7270,6 @@
     function fixtureFocus(fx) {
       if (fx && (fx.focus === "stage" || fx.focus === "front" || fx.focus === "podium")) return fx.focus;
       return getFixtureYNorm(fx) >= 0.35 ? "front" : "stage";
-    }
-
-    function hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread) {
-      const focus = fixtureFocus(fx);
-      const across = cx / W;
-      if (focus === "podium") {
-        const podium = hallPodium();
-        return { tx: W * (podium.x + (across - 0.5) * 0.03), ty: H * (podium.y - 0.075), half: 9 };
-      }
-      if (focus === "front") {
-        return { tx: W * (0.25 + across * 0.5), ty: H * 0.775, half: Math.max(7, washHalfSpread * 0.3) };
-      }
-      const depth = Math.min(1, yNorm / 0.3);
-      return {
-        tx: W * (0.27 + 0.04 * depth) + across * (W * (0.46 - 0.08 * depth)),
-        ty: H * (0.62 + 0.085 * depth),
-        half: Math.max(7, washHalfSpread * 0.34)
-      };
     }
 
     function syncStageBackdropButton() {
@@ -7470,6 +7513,31 @@
       return geom;
     }
 
+    // Where a fixed (non-moving) light lands in the live view: its plan
+    // landing from the stage editor, or the editor's default landing, so
+    // both views agree. angle = screen tilt of the body from straight down
+    // (radians, + = towards the right), capped so a can never lies flat.
+    const stageFixedAngles = new Map();
+    function stageFixedAim(fx, cx, trussY, W, H) {
+      const land = seLandFor(fx) || seDefaultLand(fx);
+      let pt = stageFloorPoint(land.u, land.v, W, H);
+      if (stageToScale() && aimNearPodium(land.u, land.v)) {
+        // Lands on the drawn podium's top, not the hall floor under it.
+        const pod = hallPodium();
+        pt = { x: pod.x * W, y: (pod.y - 0.075) * H };
+      }
+      const fade = stageFloorFade(land.u, land.v);
+      const dx = pt.x - cx;
+      const dy = Math.max(1, pt.y - trussY);
+      const angle = aimClamp(Math.atan2(dx, dy), -1.2, 1.2);
+      stageFixedAngles.set(fx.id, angle);
+      return { pt, fade, angle };
+    }
+
+    function stageFixedAngle(fx) {
+      return stageFixedAngles.get(fx.id) || 0;
+    }
+
     function drawStageFrame(now) {
       if (!stageCtx || !stageView) return;
       if (stageEdit.on) {
@@ -7586,26 +7654,20 @@
           dbgPool.r = halfWidth;
           dbgPool.frame = stageDebugFrame;
         } else {
+          // Fixed lights land where the stage editor plan says (its set
+          // landing, else the same default it draws), so the body here
+          // points the same way as the light in Edit stage.
+          const aimPt = stageFixedAim(fx, cx, trussY, W, H);
           if (intensity <= 0.01) continue;
-          const land = seLandFor(fx);
-          if (land) {
-            // Set in the stage editor: the pool sits on that floor point.
-            const pt = stageFloorPoint(land.u, land.v, W, H);
-            const fade = stageFloorFade(land.u, land.v);
-            const half = Math.max(7, washHalfSpread * (stageBackdrop === "hall" ? 0.34 : 0.6));
-            const k = stageBackdrop === "hall" ? 0.5 : 1;
-            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 6, pt.x, pt.y, half, r, g, b, intensity * k * fade);
-            if (quality !== "low") drawStagePool(ctx, pt.x, pt.y, half, r, g, b, intensity * 0.9 * fade);
-          } else if (stageBackdrop === "hall") {
-            // Hall view: every wash is focused on the stage, as in the room;
-            // FOH bars throw back towards it, stage pipes light it from above.
-            const { tx, ty, half } = hallFocusPoint(fx, cx, yNorm, W, H, washHalfSpread);
-            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 6, tx, ty, half, r, g, b, intensity * 0.5);
-            if (quality !== "low") drawStagePool(ctx, tx, ty, half, r, g, b, intensity * 0.9);
-          } else {
-            drawTaperedBeam(ctx, cx, trussY + (isDimmerMode(fx.mode) ? 24 : 16), 12, cx, targetFloorY, washHalfSpread, r, g, b, intensity);
-            if (quality !== "low") drawStagePool(ctx, cx, targetFloorY - 4, washHalfSpread, r, g, b, intensity);
-          }
+          const { pt, fade, angle } = aimPt;
+          const hall = stageBackdrop === "hall";
+          const half = Math.max(7, washHalfSpread * (hall ? 0.34 : 0.6));
+          const lensY = isDimmerMode(fx.mode) ? 24 : 16;
+          const scale = stageBodyScale(fx, W);
+          const ox = cx + Math.sin(angle) * lensY * scale;
+          const oy = trussY + Math.cos(angle) * lensY * scale;
+          drawTaperedBeam(ctx, ox, oy, 6, pt.x, pt.y, half, r, g, b, intensity * (hall ? 0.5 : 1) * fade);
+          if (quality !== "low") drawStagePool(ctx, pt.x, pt.y, half, r, g, b, intensity * 0.9 * fade);
         }
       }
       ctx.restore();
@@ -7657,7 +7719,7 @@
         const yNorm = getFixtureYNorm(fx);
         const trussY = yNorm * H;
         const cx = getFixtureScreenX(fx, W);
-        const scale = 0.85 + yNorm * 0.35;
+        const scale = stageBodyScale(fx, W);
         const { r, g, b, intensity } = getFixtureTelemetry(fx);
         const eased = stageMotionSmooth.get(fx.id);
         const pan = eased ? eased.pan : getFixtureTelemetry(fx).pan;
@@ -7721,6 +7783,7 @@
         } else if (isDimmerMode(fx.mode)) {
           // Long, narrow can (halogen par / profile) so it reads apart from
           // the short LED pars on the same bar.
+          ctx.rotate(-stageFixedAngle(fx));
           ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
           ctx.fillRect(-8, 3, 16, 23);
           ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
@@ -7735,6 +7798,7 @@
           ctx.ellipse(0, 27, 8, 3.2, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          ctx.rotate(-stageFixedAngle(fx));
           ctx.fillStyle = isSelected ? "#0ea5e9" : "#2c2f3a";
           ctx.fillRect(-15, 4, 30, 14);
           ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
@@ -7986,12 +8050,16 @@
         const vx = (e.clientX - rect.left - stageView.offsetX) / stageView.fit;
         const vy = (e.clientY - rect.top - stageView.offsetY) / stageView.fit;
         const hitRadius = Math.max(28, Math.min(90, 44 / Math.max(0.4, stageView.fit)));
+        // Nearest light inside the radius (lights sit close when to scale).
+        let best = -1;
+        let bestD = hitRadius;
         for (let i = state.fixtures.length - 1; i >= 0; i--) {
           const fxX = getFixtureScreenX(state.fixtures[i], stageView.vw);
           const fxY = getFixtureYNorm(state.fixtures[i]) * stageView.vh + 12;
-          if (Math.hypot(vx - fxX, vy - fxY) < hitRadius) return i;
+          const d = Math.hypot(vx - fxX, vy - fxY);
+          if (d < bestD) { bestD = d; best = i; }
         }
-        return -1;
+        return best;
       };
 
       canvas.addEventListener("pointerdown", (e) => {
@@ -7999,12 +8067,13 @@
         // Right button opens the light menu (contextmenu below), never drags.
         if (e.button !== 0) return;
         const i = fixtureIndexAt(e);
-        if (i < 0) return;
+        if (i < 0) { deselectFixture(); return; }
         selectFixture(state.fixtures[i]);
         requestStageDraw();
         // Locked lights can be selected but not dragged.
         if (state.fixtures[i].locked) return;
         draggingFixtureIdx = i;
+        canvas.style.cursor = "grabbing";
         canvas.setPointerCapture(e.pointerId);
       });
 
@@ -8024,7 +8093,8 @@
 
       canvas.addEventListener("pointermove", (e) => {
         if (stageEditPointerMove(e)) return;
-        if (draggingFixtureIdx === null || !stageView) return;
+        if (draggingFixtureIdx === null) { liveStageCursor(canvas, e); return; }
+        if (!stageView) return;
         const rect = canvas.getBoundingClientRect();
         const vx = (e.clientX - rect.left - stageView.offsetX) / stageView.fit;
         const vy = (e.clientY - rect.top - stageView.offsetY) / stageView.fit;
@@ -8047,21 +8117,41 @@
           fx.y = nearest.y;
           selectedTrussId = nearest.id;
 
-          const span = getTrussSpanX(nearest, stageView.vw);
-          const inset = 20;
-          const minX = span.left + inset;
-          const maxX = span.right - inset;
-          const clampedX = maxX >= minX ? Math.max(minX, Math.min(maxX, vx)) : stageView.vw / 2;
-          fx.x = Number((clampedX / stageView.vw).toFixed(3));
+          if (stageToScale()) {
+            fx.x = Number(aimClamp(stageBarU(nearest, vx, stageView.vw), 0, 1).toFixed(3));
+          } else {
+            const span = getTrussSpanX(nearest, stageView.vw);
+            const inset = 20;
+            const minX = span.left + inset;
+            const maxX = span.right - inset;
+            const clampedX = maxX >= minX ? Math.max(minX, Math.min(maxX, vx)) : stageView.vw / 2;
+            fx.x = Number((clampedX / stageView.vw).toFixed(3));
+          }
           if (trussChanged) invalidateStageStatic();
           requestStageDraw();
         }
       });
 
-      const endDrag = () => {
+      // Live view hover: grab over a light that can be dragged, pointer over
+      // a locked one (click selects it), plain arrow everywhere else.
+      const liveStageCursor = (el, e) => {
+        let cursor = "";
+        if (!stageEdit.pick) {
+          const i = fixtureIndexAt(e);
+          if (i >= 0) cursor = state.fixtures[i].locked ? "pointer" : "grab";
+        }
+        if (el.style.cursor !== cursor) el.style.cursor = cursor;
+      };
+      canvas.addEventListener("pointerleave", () => {
+        if (!stageEdit.on && draggingFixtureIdx === null) canvas.style.cursor = "";
+      });
+
+      const endDrag = (e) => {
         if (stageEditPointerUp()) return;
         if (draggingFixtureIdx !== null) {
           draggingFixtureIdx = null;
+          if (e && e.type === "pointerup") liveStageCursor(canvas, e);
+          else canvas.style.cursor = "";
           renderTrussStrip();
           renderFixtureStrip();
           pushAudioConfig();
@@ -8308,6 +8398,8 @@
       stageEdit.on = !!on;
       try { localStorage.setItem(STAGE_EDIT_KEY, stageEdit.on ? "1" : "0"); } catch (err) {}
       stageEdit.drag = null;
+      const canvas = document.getElementById("stageCanvas");
+      if (canvas) canvas.style.cursor = "";
       seSyncBar();
       invalidateStageStatic();
       requestStageDraw();
@@ -8792,7 +8884,9 @@
       const canvas = document.getElementById("stageCanvas");
       if (!canvas) return;
       let cursor = "";
+      const drag = stageEdit.drag;
       if (stageEdit.pick) cursor = "crosshair";
+      else if (drag && (drag.kind === "pan" || drag.kind === "fixture")) cursor = "grabbing";
       else if (hit) {
         const fx = hit.id ? seFixtureById(hit.id) : null;
         if (hit.kind === "fixture") cursor = fx && fx.locked ? "pointer" : "grab";
@@ -8810,6 +8904,7 @@
       const p = seVirtualPoint(e);
       if (!drag || !L || !p) return;
       if (drag.kind === "pan") {
+        if (Math.hypot(p.x - drag.x0, p.y - drag.y0) >= 3) drag.moved = true;
         stageEdit.panX = drag.px + (p.x - drag.x0);
         stageEdit.panY = drag.py + (p.y - drag.y0);
         requestStageDraw();
@@ -8893,6 +8988,8 @@
     function seEndDrag() {
       const drag = stageEdit.drag;
       stageEdit.drag = null;
+      // A click on empty floor (no pan) clears the selection.
+      if (drag && drag.kind === "pan" && !drag.moved) { deselectFixture(); return; }
       if (!drag || !drag.moved || drag.kind === "pan") return;
       if (drag.room) {
         // Bars keep their metres; the stage depth only rescales u/v.
@@ -8963,6 +9060,7 @@
         if (p) {
           stageEdit.drag = { kind: "pan", x0: p.x, y0: p.y, px: stageEdit.panX, py: stageEdit.panY, moved: false };
           canvas.setPointerCapture(e.pointerId);
+          seCursor(null);
         }
         return true;
       }
@@ -8977,6 +9075,7 @@
       }
       stageEdit.drag = { kind: hit.kind, id: hit.id, x0: p.x, y0: p.y, moved: false };
       canvas.setPointerCapture(e.pointerId);
+      seCursor(hit);
       requestStageDraw();
       return true;
     }
@@ -9009,6 +9108,7 @@
     function stageEditPointerUp() {
       if (!stageEdit.on) return false;
       seEndDrag();
+      seCursor(stageEdit.hover);
       return true;
     }
 

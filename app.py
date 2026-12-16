@@ -4064,7 +4064,28 @@ def remote_payload() -> dict[str, Any]:
         [f"http://{ip}:{port}/remote?key={key}" for ip in remote_ips()]
         if lan and key else []
     )
-    return {"lan": lan, "key": key, "urls": urls, "supervised": SUPERVISED}
+    return {"lan": lan, "key": key, "urls": urls, "supervised": SUPERVISED,
+            "qr": remote_qr_available()}
+
+
+def remote_qr_available() -> bool:
+    """QR codes need the small pure-Python ``segno`` package (optional)."""
+    try:
+        import segno  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def remote_qr_svg(text: str) -> bytes:
+    """A QR code for ``text`` as SVG (black on white, 4-module quiet zone)."""
+    import io
+    import segno
+
+    buf = io.BytesIO()
+    segno.make(text, error="m").save(buf, kind="svg", scale=8, border=4, xmldecl=False,
+                                     dark="#000", light="#fff")
+    return buf.getvalue()
 
 
 def set_remote_access(lan: bool, new_key: bool = False) -> dict[str, Any]:
@@ -4075,6 +4096,19 @@ def set_remote_access(lan: bool, new_key: bool = False) -> dict[str, Any]:
         srv["remote_key"] = f"{secrets.randbelow(10**6):06d}"
     state.persist_runtime_to_config()
     return remote_payload()
+
+
+@app.get("/api/remote_qr.svg")
+async def api_remote_qr(i: int = 0):
+    """QR code of phone remote URL number ``i``: only URLs this app shows,
+    so the endpoint cannot be used to make arbitrary codes."""
+    urls = remote_payload()["urls"]
+    if not 0 <= i < len(urls):
+        return JSONResponse({"ok": False, "error": "no phone remote URL"}, status_code=404)
+    if not remote_qr_available():
+        return JSONResponse({"ok": False, "error": "install segno for QR codes"}, status_code=501)
+    return Response(remote_qr_svg(urls[i]), media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/state")

@@ -1510,6 +1510,11 @@
     .remote-block { margin-top: 16px; }
     .remote-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
     .remote-info p { margin: 8px 0 0; font-size: 12.5px; word-break: break-all; }
+    .remote-qr { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; }
+    .remote-qr figure { margin: 0; font-size: 11.5px; color: var(--muted, #8a8f98); text-align: center; }
+    .remote-qr img { display: block; width: 168px; height: 168px; background: #fff; border-radius: 6px; cursor: zoom-in; image-rendering: pixelated; }
+    .remote-qr img.big { width: min(420px, 80vw); height: min(420px, 80vw); cursor: zoom-out; }
+    .remote-qr figcaption { margin-top: 4px; }
     .remote-info button, #remoteApply button { min-height: 24px; padding: 2px 9px; font-size: 11.5px; margin-left: 6px; }
     .midi-connect { display: flex; align-items: center; gap: 10px; }
     .midi-table { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 12px; }
@@ -3769,6 +3774,7 @@
                 <label class="remote-toggle"><input id="remoteLan" type="checkbox" onchange="remoteSetLan(this.checked)"> Let phones on this network connect</label>
                 <div id="remoteInfo" class="remote-info" hidden>
                   <p>Open on the phone: <span id="remoteUrls" class="mono"></span></p>
+                  <div id="remoteQr" class="remote-qr"></div>
                   <p class="muted">Key <span id="remoteKey" class="mono"></span>
                     <button type="button" onclick="remoteNewKey()" title="Old links stop working">New key</button></p>
                 </div>
@@ -6092,10 +6098,35 @@
           ? list.map((u) => `<a href="${looksEsc(u)}" target="_blank" rel="noopener">${looksEsc(u)}</a>`).join("<br>")
           : "no network address found";
       }
+      remoteQrRender(info);
       const key = document.getElementById("remoteKey");
       if (key) key.textContent = info.key || "";
       const apply = document.getElementById("remoteApply");
       if (apply) apply.hidden = !(remoteServing.lan !== !!info.lan || remoteServing.key !== (info.key || ""));
+    }
+
+    // One QR code per phone URL (the engine draws them; key in the link).
+    // Redrawn only when the URLs change, so snapshots don't flicker it.
+    let remoteQrSig = "";
+    function remoteQrRender(info) {
+      const box = document.getElementById("remoteQr");
+      if (!box) return;
+      const list = info.lan && Array.isArray(info.urls) ? info.urls : [];
+      const sig = JSON.stringify([list, !!info.qr]);
+      if (sig === remoteQrSig) return;
+      remoteQrSig = sig;
+      if (!list.length) { box.innerHTML = ""; return; }
+      if (!info.qr) {
+        box.innerHTML = '<p class="muted">For a QR code to scan, install it once: <code>python -m pip install segno</code></p>';
+        return;
+      }
+      box.innerHTML = list.map((u, i) => {
+        let host = u;
+        try { host = new URL(u).host; } catch (_) {}
+        const src = `/api/remote_qr.svg?i=${i}&k=${encodeURIComponent(info.key || "")}&n=${encodeURIComponent(host)}`;
+        return `<figure><img src="${looksEsc(src)}" alt="QR code for ${looksEsc(u)}" title="Scan with the phone camera. Click to enlarge" onclick="this.classList.toggle('big')">`
+          + `<figcaption>${list.length > 1 ? looksEsc(host) : "Scan with the phone camera"}</figcaption></figure>`;
+      }).join("");
     }
 
     async function restartWebServer() {

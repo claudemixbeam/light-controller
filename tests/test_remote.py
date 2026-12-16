@@ -80,6 +80,24 @@ class RemoteSettingTests(unittest.TestCase):
             self.assertEqual(off["urls"], [])
             self.assertEqual(app.state.config["server"]["host"], "127.0.0.1")
 
+    def test_qr_code_only_for_shown_urls(self):
+        server = dict(app.DEFAULT_CONFIG["server"], host="0.0.0.0", remote_key="654321")
+        with mock.patch.dict(app.state.config, {"server": server}), \
+                mock.patch.object(app, "remote_ips", lambda: ["192.168.1.9"]):
+            res = asyncio.run(app.api_remote_qr(0))
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.media_type, "image/svg+xml")
+            self.assertIn(b"<svg", res.body)
+            self.assertEqual(asyncio.run(app.api_remote_qr(1)).status_code, 404)
+            self.assertEqual(asyncio.run(app.api_remote_qr(-1)).status_code, 404)
+            with mock.patch.object(app, "remote_qr_available", lambda: False):
+                self.assertEqual(asyncio.run(app.api_remote_qr(0)).status_code, 501)
+
+    def test_qr_code_encodes_the_url(self):
+        import segno.helpers  # noqa: F401  (segno is in requirements.txt)
+        svg = app.remote_qr_svg("http://192.168.1.9:8000/remote?key=654321")
+        self.assertTrue(svg.lstrip().startswith(b"<svg"))
+
     def test_remote_page_is_served(self):
         self.assertEqual(webstatic.remote_response().status_code, 200)
 

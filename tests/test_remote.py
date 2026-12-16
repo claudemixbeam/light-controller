@@ -53,6 +53,19 @@ class GateTests(unittest.TestCase):
         self.assertTrue(cookies and cookies[0].startswith(b"lc_remote=123456"))
         self.assertEqual(call(http("192.168.1.20", cookie="a=1; lc_remote=123456"))[0]["status"], 200)
 
+    def test_tunnel_on_this_computer_needs_the_key(self):
+        def tunnel(headers):
+            scope = http("127.0.0.1")
+            scope["headers"] = headers
+            return scope
+        self.assertEqual(call(tunnel([(b"host", b"localhost:8000")]))[0]["status"], 200)
+        self.assertEqual(call(tunnel([(b"host", b"[::1]:8000")]))[0]["status"], 200)
+        self.assertEqual(call(tunnel([(b"host", b"abc.opentunnel.xyz")]))[0]["status"], 403)
+        self.assertEqual(call(tunnel([(b"host", b"127.0.0.1:8000"),
+                                      (b"x-forwarded-for", b"203.0.113.9")]))[0]["status"], 403)
+        ok = tunnel([(b"host", b"abc.opentunnel.xyz"), (b"cookie", b"lc_remote=123456")])
+        self.assertEqual(call(ok)[0]["status"], 200)
+
     def test_no_key_refuses_everyone_else(self):
         self.assertEqual(call(http("192.168.1.20", b"key="), key="")[0]["status"], 403)
 
@@ -92,6 +105,20 @@ class RemoteSettingTests(unittest.TestCase):
             self.assertEqual(asyncio.run(app.api_remote_qr(-1)).status_code, 404)
             with mock.patch.object(app, "remote_qr_available", lambda: False):
                 self.assertEqual(asyncio.run(app.api_remote_qr(0)).status_code, 501)
+
+    def test_qr_code_for_tunnel_origin(self):
+        self.assertEqual(app.remote_origin_url("https://abc.opentunnel.xyz", "654321"),
+                         "https://abc.opentunnel.xyz/remote?key=654321")
+        self.assertEqual(app.remote_origin_url("http://pc.local:8000/", "1"), "http://pc.local:8000/remote?key=1")
+        for bad in ("javascript:alert(1)", "https://a.b/evil", "https://u:p@a.b", "https://a.b?x=1",
+                    "ftp://a.b", "https://", "https://a.b:99999"):
+            self.assertIsNone(app.remote_origin_url(bad, "654321"), bad)
+        self.assertIsNone(app.remote_origin_url("https://a.b", ""))
+        server = dict(app.DEFAULT_CONFIG["server"], host="0.0.0.0", remote_key="654321")
+        with mock.patch.dict(app.state.config, {"server": server}), \
+                mock.patch.object(app, "remote_ips", lambda: []):
+            self.assertEqual(asyncio.run(app.api_remote_qr(0, "https://abc.opentunnel.xyz")).status_code, 200)
+            self.assertEqual(asyncio.run(app.api_remote_qr(0, "https://a.b/x")).status_code, 404)
 
     def test_qr_code_encodes_the_url(self):
         import segno.helpers  # noqa: F401  (segno is in requirements.txt)

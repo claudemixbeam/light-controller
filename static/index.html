@@ -6093,7 +6093,7 @@
       if (panel) panel.hidden = !info.lan;
       const urls = document.getElementById("remoteUrls");
       if (urls) {
-        const list = Array.isArray(info.urls) ? info.urls : [];
+        const list = remoteAllUrls(info).map((x) => x.url);
         urls.innerHTML = list.length
           ? list.map((u) => `<a href="${looksEsc(u)}" target="_blank" rel="noopener">${looksEsc(u)}</a>`).join("<br>")
           : "no network address found";
@@ -6107,11 +6107,30 @@
 
     // One QR code per phone URL (the engine draws them; key in the link).
     // Redrawn only when the URLs change, so snapshots don't flicker it.
+    // Opened through a tunnel or another name (e.g. https://x.opentunnel.xyz)?
+    // Then that address works for phones anywhere, so it goes first.
+    function remoteTunnelOrigin(info) {
+      const host = location.hostname.replace(/^\[|\]$/g, "");
+      if (!info.key || !/^https?:$/.test(location.protocol)) return "";
+      if (host === "localhost" || host === "::1" || /^127\./.test(host)) return "";
+      const lanHosts = (Array.isArray(info.urls) ? info.urls : []).map((u) => {
+        try { return new URL(u).hostname; } catch (_) { return ""; }
+      });
+      return lanHosts.includes(host) ? "" : location.origin;
+    }
+    function remoteAllUrls(info) {
+      const out = [];
+      const origin = remoteTunnelOrigin(info);
+      if (origin) out.push({ url: `${origin}/remote?key=${info.key}`, qr: `origin=${encodeURIComponent(origin)}` });
+      (Array.isArray(info.urls) ? info.urls : []).forEach((u, i) => out.push({ url: u, qr: `i=${i}` }));
+      return out;
+    }
     let remoteQrSig = "";
     function remoteQrRender(info) {
       const box = document.getElementById("remoteQr");
       if (!box) return;
-      const list = info.lan && Array.isArray(info.urls) ? info.urls : [];
+      const all = info.lan ? remoteAllUrls(info) : [];
+      const list = all.map((x) => x.url);
       const sig = JSON.stringify([list, !!info.qr]);
       if (sig === remoteQrSig) return;
       remoteQrSig = sig;
@@ -6123,9 +6142,9 @@
       box.innerHTML = list.map((u, i) => {
         let host = u;
         try { host = new URL(u).host; } catch (_) {}
-        const src = `/api/remote_qr.svg?i=${i}&k=${encodeURIComponent(info.key || "")}&n=${encodeURIComponent(host)}`;
+        const src = `/api/remote_qr.svg?${all[i].qr}&k=${encodeURIComponent(info.key || "")}&n=${encodeURIComponent(host)}`;
         return `<figure><img src="${looksEsc(src)}" alt="QR code for ${looksEsc(u)}" title="Scan with the phone camera. Click to enlarge" onclick="this.classList.toggle('big')">`
-          + `<figcaption>${list.length > 1 ? looksEsc(host) : "Scan with the phone camera"}</figcaption></figure>`;
+          + `<figcaption>${all[i].qr.startsWith("origin=") ? `${looksEsc(host)} (any network)` : list.length > 1 ? looksEsc(host) : "Scan with the phone camera"}</figcaption></figure>`;
       }).join("");
     }
 

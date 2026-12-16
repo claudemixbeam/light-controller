@@ -142,6 +142,37 @@ def _is_loopback(host: str | None) -> bool:
     return host in ("127.0.0.1", "::1", "localhost") or bool(host and host.startswith("127."))
 
 
+# Headers a reverse proxy or tunnel (ngrok, cloudflared, opentunnel...) adds.
+_PROXY_HEADERS = (b"x-forwarded-for", b"x-forwarded-host", b"forwarded", b"x-real-ip")
+
+
+def _host_name(scope: dict[str, Any]) -> str:
+    """The Host header without its port (``[::1]:8000`` -> ``::1``)."""
+    for name, value in scope.get("headers", []):
+        if name == b"host":
+            host = value.decode("latin-1").strip().lower()
+            if host.startswith("["):
+                return host[1:].split("]", 1)[0]
+            return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    return ""
+
+
+def is_local_request(scope: dict[str, Any]) -> bool:
+    """True only for this computer talking to itself.
+
+    A tunnel runs on this computer, so its requests also come from
+    127.0.0.1; it is told apart by its forwarding headers or by a Host
+    that is not a loopback name. Those visitors need the key like a phone.
+    """
+    client = scope.get("client") or (None, None)
+    if not _is_loopback(client[0]):
+        return False
+    if any(name in _PROXY_HEADERS for name, _ in scope.get("headers", [])):
+        return False
+    host = _host_name(scope)
+    return host == "" or _is_loopback(host)
+
+
 def _query_key(scope: dict[str, Any]) -> str | None:
     from urllib.parse import parse_qs
 
@@ -163,7 +194,8 @@ def _cookie_key(scope: dict[str, Any]) -> str | None:
 class RemoteKeyGate:
     """ASGI middleware: other devices on the network need the remote key.
 
-    This computer (loopback) is always let in. Anyone else must bring the
+    This computer (loopback, not via a tunnel) is always let in. Anyone
+    else, a tunnel visitor included, must bring the
     key once as ``?key=...`` (the link shown in Settings > Connection), which
     is then kept as a cookie for the page, its socket and its API calls.
     With no key set, other devices are refused outright.
@@ -177,8 +209,7 @@ class RemoteKeyGate:
         if scope.get("type") not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        client = scope.get("client") or (None, None)
-        if _is_loopback(client[0]):
+        if is_local_request(scope):
             await self.app(scope, receive, send)
             return
         key = str(self.get_key() or "")

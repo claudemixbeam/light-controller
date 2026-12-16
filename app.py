@@ -1322,6 +1322,11 @@ class RigState:
         # Tap tempo (T key / Tap button): while set it replaces the detected
         # clock for kick flashes.
         self.tap = beatclock.TapTempo()
+        # Flash buttons held right now: target (a bar id, or "*" for every
+        # light) -> monotonic time the hold expires unless the page renews it.
+        self.flash: dict[str, float] = {}
+        # Channels the flash lit on the last frame (released ones go to 0).
+        self.flash_lit: set[int] = set()
         self.beat_bpm: float | None = None
         # "locked" (flashes on the grid), "hold" (breakdown, grid kept) or "".
         self.beat_lock: str = ""
@@ -3181,6 +3186,62 @@ def apply_all_white(
     return list(values.items())
 
 
+# A held Flash button is renewed by the page about every 0.4 s; if the page
+# goes away mid-hold (closed tab, dropped Wi-Fi) the flash ends by itself.
+FLASH_HOLD_SEC = 1.2
+
+
+def active_flash_targets(flash: dict[str, float], now: float) -> set[str]:
+    """Flash targets still held; expired holds are dropped from ``flash``."""
+    for target in [t for t, until in flash.items() if until < now]:
+        del flash[target]
+    return set(flash)
+
+
+def apply_flash(
+    updates: list[tuple[int, int]],
+    fixtures: list[dict[str, Any]],
+    targets: set[str],
+) -> list[tuple[int, int]]:
+    """Full white on the lights of the held Flash buttons (like All White)."""
+    if not targets:
+        return updates
+    every = "*" in targets
+    values = dict(updates)
+    for fixture in fixtures:
+        if not every and str(fixture.get("truss_id")) not in targets:
+            continue
+        for channel in all_white_channels_for_fixture(fixture):
+            values[channel] = ALL_WHITE_LEVEL
+        for channel, value in fixture_hold_channels(fixture):
+            values.setdefault(channel, value)
+    return list(values.items())
+
+
+def flash_channels(fixtures: list[dict[str, Any]], targets: set[str]) -> set[int]:
+    every = "*" in targets
+    return {
+        channel
+        for fixture in fixtures
+        if targets and (every or str(fixture.get("truss_id")) in targets)
+        for channel in all_white_channels_for_fixture(fixture)
+    }
+
+
+def flash_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Apply held flashes; a channel whose flash just ended and that nothing
+    else drives goes back to 0 instead of staying at full."""
+    targets = active_flash_targets(state.flash, now)
+    lit = flash_channels(state.fixtures, targets)
+    updates = apply_flash(updates, state.fixtures, targets)
+    released = state.flash_lit - lit
+    state.flash_lit = lit
+    if released:
+        driven = {channel for channel, _value in updates}
+        updates.extend((channel, 0) for channel in sorted(released - driven))
+    return updates
+
+
 def apply_manual_channels(
     updates: list[tuple[int, int]],
     manual: dict[tuple[int, int], int],
@@ -3401,6 +3462,8 @@ async def dmx_loop() -> None:
                 # Grand Master dims everything this app drives (engine, Aim,
                 # desk); All White below still means full white.
                 updates = apply_master(updates, state.fixtures, state.master)
+                # Flash buttons: full white while held, over the master.
+                updates = flash_frame(updates, now)
                 # All White runs last: it beats engine, Aim, manual and holds.
                 updates = apply_all_white(
                     updates, state.fixtures, state.white_universes
@@ -3523,6 +3586,7 @@ async def telemetry_loop() -> None:
                 if state.audio_enabled and state.beat_lock and state.beat_bpm
                 else None,
                 "tap_bpm": round(state.tap.bpm, 1) if state.tap.active else None,
+                "flash": sorted(state.flash),
                 "nodes_enabled": state.nodes.enabled,
                 "nodes_fault": state.nodes.fault,
                 "nodes_guard": state.nodes.guard_active,
@@ -4169,6 +4233,7 @@ async def api_blackout(universe: int):
     async with qlc.frame_lock:
         zeros.extend(state.take_raw_dmx_release())
         state.look_player.cancel()
+        state.flash.clear()
         state.manual_channels.clear()
         state.clear_white_universe(target)
         await qlc.set_channels(zeros, force=True)
@@ -4481,6 +4546,7 @@ async def dashboard_ws(ws: WebSocket):
                     async with qlc.frame_lock:
                         zeros.extend(state.take_raw_dmx_release())
                         state.look_player.cancel()
+                        state.flash.clear()
                         state.manual_channels.clear()
                         state.clear_white_universe(univ)
                         await qlc.set_channels(zeros, force=True)
@@ -4692,6 +4758,13 @@ async def dashboard_ws(ws: WebSocket):
                     await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
                     if result.get("ok"):
                         await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "flash":
+                    target = str(msg.get("target") or "*")[:80]
+                    if msg.get("on") is True:
+                        state.flash[target] = time.monotonic() + FLASH_HOLD_SEC
+                    else:
+                        state.flash.pop(target, None)
 
                 elif mtype in ("tap_tempo", "set_tap_bpm", "clear_tap_tempo"):
                     if mtype == "tap_tempo":

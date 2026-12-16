@@ -4713,6 +4713,11 @@
           outputOnResult(msg);
           return;
         }
+        if (msg.type === "error") {
+          // The engine ignored a bad message and kept the connection.
+          console.warn("[Engine]", msg.error);
+          return;
+        }
         if (msg.type === "look_result") {
           looksOnResult(msg);
           return;

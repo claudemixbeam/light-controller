@@ -353,3 +353,25 @@ class PopoutWindowTests(unittest.TestCase):
         self.owner.jump_to_desk = mock.MagicMock(return_value=True)
         self.assertTrue(self.bridge.jump_to_desk("fx1"))
         self.owner.jump_to_desk.assert_called_once_with("fx1")
+
+
+class MidiPermissionTests(unittest.TestCase):
+    def test_only_midi_on_the_local_page_is_granted(self):
+        import appwindow
+
+        allow = appwindow.should_allow_permission
+        self.assertTrue(allow("MidiSystemExclusiveMessages", "http://127.0.0.1:8000/"))
+        self.assertTrue(allow("CoreWebView2PermissionKind.UnknownPermission", "http://localhost:8000/x"))
+        self.assertTrue(allow("MidiSystemExclusiveMessages", "http://[::1]:8000/"))
+        self.assertFalse(allow("Camera", "http://127.0.0.1:8000/"))
+        self.assertFalse(allow("Microphone", "http://127.0.0.1:8000/"))
+        self.assertFalse(allow("MidiSystemExclusiveMessages", "https://example.com/"))
+        self.assertFalse(allow("MidiSystemExclusiveMessages", "http://127.0.0.1.evil.com/"))
+        self.assertFalse(allow("MidiSystemExclusiveMessages", "http://user@127.0.0.1/"))
+        self.assertFalse(allow("MidiSystemExclusiveMessages", "file:///C:/x.html"))
+
+    def test_hook_is_a_no_op_off_windows(self):
+        import appwindow
+
+        with mock.patch.object(appwindow.sys, "platform", "linux"):
+            self.assertFalse(appwindow.allow_local_midi(object()))

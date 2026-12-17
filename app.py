@@ -1286,6 +1286,9 @@ class RigState:
         # Channels and manual overrides must exist before fixtures are applied:
         # replace_fixtures() drops overrides for channels a removed fixture used.
         self.channels: dict[int, int] = {}
+        # This frame's show values before the Grand Master, Flash and All
+        # White scale them: what a Look or chaser step should capture.
+        self.show_channels: dict[int, int] = {}
         # Fader/tester overrides keyed by (universe, channel); the audio frame
         # is generated first and these values are layered on top each tick.
         self.manual_channels: dict[tuple[int, int], int] = {}
@@ -3437,6 +3440,19 @@ def beat_clock_offset() -> float:
     return state.light_delay_ms / 1000.0 - BEAT_DETECT_LEAD_SEC
 
 
+def show_output() -> dict[int, int]:
+    """What the rig shows, before the Grand Master, Flash and All White.
+
+    ``state.channels`` holds what was sent, so a Look saved with the master
+    at 50 % (or during a flash) would store dimmed (or white) values and be
+    dimmed again on recall. Channels this app drove in the last frame come
+    from the show frame instead.
+    """
+    out = dict(state.channels)
+    out.update(state.show_channels)
+    return out
+
+
 def manual_globals() -> dict[int, int]:
     return {
         (universe - 1) * 512 + channel: value
@@ -3570,6 +3586,7 @@ async def dmx_loop() -> None:
                 held = qlc.held_channels()
                 if held:
                     updates = drop_held_channels(updates, held)
+                state.show_channels = dict(updates)
                 # Grand Master dims everything this app drives (engine, Aim,
                 # desk); All White below still means full white.
                 updates = apply_master(updates, state.fixtures, state.master)
@@ -4386,7 +4403,7 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
             (universe - 1) * 512 + channel
             for universe, channel in fixture_channel_keys(state.fixtures)
         }
-        channels = looks.capture(source, manual_globals(), dict(state.channels), patched)
+        channels = looks.capture(source, manual_globals(), show_output(), patched)
         if not channels:
             return {"ok": False, "error": "Nothing to save: the Desk has no faders up."}
         entry = {
@@ -4414,7 +4431,7 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
             state.look_player.go(
                 look,
                 manual_globals(),
-                dict(state.channels),
+                show_output(),
                 now,
                 None if fade is None else looks.clamp_fade_ms(fade),
             )
@@ -4498,11 +4515,20 @@ async def start_chaser(chaser: dict[str, Any]) -> None:
     chase), while plain desk faders the user set stay where they are."""
     now = time.monotonic()
     async with qlc.frame_lock:
+        output = show_output()
+        zeros: list[tuple[int, int]] = []
         if state.look_player.name is not None:
             state.look_player.cancel()
-            state.release_manual_channels(sorted(manual_globals()))
-        state.chaser_player.go(chaser, dict(state.channels), now)
+            zeros = state.release_manual_channels(sorted(manual_globals()))
+        state.chaser_player.go(chaser, output, now)
         state.chaser_player.wave_map = chaser_wave_map(chaser)
+        # Look channels the chase does not use go dark (they used to keep the
+        # Look's last value, since nothing drives them any more). Channels
+        # the chase drives fade from the Look instead of blinking to 0.
+        mine = state.chaser_player.channels()
+        zeros = [(ch, value) for ch, value in zeros if ch not in mine]
+        if zeros:
+            await qlc.set_channels(zeros)
 
 
 async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
@@ -4583,7 +4609,7 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
             step = {"label": look["name"], "channels": dict(look["channels"])}
         else:
             source = "desk" if msg.get("source") == "desk" else "output"
-            channels = looks.capture(source, manual_globals(), dict(state.channels), patched_globals())
+            channels = looks.capture(source, manual_globals(), show_output(), patched_globals())
             if not channels:
                 return {"ok": False, "error": "Nothing to add: the Desk has no faders up."}
             step = {"label": "Desk" if source == "desk" else "Snapshot", "channels": channels}
@@ -4614,10 +4640,15 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
     return {"ok": True, "name": chaser["name"], "steps": len(steps)}
 
 
-@app.post("/api/blackout/{universe}")
-async def api_blackout(universe: int):
+async def blackout_universe(target: int) -> None:
+    """Blackout one universe: audio, Looks, chasers and flashes stop, and
+    that universe's channels go to 0.
+
+    Only that universe's desk faders are released. Clearing every universe's
+    faders left the other universe's desk channels lit (nothing zeroed them
+    and nothing drove them any more) while the Desk showed them released.
+    """
     state.set_audio_enabled(False, blackout=True)
-    target = clamp_universe(universe)
     count = blackout_channel_count(
         target,
         state.fixtures,
@@ -4630,10 +4661,17 @@ async def api_blackout(universe: int):
         state.look_player.cancel()
         state.chaser_player.stop()
         state.flash.clear()
-        state.manual_channels.clear()
+        for key in [key for key in state.manual_channels if key[0] == target]:
+            del state.manual_channels[key]
         state.clear_white_universe(target)
         await qlc.set_channels(zeros, force=True)
     await ui_hub.broadcast(get_full_snapshot())
+
+
+@app.post("/api/blackout/{universe}")
+async def api_blackout(universe: int):
+    target = clamp_universe(universe)
+    await blackout_universe(target)
     return {"ok": True, "universe": target}
 
 
@@ -4930,24 +4968,7 @@ async def dashboard_ws(ws: WebSocket):
                             pass
 
                 elif mtype == "blackout":
-                    state.set_audio_enabled(False, blackout=True)
-                    univ = clamp_universe(int(msg.get("universe", 1)))
-                    count = blackout_channel_count(
-                        univ,
-                        state.fixtures,
-                        int(state.config["qlc"].get("blackout_channels", 64)),
-                    )
-                    offset = (univ - 1) * 512
-                    zeros = [(offset + i + 1, 0) for i in range(count)]
-                    async with qlc.frame_lock:
-                        zeros.extend(state.take_raw_dmx_release())
-                        state.look_player.cancel()
-                        state.chaser_player.stop()
-                        state.flash.clear()
-                        state.manual_channels.clear()
-                        state.clear_white_universe(univ)
-                        await qlc.set_channels(zeros, force=True)
-                    await ui_hub.broadcast(get_full_snapshot())
+                    await blackout_universe(clamp_universe(int(msg.get("universe", 1))))
 
                 elif mtype == "all_white":
                     # Explicit boolean: idempotent, safe with several clients.

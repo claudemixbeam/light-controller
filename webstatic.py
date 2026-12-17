@@ -7,6 +7,8 @@ its own) and ``web.py`` (the separate web server started by ``run.py``).
 from __future__ import annotations
 
 import asyncio
+import hmac
+import time
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +194,11 @@ def _cookie_key(scope: dict[str, Any]) -> str | None:
     return None
 
 
+def _same(given: str | None, key: str) -> bool:
+    """Constant-time key check (no timing hint about how many digits match)."""
+    return given is not None and hmac.compare_digest(given.encode("utf-8"), key.encode("utf-8"))
+
+
 class RemoteKeyGate:
     """ASGI middleware: other devices on the network need the remote key.
 
@@ -200,11 +207,27 @@ class RemoteKeyGate:
     key once as ``?key=...`` (the link shown in Settings > Connection), which
     is then kept as a cookie for the page, its socket and its API calls.
     With no key set, other devices are refused outright.
+
+    The key is only 6 digits, and a tunnel puts it on the internet, so
+    wrong keys are rate limited: after ``FAIL_LIMIT`` different wrong keys
+    within ``FAIL_WINDOW_SEC`` every key is refused (right ones too, so
+    guessing learns nothing) until the window has passed. Different keys,
+    so a phone retrying an old cookie cannot lock everyone out. This
+    computer still gets in.
     """
 
-    def __init__(self, app: Any, get_key: Any) -> None:
+    FAIL_LIMIT = 20
+    FAIL_WINDOW_SEC = 60.0
+
+    def __init__(self, app: Any, get_key: Any, clock: Any = time.monotonic) -> None:
         self.app = app
         self.get_key = get_key
+        self.clock = clock
+        self._fails: dict[str, float] = {}  # wrong key -> last tried
+
+    def _locked(self, now: float) -> bool:
+        self._fails = {k: t for k, t in self._fails.items() if now - t < self.FAIL_WINDOW_SEC}
+        return len(self._fails) >= self.FAIL_LIMIT
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") not in ("http", "websocket"):
@@ -215,7 +238,18 @@ class RemoteKeyGate:
             return
         key = str(self.get_key() or "")
         given = _query_key(scope)
-        ok = bool(key) and (given == key or _cookie_key(scope) == key)
+        cookie_key = _cookie_key(scope)
+        now = self.clock()
+        locked = self._locked(now)
+        ok = (
+            not locked
+            and bool(key)
+            and (_same(given, key) or _same(cookie_key, key))
+        )
+        if not ok and not locked:
+            for wrong in (given, cookie_key):
+                if wrong and not _same(wrong, key):
+                    self._fails[wrong[:32]] = now
         if not ok:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 4403})
@@ -227,7 +261,7 @@ class RemoteKeyGate:
             )
             await response(scope, receive, send)
             return
-        if given == key and scope["type"] == "http":
+        if _same(given, key) and scope["type"] == "http":
             cookie = f"{REMOTE_COOKIE}={key}; Path=/; Max-Age=31536000; SameSite=Strict; HttpOnly"
 
             async def send_with_cookie(message: dict[str, Any]) -> None:

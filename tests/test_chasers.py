@@ -182,6 +182,7 @@ class EngineChaserTests(unittest.TestCase):
             mock.patch.object(app.state, "look_player", looks.LookPlayer()),
             mock.patch.object(app.state, "manual_channels", {}),
             mock.patch.object(app.state, "channels", {}),
+            mock.patch.object(app.state, "show_channels", {}),
             mock.patch.object(app.state, "audio_enabled", False),
             mock.patch.object(app.state, "fixtures", [rgb("a", 0.2, 1, truss="front"), rgb("b", 0.8, 4, truss="back")]),
         ]
@@ -261,6 +262,24 @@ class EngineChaserTests(unittest.TestCase):
                 return await app.handle_look_message("go_look", {"name": "L"})
         self.assertTrue(asyncio.run(go_look())["ok"])
         self.assertIsNone(app.state.chaser_player.chaser)
+
+    def test_chaser_darkens_look_channels_it_does_not_use(self):
+        # A Look lit ch1 (used by the chase) and ch20 (not used). Starting
+        # the chase must not leave ch20 stuck at the Look's value.
+        app.state.looks.append({"name": "L", "fade_ms": 0, "channels": {1: 50, 20: 180}})
+        app.state.look_player.name = "L"
+        app.state.manual_channels.update({(1, 1): 50, (1, 20): 180})
+        app.state.channels.update({1: 50, 20: 180})
+        sent = mock.AsyncMock(return_value=True)
+
+        async def go():
+            with mock.patch.object(app.qlc, "set_channels", sent):
+                return await app.handle_chaser_message(
+                    "make_chaser", {"type": "make_chaser", "pattern": "chase", "go": True, "fade": 100})
+        self.assertTrue(asyncio.run(go())["ok"])
+        sent.assert_awaited_once_with([(20, 0)])
+        # ch1 fades from the Look's value instead of blinking to 0.
+        self.assertEqual(app.state.chaser_player._from[1], 50)
 
     def test_snapshot_lists_chasers(self):
         self.run_msg("make_chaser", pattern="alternate", colours=["fff"])

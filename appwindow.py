@@ -242,6 +242,70 @@ def _run_on_gui_thread(window, fn) -> bool:
         return False
 
 
+# -- Web MIDI permission ---------------------------------------------------
+# WebView2 asks the host app, not the user, for permissions; pywebview leaves
+# them unanswered, so Web MIDI would fail or show a prompt in the app window.
+# The page is our own loopback UI, so MIDI is granted there and nowhere else.
+MIDI_PERMISSION_KINDS = ("MidiSystemExclusiveMessages", "UnknownPermission")
+
+
+def is_local_origin(uri: str) -> bool:
+    """True for an http(s) page on this computer (127.0.0.1, ::1, localhost)."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(str(uri))
+        host = (parts.hostname or "").lower()
+    except (TypeError, ValueError):
+        return False
+    if parts.scheme not in ("http", "https") or parts.username or parts.password:
+        return False
+    if host == "localhost":
+        return True
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def should_allow_permission(kind: str, uri: str) -> bool:
+    """Grant only MIDI (plain MIDI arrives as Unknown in WebView2) to our page."""
+    return str(kind).rsplit(".", 1)[-1] in MIDI_PERMISSION_KINDS and is_local_origin(uri)
+
+
+def _on_permission_requested(_sender, args) -> None:
+    try:
+        if should_allow_permission(str(args.PermissionKind), str(args.Uri)):
+            from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
+
+            args.State = CoreWebView2PermissionState.Allow
+    except Exception:
+        pass
+
+
+def allow_local_midi(window) -> bool:
+    """Answer the window's Web MIDI permission requests (Windows WebView2 only)."""
+    if sys.platform != "win32" or window is None:
+        return False
+
+    def hook() -> None:
+        try:
+            from webview.platforms.winforms import BrowserView
+
+            form = BrowserView.instances.get(window.uid)
+            core = form.webview.CoreWebView2 if form is not None else None
+            if core is None or getattr(form, "_lc_midi_hooked", False):
+                return
+            core.PermissionRequested += _on_permission_requested
+            form._lc_midi_hooked = True
+        except Exception:
+            pass
+
+    return _run_on_gui_thread(window, hook)
+
+
 def popout_url(url: str) -> str | None:
     """Return ``url`` when it is the local Stage page, otherwise ``None``.
 
@@ -538,10 +602,15 @@ class WindowApi(_FramelessWindow):
         self._attach_window(window)
         try:
             window.events.closed += self._on_main_closed
+            # WebView2 is ready once the page loads: MIDI asks come after.
+            window.events.loaded += self._on_main_loaded
         except Exception:
             pass
 
     # -- events ----------------------------------------------------------
+    def _on_main_loaded(self) -> None:
+        allow_local_midi(self._window)
+
     def _on_popout_closed(self) -> None:
         with self._popout_lock:
             self._popout = None

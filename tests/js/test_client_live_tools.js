@@ -53,13 +53,19 @@ function clearInterval() {}
 function setTimeout() { return 0; }
 const state = { trusses: [{ id: "front", label: "Front" }] };
 
-for (const name of ["midiParse", "midiKey", "midiKeyLabel", "midiActionFor", "midiRun", "midiOnMessage",
+for (const name of ["midiHelpText", "midiParse", "midiKey", "midiKeyLabel", "midiActionFor", "midiRun", "midiOnMessage",
   "flashStart", "flashStop", "flashMark", "tapTempo"]) {
   eval(extractFunction(name).replace(/^function (\w+)/, "globalThis.$1 = function $1"));
 }
 globalThis.midiUi = { access: null, learning: null, map: {} };
 globalThis.midiSave = () => {};
 globalThis.flashHolds = new Map();
+
+// ---- MIDI permission help ----
+check("help before the browser asks", /Allow/.test(midiHelpText("prompt", false, false).html) && !midiHelpText("prompt", false, false).blocked);
+check("help when blocked", midiHelpText("denied", false, false).blocked && /MIDI devices/.test(midiHelpText("denied", false, false).html));
+check("no help once granted or connected", midiHelpText("granted", false, false) === null && midiHelpText("prompt", true, false) === null);
+check("no help in the app window", midiHelpText("denied", false, true) === null);
 
 // ---- MIDI parsing ----
 const cc = midiParse([0xb1, 7, 64]);

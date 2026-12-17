@@ -1556,6 +1556,9 @@
     .midi-table button { min-height: 24px; padding: 2px 9px; font-size: 11.5px; }
     .midi-table tr.is-learning td { color: var(--amber); }
     .midi-last { margin-top: 8px; font-size: 11px; }
+    .midi-help { margin: 8px 0 0; max-width: 460px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+    .midi-help strong { color: var(--text); font-weight: 600; }
+    .midi-help.is-blocked { border-color: var(--amber); }
     .flash-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .flash-label { font-size: 11.5px; color: var(--muted); }
     .flash-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -4007,9 +4010,12 @@
                 <h3>MIDI controller</h3>
                 <p>Plug in a MIDI controller (APC, Launchpad, nanoKONTROL, any pad or fader box), press Connect, then Learn next to an action and move the knob or hit the pad you want. Mappings are kept in this browser.</p>
               </div>
-              <div class="midi-connect">
-                <button id="midiConnectBtn" type="button" onclick="midiConnect()">Connect</button>
-                <span id="midiStatus" class="muted" role="status" aria-live="polite">Not connected</span>
+              <div>
+                <div class="midi-connect">
+                  <button id="midiConnectBtn" type="button" onclick="midiConnect()">Connect</button>
+                  <span id="midiStatus" class="muted" role="status" aria-live="polite">Not connected</span>
+                </div>
+                <p id="midiHelp" class="midi-help" hidden></p>
               </div>
             </div>
             <div class="setting-block">
@@ -11796,20 +11802,83 @@
       const status = document.getElementById("midiStatus");
       if (status) status.textContent = names.length ? `Listening: ${names.join(", ")}` : "Connected, no MIDI device plugged in";
     }
+    // Browser MIDI permission: "granted", "prompt", "denied" or "unknown".
+    async function midiPermission() {
+      try {
+        if (!navigator.permissions || !navigator.permissions.query) return "unknown";
+        const status = await navigator.permissions.query({ name: "midi" });
+        if (!midiUi.permWatch) {
+          midiUi.permWatch = true;
+          status.onchange = () => { midiUi.perm = status.state; midiHelpRender(); };
+        }
+        return status.state;
+      } catch (_e) {
+        return "unknown";
+      }
+    }
+    // The native app window answers MIDI asks itself (appwindow.allow_local_midi).
+    function midiInAppWindow() {
+      return document.body.classList.contains("app-window") || !!window.pywebview;
+    }
+    // Help under Connect for a permission state, as {html, blocked}, or null.
+    // Chrome/Edge word every MIDI ask as "control and reprogram", even read-only.
+    function midiHelpText(perm, connected, appWindow) {
+      if (connected || appWindow) return null;
+      if (perm === "denied") return { blocked: true, html:
+        "<strong>MIDI is blocked for this page.</strong> Click the icon at the left of the address bar, " +
+        "set <strong>MIDI devices</strong> to Allow (or Site settings, MIDI devices, Allow), then press Connect again. " +
+        "Or run the app window (<span class=\"mono\">run.py --window</span>), which needs no prompt." };
+      if (perm === "prompt" || perm === "unknown") return { blocked: false, html:
+        "Connect makes your browser ask to <strong>control and reprogram your MIDI devices</strong>. " +
+        "That is its wording for any MIDI use. This app only listens to knobs, faders and pads and never sends " +
+        "anything to them. Press <strong>Allow</strong>; the browser then remembers it for this page." };
+      return null;
+    }
+    function midiHelpRender() {
+      const el = document.getElementById("midiHelp");
+      if (!el) return;
+      const help = midiHelpText(midiUi.perm, !!midiUi.access, midiInAppWindow());
+      el.hidden = !help;
+      el.classList.toggle("is-blocked", !!(help && help.blocked));
+      el.innerHTML = help ? help.html : "";
+      const btn = document.getElementById("midiConnectBtn");
+      if (btn) btn.textContent = midiUi.access ? "Reconnect" : "Connect";
+    }
     async function midiConnect() {
       const status = document.getElementById("midiStatus");
       if (!navigator.requestMIDIAccess) {
         if (status) status.textContent = "This browser has no Web MIDI. Use Chrome or Edge, or the app window.";
         return;
       }
+      if (status) status.textContent = "Waiting for the browser...";
       try {
-        midiUi.access = await navigator.requestMIDIAccess();
+        // No sysex: the app only reads controls, so the ask stays as small as the browser allows.
+        midiUi.access = await navigator.requestMIDIAccess({ sysex: false });
         midiUi.access.onstatechange = midiBindInputs;
         midiBindInputs();
         storageSet("lc.midiAuto", "1");
       } catch (err) {
-        if (status) status.textContent = `MIDI not allowed (${err && err.message ? err.message : err})`;
+        const blocked = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
+        if (status) status.textContent = blocked ? "MIDI blocked" : `MIDI not available (${err && err.message ? err.message : err})`;
+        if (blocked) midiUi.perm = "denied";
       }
+      midiUi.perm = midiUi.access ? "granted" : (midiUi.perm === "denied" ? "denied" : await midiPermission());
+      midiHelpRender();
+    }
+    // On page load: reconnect only when it can't pop up a prompt (already granted,
+    // or the app window, which grants MIDI itself). Otherwise wait for Connect.
+    async function midiAutoConnect() {
+      midiUi.perm = await midiPermission();
+      const appWindow = midiInAppWindow();
+      if (navigator.requestMIDIAccess && storageGet("lc.midiAuto") === "1" && (midiUi.perm === "granted" || appWindow)) {
+        midiConnect();
+        return;
+      }
+      if (storageGet("lc.midiAuto") === "1" && midiUi.perm !== "granted") {
+        const status = document.getElementById("midiStatus");
+        if (status) status.textContent = "Not connected. Press Connect to use your controller again.";
+      }
+      midiHelpRender();
     }
     function midiLearn(action) {
       midiUi.learning = midiUi.learning === action ? null : action;
@@ -11830,8 +11899,7 @@
       }).join("");
     }
     midiLoad();
-    // Reconnect on load once the user has allowed MIDI before.
-    if (storageGet("lc.midiAuto") === "1" && navigator.requestMIDIAccess) setTimeout(midiConnect, 500);
+    setTimeout(midiAutoConnect, 500);
 
     // --- Flash buttons: full white while held (apply_flash on the engine) ---
     const flashHolds = new Map(); // target -> renew timer

@@ -1340,6 +1340,9 @@ class RigState:
         self.wave_delays: dict[str, float] = {}
         self.wave_key: Any = None
         self.frame_now: float = 0.0
+        # Test wave button: one hand-fired wave, and the channels it lit.
+        self.test_wave = beatwave.TestWave()
+        self.test_wave_lit: set[int] = set()
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -3318,6 +3321,47 @@ def flash_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, i
     return updates
 
 
+def start_test_wave(mode: str, ms: int, now: float) -> int:
+    """Fire one wave over every light; returns how many lights it reaches."""
+    span = beatwave.clamp_ms(ms) / 1000.0
+    places = beatwave.positions(state.fixtures, state.trusses, mode)
+    if not places:  # "off": still show a hit, every light at once
+        places = {str(fx.get("id")): 0.0 for fx in state.fixtures}
+    state.test_wave.start(now, {fid: p * span for fid, p in places.items()})
+    return len(places)
+
+
+def test_wave_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Lay the running test wave over the frame (white flash per light).
+    Channels it lit that nothing else drives go back to 0 afterwards."""
+    wave = state.test_wave
+    values: dict[int, int] = {}
+    if wave.active and not wave.finished(now):
+        for fx in state.fixtures:
+            level = wave.level(now, str(fx.get("id")))
+            if level is None:
+                continue
+            byte = int(round(255 * level))
+            for ch in all_white_channels_for_fixture(fx):
+                values[ch] = byte
+            for ch, value in fixture_hold_channels(fx):
+                values.setdefault(ch, value)
+    released = state.test_wave_lit - set(values)
+    state.test_wave_lit = set(values)
+    if values:
+        positions = {ch: i for i, (ch, _v) in enumerate(updates)}
+        for ch, value in values.items():
+            i = positions.get(ch)
+            if i is None:
+                updates.append((ch, value))
+            else:
+                updates[i] = (ch, max(updates[i][1], value))
+    if released:
+        driven = {ch for ch, _v in updates}
+        updates.extend((ch, 0) for ch in sorted(released - driven))
+    return updates
+
+
 def apply_manual_channels(
     updates: list[tuple[int, int]],
     manual: dict[tuple[int, int], int],
@@ -3586,6 +3630,8 @@ async def dmx_loop() -> None:
                 held = qlc.held_channels()
                 if held:
                     updates = drop_held_channels(updates, held)
+                # Test wave button: a hand-fired wave, visible over the desk.
+                updates = test_wave_frame(updates, now)
                 state.show_channels = dict(updates)
                 # Grand Master dims everything this app drives (engine, Aim,
                 # desk); All White below still means full white.
@@ -4660,6 +4706,7 @@ async def blackout_universe(target: int) -> None:
         zeros.extend(state.take_raw_dmx_release())
         state.look_player.cancel()
         state.chaser_player.stop()
+        state.test_wave.start(0.0, {})
         state.flash.clear()
         for key in [key for key in state.manual_channels if key[0] == target]:
             del state.manual_channels[key]
@@ -4968,12 +5015,39 @@ async def dashboard_ws(ws: WebSocket):
                             pass
 
                 elif mtype == "blackout":
+                    state.set_audio_enabled(False, blackout=True)
+                    univ = clamp_universe(int(msg.get("universe", 1)))
+                    count = blackout_channel_count(
+                        univ,
+                        state.fixtures,
+                        int(state.config["qlc"].get("blackout_channels", 64)),
+                    )
+                    offset = (univ - 1) * 512
+                    zeros = [(offset + i + 1, 0) for i in range(count)]
+                    async with qlc.frame_lock:
+                        zeros.extend(state.take_raw_dmx_release())
+                        state.look_player.cancel()
+                        state.chaser_player.stop()
+                        state.test_wave.start(0.0, {})
+                        state.flash.clear()
+                        state.manual_channels.clear()
+                        state.clear_white_universe(univ)
+                        await qlc.set_channels(zeros, force=True)
+                    await ui_hub.broadcast(get_full_snapshot())
                     await blackout_universe(clamp_universe(int(msg.get("universe", 1))))
 
                 elif mtype == "all_white":
                     # Explicit boolean: idempotent, safe with several clients.
                     if isinstance(msg.get("on"), bool):
                         await handle_all_white(msg["on"])
+
+                elif mtype == "test_wave":
+                    # Fire one wave by hand (no music needed) to see the effect.
+                    mode = beatwave.clean_mode(msg.get("mode", state.beat_wave))
+                    ms = beatwave.clamp_ms(msg.get("ms", state.beat_wave_ms), state.beat_wave_ms)
+                    async with qlc.frame_lock:
+                        count = start_test_wave(mode, ms, time.monotonic())
+                    await ws.send_text(json.dumps({"type": "test_wave_result", "ok": True, "mode": mode, "ms": ms, "lights": count}))
 
                 elif mtype == "set_master":
                     try:

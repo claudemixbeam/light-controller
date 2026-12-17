@@ -155,3 +155,36 @@ class ChaserWaveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWaveButtonTests(unittest.TestCase):
+    def setUp(self):
+        self.patches = [
+            mock.patch.object(app.state, "fixtures", [fx("l", 0.1, addr=1), fx("c", 0.5, addr=4), fx("r", 0.9, addr=7)]),
+            mock.patch.object(app.state, "trusses", TRUSSES),
+            mock.patch.object(app.state, "test_wave", beatwave.TestWave()),
+            mock.patch.object(app.state, "test_wave_lit", set()),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def test_centre_out_lights_middle_first_then_ends_then_releases(self):
+        self.assertEqual(app.start_test_wave("out", 400, 10.0), 3)
+        frame = dict(app.test_wave_frame([], 10.05))
+        self.assertEqual(frame, {4: 255, 5: 255, 6: 255})  # only the centre (RGB)
+        frame = dict(app.test_wave_frame([], 10.45))
+        self.assertEqual((frame[1], frame[7]), (255, 255))  # ends reached at 400 ms
+        self.assertLess(frame[4], 255)  # centre already fading
+        frame = dict(app.test_wave_frame([], 12.0))  # done: everything back to 0
+        self.assertEqual(frame, {ch: 0 for ch in range(1, 10)})
+        self.assertEqual(app.test_wave_frame([], 12.1), [])
+
+    def test_off_still_flashes_everything_at_once_and_engine_values_stay_if_higher(self):
+        app.start_test_wave("off", 400, 0.0)
+        frame = dict(app.test_wave_frame([(1, 100)], 0.01))
+        self.assertEqual(set(frame), set(range(1, 10)))
+        self.assertTrue(all(v == 255 for v in frame.values()))

@@ -142,3 +142,43 @@ class History:
     def clear(self) -> None:
         self._t.clear()
         self._v.clear()
+
+
+class TestWave:
+    """One wave fired by hand (Test wave button), so the effect can be seen
+    without music: each light flashes full, then fades, at its delay."""
+
+    HOLD_SEC = 0.06  # peak held at least one DMX frame
+    TAU_SEC = 0.16   # fade after the peak
+    TAIL_SEC = 0.9   # how long the last light keeps fading
+
+    def __init__(self) -> None:
+        self.t0: float | None = None
+        self.delays: dict[str, float] = {}
+
+    def start(self, now: float, delays: dict[str, float]) -> None:
+        self.t0 = now
+        self.delays = dict(delays)
+
+    @property
+    def active(self) -> bool:
+        return self.t0 is not None
+
+    def level(self, now: float, fixture_id: str) -> float | None:
+        """0..1 for one light now; None before the wave reaches it."""
+        if self.t0 is None:
+            return None
+        age = now - self.t0 - self.delays.get(fixture_id, 0.0)
+        if age < 0:
+            return None
+        return math.exp(-max(0.0, age - self.HOLD_SEC) / self.TAU_SEC)
+
+    def finished(self, now: float) -> bool:
+        if self.t0 is None:
+            return True
+        last = max(self.delays.values(), default=0.0)
+        if now - self.t0 > last + self.TAIL_SEC:
+            self.t0 = None
+            self.delays = {}
+            return True
+        return False

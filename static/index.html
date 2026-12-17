@@ -1513,7 +1513,7 @@
     .chase-maker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
     .chase-maker .cm-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
     .chase-maker select { min-height: 26px; }
-    .chase-maker input[type="number"] { width: 52px; }
+    .chase-maker input[type="number"] { width: 62px; }
     .chase-maker input[type="text"] { width: 130px; }
     .cm-chip { min-height: 24px; padding: 1px 9px; font-size: 11.5px; border-radius: 12px; }
     .cm-chip[aria-pressed="true"] { border-color: var(--sky); color: var(--text); background: rgba(14,165,233,0.14); }
@@ -3358,6 +3358,22 @@
                 <label for="rngKickLift"><span>Lift</span><span id="lblKickLift" class="mono">35%</span></label>
                 <input id="rngKickLift" type="range" min="0.00" max="0.80" step="0.01" value="0.35" data-default="0.35" oninput="pushAudioConfig()" />
               </div>
+              <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selBeatWave"><span>Wave from</span></label>
+                <select id="selBeatWave" onchange="beatWaveDirChanged()">
+                  <option value="out">Centre out</option>
+                  <option value="in">Outside in</option>
+                  <option value="ltr">Left to right</option>
+                  <option value="rtl">Right to left</option>
+                  <option value="down">Top to down (back bar first)</option>
+                  <option value="up">Down to top (FOH first)</option>
+                </select>
+              </div>
+              <div class="aud-ctl" title="How long the wave takes to cross the lights. Double-click to reset.">
+                <label for="rngBeatWaveMs"><span>Wave time</span><span id="lblBeatWaveMs" class="mono">300 ms</span></label>
+                <input id="rngBeatWaveMs" type="range" min="40" max="1000" step="10" value="300" data-default="300" oninput="pushAudioConfig()" />
+              </div>
               <div class="aud-ctl" title="Higher catches softer kicks. Double-click to reset.">
                 <label for="rngSens"><span>Sensitivity</span><span id="lblSens" class="mono">1.55</span></label>
                 <input id="rngSens" type="range" min="1.15" max="2.30" step="0.05" value="1.55" data-default="1.55" oninput="pushAudioConfig()" />
@@ -3470,6 +3486,18 @@
                 <option value="once">Once</option>
               </select>
             </label>
+            <label class="cm-group">Wave
+              <select id="chaseWave">
+                <option value="off">Off</option>
+                <option value="out">Centre out</option>
+                  <option value="in">Outside in</option>
+                  <option value="ltr">Left to right</option>
+                  <option value="rtl">Right to left</option>
+                  <option value="down">Top to down (back bar first)</option>
+                  <option value="up">Down to top (FOH first)</option>
+              </select>
+            </label>
+            <label class="cm-group">over <input id="chaseWaveMs" type="number" min="20" max="2000" step="10" value="300" aria-label="Wave time in ms"> ms</label>
             <span class="cm-go">
               <input id="chaseName" type="text" maxlength="40" placeholder="Name (optional)" aria-label="Chaser name"
                 onkeydown="if (event.key === 'Enter') chaseMake()">
@@ -5460,6 +5488,7 @@
 
       document.getElementById("rngKickLift").value = state.kick_boost ?? 0.35;
       document.getElementById("lblKickLift").textContent = `${Math.round((state.kick_boost ?? 0.35) * 100)}%`;
+      beatWaveSync();
 
       document.getElementById("rngSens").value = state.beat_sensitivity;
       document.getElementById("lblSens").textContent = Number(state.beat_sensitivity).toFixed(2);
@@ -6376,6 +6405,7 @@
       state.min_brightness = parseFloat(document.getElementById("rngMinGlow").value);
       state.max_brightness = parseFloat(document.getElementById("rngMaxBright").value);
       state.kick_boost = parseFloat(document.getElementById("rngKickLift").value);
+      beatWaveRead();
       state.beat_sensitivity = parseFloat(document.getElementById("rngSens").value);
       state.beam_spread = parseInt(document.getElementById("rngBeamSpread").value, 10) || 68;
 
@@ -6402,6 +6432,8 @@
         min_brightness: state.min_brightness,
         max_brightness: state.max_brightness,
         kick_boost: state.kick_boost,
+        beat_wave: state.beat_wave,
+        beat_wave_ms: state.beat_wave_ms,
         beat_sensitivity: state.beat_sensitivity,
         beam_spread: state.beam_spread,
         light_delay_ms: state.light_delay_ms,
@@ -11568,6 +11600,54 @@
     window.addEventListener("blur", flashStopAll);
     document.addEventListener("visibilitychange", () => { if (document.hidden) flashStopAll(); });
 
+    // --- Beat wave (beatwave.py): the kick travels across the rig ---
+    const LS_WAVE_DIR = "lc.beatWaveDir";
+    const BEAT_WAVE_NAMES = { out: "Centre out", in: "Outside in", ltr: "Left to right", rtl: "Right to left", down: "Top to down", up: "Down to top" };
+    function beatWaveSync() {
+      const mode = state.beat_wave || "off";
+      const chk = document.getElementById("chkBeatWave");
+      const sel = document.getElementById("selBeatWave");
+      if (chk) chk.checked = mode !== "off";
+      if (sel) sel.value = mode !== "off" ? mode : (storageGet(LS_WAVE_DIR) || "out");
+      const ms = Number(state.beat_wave_ms || 300);
+      const rng = document.getElementById("rngBeatWaveMs");
+      if (rng) rng.value = ms;
+      const lbl = document.getElementById("lblBeatWaveMs");
+      if (lbl) lbl.textContent = `${ms} ms`;
+      beatWaveDim();
+    }
+    function beatWaveRead() {
+      const chk = document.getElementById("chkBeatWave");
+      const sel = document.getElementById("selBeatWave");
+      const dir = (sel && sel.value) || "out";
+      storageSet(LS_WAVE_DIR, dir);
+      state.beat_wave = chk && chk.checked ? dir : "off";
+      state.beat_wave_ms = parseInt((document.getElementById("rngBeatWaveMs") || {}).value, 10) || 300;
+      const lbl = document.getElementById("lblBeatWaveMs");
+      if (lbl) lbl.textContent = `${state.beat_wave_ms} ms`;
+      beatWaveDim();
+    }
+    function beatWaveDim() {
+      const on = !!(document.getElementById("chkBeatWave") || {}).checked;
+      ["selBeatWave", "rngBeatWaveMs"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.parentElement) el.parentElement.style.opacity = on ? "" : "0.55";
+      });
+    }
+    function beatWaveDirChanged() {
+      // Picking a direction turns the wave on: that is what the person wants.
+      const chk = document.getElementById("chkBeatWave");
+      if (chk) chk.checked = true;
+      pushAudioConfig();
+    }
+    // Key V: beat wave on/off.
+    function toggleBeatWave() {
+      const chk = document.getElementById("chkBeatWave");
+      if (!chk) return;
+      chk.checked = !chk.checked;
+      pushAudioConfig();
+    }
+
     // --- Built-in Chasers (chasers.py on the engine) ---
     const CHASE_COLOURS = [
       ["Red", "#ff0000"], ["Amber", "#ff7a00"], ["Yellow", "#ffd000"], ["Green", "#00ff00"],
@@ -11635,7 +11715,10 @@
     }
     function chaseMakerSettings() {
       const val = (id) => (document.getElementById(id) || {}).value;
-      return { beats: Number(val("chaseBeats") || 1), fade: Number(val("chaseFade") || 0), order: val("chaseOrder") || "loop" };
+      return {
+        beats: Number(val("chaseBeats") || 1), fade: Number(val("chaseFade") || 0), order: val("chaseOrder") || "loop",
+        wave: val("chaseWave") || "off", wave_ms: Number(val("chaseWaveMs") || 300),
+      };
     }
     function chaseMake() {
       const msg = {
@@ -11667,7 +11750,7 @@
     }
     function chasersUpdate(name, key, value) {
       const msg = { type: "update_chaser", name };
-      msg[key] = key === "order" || key === "sync" ? value : Number(value);
+      msg[key] = key === "order" || key === "sync" || key === "wave" ? value : Number(value);
       sendMsg(msg);
     }
     function chasersRename(name) {
@@ -11731,7 +11814,7 @@
         return `
         <div class="look-card chaser-card" data-chaser="${n}">
           <button class="look-go" onclick="chasersToggle(${js})" title="Start this chaser (click again to stop)">
-            <span class="look-key">${i < 9 ? `Chaser ${i + 1}` : `#${i + 1}`} · ${c.steps.length} steps · ${looksEsc(beatLabel)}<span class="chaser-live"></span></span>
+            <span class="look-key">${i < 9 ? `Chaser ${i + 1}` : `#${i + 1}`} · ${c.steps.length} steps · ${looksEsc(beatLabel)}${c.wave && c.wave !== "off" ? ` · wave ${looksEsc((BEAT_WAVE_NAMES[c.wave] || c.wave).toLowerCase())}` : ""}<span class="chaser-live"></span></span>
             <span class="look-name">${n}</span>
           </button>
           <div class="chaser-dots">${c.steps.slice(0, 64).map(() => "<i></i>").join("")}</div>
@@ -11749,6 +11832,13 @@
             <span class="spacer"></span>
             <button title="Move left" aria-label="Move ${n} left" onclick="chasersMove(${js}, -1)" ${i === 0 ? "disabled" : ""}>&lsaquo;</button>
             <button title="Move right" aria-label="Move ${n} right" onclick="chasersMove(${js}, 1)" ${i === list.length - 1 ? "disabled" : ""}>&rsaquo;</button>
+          </div>
+          <div class="look-tools chaser-wave">
+            Wave
+            <select title="Beat wave: each step change ripples across the lights instead of hitting them all at once" aria-label="Beat wave" onchange="chasersUpdate(${js}, 'wave', this.value)">
+              ${[["off", "Off"], ...Object.entries(BEAT_WAVE_NAMES)].map(([v, label]) => `<option value="${v}"${(c.wave || "off") === v ? " selected" : ""}>${label}</option>`).join("")}
+            </select>
+            over <input type="number" min="20" max="2000" step="10" value="${c.wave_ms || 300}" title="How long the wave takes to cross the lights" aria-label="Wave time in ms" onchange="chasersUpdate(${js}, 'wave_ms', this.value)">ms
           </div>
           <details class="chaser-steps" data-chaser="${n}"${chasersOpen === c.name ? " open" : ""} ontoggle="chasersOpen = this.open ? this.dataset.chaser : (chasersOpen === this.dataset.chaser ? null : chasersOpen)">
             <summary>Steps</summary>
@@ -14010,6 +14100,7 @@
         if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
         if (key === "t") { event.preventDefault(); tapTempo(); return; }
         if (key === "f") { event.preventDefault(); flashStart("*"); return; }
+        if (key === "v") { event.preventDefault(); toggleBeatWave(); return; }
       }
       // Shift+1..9 recall Looks in list order, Shift+0 releases.
       if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
@@ -18893,6 +18984,10 @@
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
       tapBtn: ["Tap tempo", "Tap on the beat (or press T anywhere). Two or more taps set the tempo and kick flashes follow it, even when the music is too quiet to detect. One tap after a pause moves the beat onto that tap. Auto gives timing back to the detector.", "Tap 4 times on the kick"],
       tapBpm: ["Tempo", "Type a tempo, 40 to 240 BPM. Tap once afterwards to put the beat in place."],
+      beatWaveToggle: ["Beat wave", "On: each kick travels across the rig instead of hitting every light at once. Pick where it starts and how long it takes to cross. Key V turns it on and off.", "Centre out, 300 ms"],
+      selBeatWave: ["Wave from", "Centre out: middle lights first, out to both sides. Left/right: across the stage as the audience sees it. Top to down: Stage Back, Mid, Front, then the FOH bars. Down to top: the reverse."],
+      rngBeatWaveMs: ["Wave time", "How long the wave takes from the first lights to the last. Keep it under one beat (about 450 ms at 130 BPM) so waves don't overlap."],
+      chaseWave: ["Wave", "Each step change ripples across the chosen lights instead of all at once. Best with Colour change: the new colour spreads out from the middle on every beat."],
       chasePattern: ["Pattern", "One by one: a light runs along. Fill up: lights add up, then off. Odd / even, Half / half: two groups swap. Random light. Colour change: all lights step through your colours. Colour roll: colours shift along the lights."],
       chaseDirection: ["Direction", "Which way the chase runs across the stage, by each light's left-right position. Lights straight above each other on different bars move together. Centre out and Outside in run both halves as mirrored pairs."],
       chaseColours: ["Colours", "Click colours to use, in the order you click them (numbered). Each pass of the chase uses the next colour. Lights with only a dimmer (halogens, beams) show the colour's brightness."],

@@ -28,6 +28,7 @@ import chasers
 import audio_bands
 import audio_ml
 import beatclock
+import beatwave
 import dmx_output
 import universe_io
 import fixture_profiles
@@ -222,6 +223,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "beat_decay": 0.84,
         "peak_hold_ms": 90,
         "decay_curve": "exp",
+        # Beat wave: the kick travels across the rig (beatwave.py), off by default.
+        "beat_wave": "off",
+        "beat_wave_ms": beatwave.DEFAULT_MS,
         "white_channel_max": 0,
         "color_floor": {"r": 0.45, "g": 0.35, "b": 0.45},
         "moving_head": {"pan_range": 75, "tilt_range": 52, "sweep_speed": 1.2},
@@ -596,7 +600,9 @@ BEAT_PEAK_WINDOW_SEC = 0.05
 LIGHT_DELAY_MIN_MS = -100.0
 
 
-def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | None:
+def clock_beat_value(
+    clock: tuple | None, t: float, offset: float, hold: float = 0.0
+) -> float | None:
     """Kick envelope at time ``t`` from the locked beat clock, or None.
 
     ``clock`` is (next_beat, period, strength, tau, curve, until) published
@@ -614,7 +620,9 @@ def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | No
     grid = next_beat + k * period
     if until is not None and grid > until + 1e-6:
         grid = until
-    age = max(0.0, x - grid)
+    # ``hold`` keeps the peak that long, so a beat landing between two frames
+    # (a delayed beat-wave light) still shows at full strength in one frame.
+    age = max(0.0, x - grid - hold)
     return shape_envelope_curve(strength * math.exp(-age / max(1e-3, tau)), curve)
 
 
@@ -1323,6 +1331,12 @@ class RigState:
         self.look_player = looks.LookPlayer()
         self.chasers: list[dict[str, Any]] = load_chasers_from_disk()
         self.chaser_player = chasers.ChaserPlayer()
+        # Beat wave: recent kick/bass envelope, read back per light, and each
+        # light's delay in seconds (rebuilt when the rig or setting changes).
+        self.wave_history = beatwave.History()
+        self.wave_delays: dict[str, float] = {}
+        self.wave_key: Any = None
+        self.frame_now: float = 0.0
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -1542,6 +1556,8 @@ class RigState:
         self.beat_decay: float = finite_float(lighting.get("beat_decay", 0.84), 0.84)
         self.peak_hold_ms: int = int(finite_float(lighting.get("peak_hold_ms", 90), 90))
         self.decay_curve: str = str(lighting.get("decay_curve", "exp"))
+        self.beat_wave: str = beatwave.clean_mode(lighting.get("beat_wave", "off"))
+        self.beat_wave_ms: int = beatwave.clamp_ms(lighting.get("beat_wave_ms", beatwave.DEFAULT_MS))
 
         self.white_channel_max: int = int(finite_float(lighting.get("white_channel_max", 0), 0))
         self.beam_spread: int = int(finite_float(lighting.get("beam_spread", 68), 68))
@@ -1625,6 +1641,8 @@ class RigState:
         self.config["lighting"]["beat_decay"] = round(self.beat_decay, 3)
         self.config["lighting"]["peak_hold_ms"] = int(self.peak_hold_ms)
         self.config["lighting"]["decay_curve"] = self.decay_curve
+        self.config["lighting"]["beat_wave"] = self.beat_wave
+        self.config["lighting"]["beat_wave_ms"] = int(self.beat_wave_ms)
         self.config["lighting"]["beam_spread"] = int(self.beam_spread)
         self.config["trusses"] = copy.deepcopy(self.trusses)
         self.config["fixtures"] = copy.deepcopy(self.fixtures)
@@ -2932,6 +2950,41 @@ def poll_channel_count(universe: int, fixtures: list[dict[str, Any]]) -> int:
     return fixture_channel_count(universe, fixtures, 64)
 
 
+def refresh_wave_delays() -> None:
+    """Each audio light's beat-wave delay (s); cheap when nothing changed."""
+    fixtures = [fx for fx in state.fixtures if fx.get("audio_sync", True)]
+    key = (
+        state.beat_wave,
+        state.beat_wave_ms,
+        tuple((fx.get("id"), fx.get("x"), fx.get("truss_id")) for fx in fixtures),
+        tuple((t.get("id"), t.get("depth_m"), t.get("y")) for t in state.trusses),
+    )
+    if key == state.wave_key:
+        return
+    state.wave_key = key
+    span = state.beat_wave_ms / 1000.0
+    state.wave_delays = {
+        fid: p * span
+        for fid, p in beatwave.positions(fixtures, state.trusses, state.beat_wave).items()
+    }
+
+
+def wave_beat_bass(fx: dict[str, Any]) -> tuple[float, float]:
+    """Kick and bass for one light: now, or later along the beat wave."""
+    delay = state.wave_delays.get(str(fx.get("id")), 0.0) if state.beat_wave != "off" else 0.0
+    if delay <= 0.0:
+        return state.beat, state.bass
+    t = state.frame_now - delay
+    beat, bass = state.wave_history.sample(t, (state.beat, state.bass))
+    clock = active_beat_clock()
+    if clock is not None:
+        # Locked beats: read the grid exactly, peak held one frame.
+        value = clock_beat_value(clock, t, beat_clock_offset(), hold=DMX_FRAME_SEC)
+        if value is not None:
+            beat = value
+    return beat, bass
+
+
 def current_look_values(
     fx: dict[str, Any],
     index: int,
@@ -2943,25 +2996,26 @@ def current_look_values(
     exact bytes the old code produced, divided by 255.
     """
     mode = fx.get("mode", "DRGBW")
+    beat, bass = wave_beat_bass(fx)
 
     low = max(0.0, min(0.90, state.min_brightness))
     high = max(low + 0.05, min(1.0, state.max_brightness))
     span = high - low
 
     if state.audio_mode == "bass_pulse":
-        lift = min(1.0, state.beat * state.kick_boost * 1.6 + state.bass * 0.25)
+        lift = min(1.0, beat * state.kick_boost * 1.6 + bass * 0.25)
     else:
-        lift = min(1.0, state.bass * 0.45 + state.beat * state.kick_boost)
+        lift = min(1.0, bass * 0.45 + beat * state.kick_boost)
 
     brightness = (low + lift * span) * state.presence
     dim = int(max(0, min(255, round(brightness * 255))))
 
     spatial_shift = 0.88 + 0.12 * ((index % 2) * 2 - 1)
-    r_mix = state.color_floor_r + (1.0 - state.color_floor_r) * (state.bass * (1.0 if index % 2 == 0 else 0.85))
+    r_mix = state.color_floor_r + (1.0 - state.color_floor_r) * (bass * (1.0 if index % 2 == 0 else 0.85))
     g_mix = state.color_floor_g + (1.0 - state.color_floor_g) * (state.mid * spatial_shift)
     b_mix = state.color_floor_b + (1.0 - state.color_floor_b) * (state.high * (0.85 if index % 2 == 0 else 1.0))
 
-    w = int(max(0, min(state.white_channel_max, round(state.beat * state.white_channel_max))))
+    w = int(max(0, min(state.white_channel_max, round(beat * state.white_channel_max))))
 
     pan_byte = 128
     tilt_byte = 128
@@ -3480,6 +3534,10 @@ async def dmx_loop() -> None:
             clock_value = clock_beat_value(active_beat_clock(), now, beat_clock_offset())
             if clock_value is not None:
                 state.beat = clock_value
+            state.frame_now = now
+            if state.beat_wave != "off":
+                state.wave_history.push(now, state.beat, state.bass)
+                refresh_wave_delays()
             aim_dt = max(0.0, min(0.25, now - last_aim_at))
             last_aim_at = now
             # Integrate the sweep: phase = elapsed * speed jumped the heads to a
@@ -3813,6 +3871,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "min_brightness": state.min_brightness,
         "max_brightness": state.max_brightness,
         "kick_boost": state.kick_boost,
+        "beat_wave": state.beat_wave,
+        "beat_wave_ms": state.beat_wave_ms,
         "beam_spread": state.beam_spread,
         "bands": {
             "bass_hz": list(state.bass_hz),
@@ -3977,6 +4037,9 @@ def apply_preset(name: str) -> bool:
     state.min_brightness = finite_float(preset.get("min_brightness"), state.min_brightness)
     state.max_brightness = finite_float(preset.get("max_brightness"), state.max_brightness)
     state.kick_boost = finite_float(preset.get("kick_boost"), state.kick_boost)
+    if "beat_wave" in preset:
+        state.beat_wave = beatwave.clean_mode(preset.get("beat_wave"))
+        state.beat_wave_ms = beatwave.clamp_ms(preset.get("beat_wave_ms"), state.beat_wave_ms)
     state.beam_spread = int(finite_float(preset.get("beam_spread"), state.beam_spread))
     state.trusses = normalize_trusses(preset.get("trusses"))
     state.replace_fixtures(normalize_fixtures(preset.get("fixtures", []), state.trusses))
@@ -4412,6 +4475,24 @@ def patched_globals() -> set[int]:
     }
 
 
+def chaser_wave_map(chaser: dict[str, Any]) -> dict[int, float]:
+    """{channel: place on the beat wave} for the lights a chaser uses."""
+    mode = chaser.get("wave", "off")
+    if mode == "off":
+        return {}
+    used: set[int] = set()
+    for step in chaser["steps"]:
+        used.update(step["channels"])
+    owners: list[tuple[dict[str, Any], list[int]]] = []
+    for fx in state.fixtures:
+        base = fixture_profiles.base_channel(fx)
+        chans = [ch for ch in range(base, base + fixture_channel_width(fx.get("mode"))) if ch in used]
+        if chans:
+            owners.append((fx, chans))
+    places = beatwave.positions([fx for fx, _c in owners], state.trusses, mode)
+    return {ch: places.get(str(fx.get("id")), 0.0) for fx, chans in owners for ch in chans}
+
+
 async def start_chaser(chaser: dict[str, Any]) -> None:
     """Start a chaser. A recalled Look is released first (it would hide the
     chase), while plain desk faders the user set stay where they are."""
@@ -4421,6 +4502,7 @@ async def start_chaser(chaser: dict[str, Any]) -> None:
             state.look_player.cancel()
             state.release_manual_channels(sorted(manual_globals()))
         state.chaser_player.go(chaser, dict(state.channels), now)
+        state.chaser_player.wave_map = chaser_wave_map(chaser)
 
 
 async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
@@ -4462,6 +4544,8 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
         return {"ok": True, "name": chaser["name"]}
     if mtype == "update_chaser":
         chaser.update(chasers.normalize_settings(msg, chaser))
+        if state.chaser_player.chaser is chaser:
+            state.chaser_player.wave_map = chaser_wave_map(chaser)
         if "new_name" in msg:
             new_name = chasers.clean_name(msg.get("new_name"))
             other = chasers.find(state.chasers, new_name)
@@ -4504,6 +4588,8 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
                 return {"ok": False, "error": "Nothing to add: the Desk has no faders up."}
             step = {"label": "Desk" if source == "desk" else "Snapshot", "channels": channels}
         steps.append(step)
+        if state.chaser_player.chaser is chaser:
+            state.chaser_player.wave_map = chaser_wave_map(chaser)
         save_chasers()
         return {"ok": True, "name": chaser["name"], "steps": len(steps)}
     try:
@@ -4946,6 +5032,10 @@ async def dashboard_ws(ws: WebSocket):
                         state.max_brightness = finite_float(msg["max_brightness"], state.max_brightness)
                     if "kick_boost" in msg:
                         state.kick_boost = finite_float(msg["kick_boost"], state.kick_boost)
+                    if "beat_wave" in msg:
+                        state.beat_wave = beatwave.clean_mode(msg["beat_wave"])
+                    if "beat_wave_ms" in msg:
+                        state.beat_wave_ms = beatwave.clamp_ms(msg["beat_wave_ms"], state.beat_wave_ms)
                     if "beam_spread" in msg:
                         state.beam_spread = int(finite_float(msg["beam_spread"], state.beam_spread))
                     if "trusses" in msg:
@@ -5051,6 +5141,8 @@ async def dashboard_ws(ws: WebSocket):
                             "min_brightness": state.min_brightness,
                             "max_brightness": state.max_brightness,
                             "kick_boost": state.kick_boost,
+                            "beat_wave": state.beat_wave,
+                            "beat_wave_ms": state.beat_wave_ms,
                             "beam_spread": state.beam_spread,
                             "trusses": copy.deepcopy(state.trusses),
                             "fixtures": copy.deepcopy(state.fixtures),

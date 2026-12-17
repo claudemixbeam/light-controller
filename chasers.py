@@ -31,6 +31,7 @@ import math
 import random
 from typing import Any
 
+import beatwave
 import fixture_profiles
 import looks
 
@@ -43,6 +44,7 @@ ORDERS = ("loop", "bounce", "random", "once")
 SYNCS = ("music", "bpm")
 PATTERNS = ("chase", "fill", "alternate", "split", "random", "colours", "rotate")
 DIRECTIONS = ("ltr", "rtl", "out", "in")
+SETTING_KEYS = ("name", "beats", "fade", "order", "sync", "bpm", "wave", "wave_ms")
 MIN_BPM = 20.0
 MAX_BPM = 300.0
 DEFAULT_BPM = 120.0
@@ -110,6 +112,9 @@ def normalize_settings(raw: Any, base: dict[str, Any] | None = None) -> dict[str
         "order": pick(raw.get("order", base.get("order")), ORDERS, "loop"),
         "sync": pick(raw.get("sync", base.get("sync")), SYNCS, "music"),
         "bpm": clamp_bpm(raw.get("bpm", base.get("bpm", DEFAULT_BPM))),
+        # Beat wave: each step change ripples across the lights (beatwave.py).
+        "wave": beatwave.clean_mode(raw.get("wave", base.get("wave", "off"))),
+        "wave_ms": beatwave.clamp_ms(raw.get("wave_ms", base.get("wave_ms", beatwave.DEFAULT_MS))),
     }
 
 
@@ -143,7 +148,7 @@ def to_json(chasers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Disk form: channel keys as text, sorted."""
     return [
         {
-            **{key: chaser[key] for key in ("name", "beats", "fade", "order", "sync", "bpm")},
+            **{key: chaser[key] for key in SETTING_KEYS},
             "steps": [
                 {
                     "label": step["label"],
@@ -160,7 +165,7 @@ def payload(chasers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """UI form: settings and step labels, no channel values."""
     return [
         {
-            **{key: chaser[key] for key in ("name", "beats", "fade", "order", "sync", "bpm")},
+            **{key: chaser[key] for key in SETTING_KEYS},
             "steps": [
                 {"label": step["label"], "count": len(step["channels"])} for step in chaser["steps"]
             ],
@@ -382,6 +387,10 @@ class ChaserPlayer:
         self.bpm = DEFAULT_BPM
         self.index = 0
         self.lit: set[int] = set()  # channels written last frame
+        # Beat wave: {channel: 0-1 place on the wave}; the app fills it from
+        # where each light hangs (channels not in it change first).
+        self.wave_map: dict[int, float] = {}
+        self._step_sec = 0.5
 
     @property
     def name(self) -> str | None:
@@ -414,6 +423,7 @@ class ChaserPlayer:
         use_clock = chaser.get("sync") == "music" and clock is not None
         period = clock[1] if use_clock else 60.0 / chaser.get("bpm", DEFAULT_BPM)
         period = max(0.05, float(period))
+        self._step_sec = period * beats
         self.source = ("tap" if tapped else "music") if use_clock else "bpm"
         self.bpm = round(60.0 / period, 1)
         if self._last is None:
@@ -442,16 +452,36 @@ class ChaserPlayer:
         if not chaser or not chaser["steps"]:
             return {}
         self._advance(now, clock, offset, tapped)
+        n = len(chaser["steps"])
+        order = chaser.get("order", "loop")
+        self.index = sequence_index(max(0, int(math.floor(self.pos))), n, order, self._seed)
+        union = self.channels()
+        wave_ms = chaser.get("wave_ms", 0) if chaser.get("wave", "off") != "off" else 0
+        if not wave_ms or not self.wave_map:
+            return self._values_at(self.pos, union)
+        # Each light plays the chase a little later along the wave.
+        shift = wave_ms / 1000.0 / max(1e-3, self._step_sec)
+        groups: dict[float, list[int]] = {}
+        for ch in union:
+            groups.setdefault(self.wave_map.get(ch, 0.0), []).append(ch)
+        values: dict[int, int] = {}
+        for place, chans in groups.items():
+            values.update(self._values_at(self.pos - place * shift, chans))
+        return values
+
+    def _values_at(self, pos: float, chans: Any) -> dict[int, int]:
+        """Values of ``chans`` at a point of the run (in steps)."""
+        chaser = self.chaser or {}
         steps = chaser["steps"]
         n = len(steps)
-        k = max(0, int(math.floor(self.pos)))
-        t = self.pos - k
+        if pos < 0:
+            # The wave has not reached these lights yet.
+            return {ch: self._from.get(ch, 0) for ch in chans}
+        k = int(math.floor(pos))
+        t = pos - k
         order = chaser.get("order", "loop")
-        idx = sequence_index(k, n, order, self._seed)
-        self.index = idx
-        current = steps[idx]["channels"]
-        union = self.channels()
-        values = {ch: current.get(ch, 0) for ch in union}
+        current = steps[sequence_index(k, n, order, self._seed)]["channels"]
+        values = {ch: current.get(ch, 0) for ch in chans}
         fade = chaser.get("fade", 0) / 100.0
         if order == "once" and k >= n:
             return values
@@ -459,8 +489,7 @@ class ChaserPlayer:
             if k == 0:
                 prev = self._from
             else:
-                prev_step = steps[sequence_index(k - 1, n, order, self._seed)]["channels"]
-                prev = {ch: prev_step.get(ch, 0) for ch in union}
+                prev = steps[sequence_index(k - 1, n, order, self._seed)]["channels"]
             mix = t / fade
             values = {
                 ch: int(round(prev.get(ch, 0) + (v - prev.get(ch, 0)) * mix)) for ch, v in values.items()

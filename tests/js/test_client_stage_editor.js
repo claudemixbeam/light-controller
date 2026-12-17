@@ -49,13 +49,14 @@ const names = [
   "seRotatedLand", "seSetRotation", "seDefaultLand", "fixtureFocus", "getFixtureYNorm",
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
-  "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
+  "stageFixedAim", "stageLensHalo", "stageFloorFade", "aimNearPodium", "hallPodium",
   "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
   "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
+  "function isDimmerMode(mode) { return mode === 'DIMMER'; }",
   "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
   "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5;",
   ...names.map(extractFunction)
@@ -277,6 +278,25 @@ test("snap finds the centre, a column and the mirror spot", () => {
   assert.ok(m.guides.some((g) => /mirror of Other/.test(g.text || "")), "mirror guide");
   near(env.seSnapX(1.234, 9, skip, 40).x, 1.2, 1e-9, "grid");
   state.fixtures = [];
+});
+
+test("lens halo follows the tilted body, not straight down", () => {
+  // Straight down: halo right under the bar, at each body's lens.
+  near(env.stageLensHalo("LEDPAR", 0).x, 0, 1e-9, "par x");
+  near(env.stageLensHalo("LEDPAR", 0).y, 19, 1e-9, "par y");
+  near(env.stageLensHalo("DIMMER", 0).y, 27, 1e-9, "dimmer y");
+  near(env.stageLensHalo("MOVING", 0).y, 28, 1e-9, "mover y");
+  for (const mode of ["LEDPAR", "DIMMER", "MOVING"]) {
+    for (const a of [-1.0, -0.5, 0.4, 1.1]) {
+      const h = env.stageLensHalo(mode, a);
+      // Leans the same way as the body/beam, and stays on the lens radius.
+      assert.strictEqual(Math.sign(h.x), Math.sign(a), `${mode} ${a} side`);
+      const pivotY = mode === "MOVING" ? 16 : 0;
+      const len = mode === "MOVING" ? 12 : mode === "DIMMER" ? 27 : 19;
+      near(Math.atan2(h.x, h.y - pivotY), a, 1e-9, `${mode} ${a} on body axis`);
+      near(Math.hypot(h.x, h.y - pivotY), len, 1e-9, `${mode} ${a} radius`);
+    }
+  }
 });
 
 test("patch order runs back bar first, left to right", () => {

@@ -84,6 +84,7 @@
   let masterTimer = null;
   let pendingMaster = 1;
   const holds = new Map();
+  let flashKey = "";
 
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -184,6 +185,12 @@
   }
   function renderFlashes() {
     const items = [["*", "All lights"], ...st.trusses.map((t) => [String(t.id), String(t.label || t.id)])];
+    // Every snapshot (any change on the PC) used to rebuild the buttons,
+    // which dropped the lit "held" look from a button under a finger.
+    // Rebuild only when the bars change.
+    const key = JSON.stringify(items);
+    if (key === flashKey) return;
+    flashKey = key;
     $("flashes").innerHTML = items.map(([id, label]) =>
       `<button type="button" class="flash" data-target="${esc(id)}">${esc(label)}</button>`).join("");
     document.querySelectorAll(".flash").forEach((b) => {
@@ -192,6 +199,7 @@
       ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, () => flashStop(target)));
       b.addEventListener("contextmenu", (e) => e.preventDefault());
     });
+    holds.forEach((_timer, target) => mark(target, true));
     if (!live) setStatus(false, $("status").textContent);
   }
   function renderChasers() {

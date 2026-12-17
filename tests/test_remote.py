@@ -76,6 +76,40 @@ class GateTests(unittest.TestCase):
         self.assertEqual(call(ws)[0]["type"], "websocket.accept")
 
 
+class GateRateLimitTests(unittest.TestCase):
+    def setUp(self):
+        self.now = [100.0]
+        self.gate = webstatic.RemoteKeyGate(inner, get_key=lambda: "123456", clock=lambda: self.now[0])
+
+    def status(self, scope):
+        sent = []
+
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        async def send(message):
+            sent.append(message)
+
+        asyncio.run(self.gate(scope, receive, send))
+        return sent[0]["status"]
+
+    def test_guessing_locks_every_key_out_for_a_while(self):
+        for n in range(webstatic.RemoteKeyGate.FAIL_LIMIT):
+            self.assertEqual(self.status(http("203.0.113.9", f"key={n:06d}".encode())), 403)
+        # Locked: even the right key is refused, so a guess cannot be confirmed.
+        self.assertEqual(self.status(http("203.0.113.9", b"key=123456")), 403)
+        self.assertEqual(self.status(http("192.168.1.20", cookie="lc_remote=123456")), 403)
+        # This computer is never locked out.
+        self.assertEqual(self.status(http("127.0.0.1")), 200)
+        self.now[0] += webstatic.RemoteKeyGate.FAIL_WINDOW_SEC + 1
+        self.assertEqual(self.status(http("192.168.1.20", b"key=123456")), 200)
+
+    def test_one_stale_cookie_retrying_does_not_lock(self):
+        for _ in range(100):
+            self.assertEqual(self.status(http("192.168.1.30", cookie="lc_remote=654321")), 403)
+        self.assertEqual(self.status(http("192.168.1.20", cookie="lc_remote=123456")), 200)
+
+
 class RemoteSettingTests(unittest.TestCase):
     def test_turning_on_sets_host_and_a_key(self):
         with tempfile.TemporaryDirectory() as tmp, \

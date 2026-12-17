@@ -51,10 +51,10 @@ const names = [
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageLensHalo", "stageFloorFade", "aimNearPodium", "hallPodium",
   "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "stage3dHit", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "stage3dHit", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval", "stage3dAdaptScale"
 ];
 const src = [
-  extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
+  extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"), extractConst("STAGE3D_ADAPT"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
   "function isDimmerMode(mode) { return mode === 'DIMMER'; }",
   "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
@@ -236,6 +236,34 @@ test("3D frame rate stays inside the GPU budget", () => {
   near(env.stage3dFrameInterval(240, true), 1000 / 60, 1e-9, "custom high capped at 60");
   near(env.stage3dFrameInterval(30, false), 1000 / 12, 1e-9, "idle haze slows down");
   near(env.stage3dFrameInterval(5, false), 1000 / 5, 1e-9, "a lower target wins");
+});
+
+test("3D render scale settles instead of flickering", () => {
+  // GPU cost grows with pixels: at full scale a frame takes costMs.
+  const run = (costMs, frames = 20000) => {
+    const st = { scale: 1 };
+    let now = 0;
+    let changes = 0;
+    let last = 1;
+    for (let i = 0; i < frames; i++) {
+      const want = 1000 / 30;
+      const gpu = costMs * st.scale * st.scale;
+      const gap = Math.max(want, Math.ceil(gpu / 16.67) * 16.67);  // 60 Hz vsync
+      now += gap;
+      env.stage3dAdaptScale(st, now, 3, gap, want);
+      if (st.scale !== last) { changes++; last = st.scale; }
+    }
+    return { st, changes, minutes: now / 60000 };
+  };
+  const fast = run(20);
+  assert.strictEqual(fast.st.scale, 1, "fast GPU keeps full resolution");
+  assert.strictEqual(fast.changes, 0);
+  for (const cost of [40, 50, 70]) {
+    const slow = run(cost);
+    assert.ok(slow.st.scale < 1, `slow GPU (${cost} ms) drops resolution`);
+    // The old rule flipped ~3 times a second (visible flicker).
+    assert.ok(slow.changes / slow.minutes < 2, `${cost} ms: ${slow.changes} changes in ${slow.minutes.toFixed(1)} min`);
+  }
 });
 
 test("Realistic spots carry the whole rig's light", () => {

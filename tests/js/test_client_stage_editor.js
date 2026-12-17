@@ -51,14 +51,14 @@ const names = [
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageLensHalo", "stageFloorFade", "aimNearPodium", "hallPodium",
   "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "stage3dHit", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
   "function isDimmerMode(mode) { return mode === 'DIMMER'; }",
   "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
-  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5;",
+  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5; const STAGE3D_MAX_FPS = 60; const STAGE3D_IDLE_FPS = 12;",
   ...names.map(extractFunction)
 ].join("\n");
 
@@ -197,6 +197,45 @@ test("3D beams land where the plan says", () => {
   // Tilted up into the air: no floor, beam still drawn.
   const up = env.stage3dHit({ x: 0, y: 4, z: 3 }, { x: 0, y: 0.5, z: Math.sqrt(0.75) });
   assert.strictEqual(up.floor, false);
+});
+
+test("3D beams land on the podium and spill past the deck edge", () => {
+  // Default hall: deck 8 x 6 m, 1 m high; podium 1.4 m at x -5.5, z 7.5.
+  const pod = env.stage3dPodium();
+  near(pod.top, 0.4, 1e-9, "podium top 0.4 m above the deck");
+  // Straight down onto the podium top: lands there, not on the floor below.
+  const onPod = env.stage3dHit({ x: pod.x, y: 6, z: pod.z }, { x: 0, y: -1, z: 0 });
+  assert.strictEqual(onPod.surface, "podium");
+  near(onPod.end.y, 0.4, 1e-9, "on the podium top");
+  // A fixed light aimed at the podium ends on it.
+  const pu = env.aimPodiumUv();
+  const fx = par({ land: { u: pu.u, v: pu.v } });
+  const beam = env.stage3dBeam(fx, 0, 0);
+  assert.strictEqual(beam.surface, "podium");
+  near(beam.end.y, 0.4, 1e-6, "podium aim lands on top");
+  // Middle of the deck: whole cone fits, no spill.
+  const mid = env.stage3dHit({ x: 0, y: 6, z: 3 }, { x: 0, y: -1, z: 0 });
+  assert.strictEqual(mid.surface, "deck");
+  assert.strictEqual(env.stage3dSpill({ x: 0, y: 6, z: 3 }, { x: 0, y: -1, z: 0 }, mid, 0.5), null);
+  // At the front edge: the cone carries on to the hall floor.
+  const o = { x: 0, y: 6, z: 5.8 };
+  const edge = env.stage3dHit(o, { x: 0, y: -1, z: 0 });
+  assert.strictEqual(edge.surface, "deck");
+  const spill = env.stage3dSpill(o, { x: 0, y: -1, z: 0 }, edge, 0.5);
+  assert.ok(spill, "spills past the edge");
+  near(spill.end.y, -1, 1e-9, "spill lands on the hall floor");
+  near(spill.len, 7, 1e-9, "spill length to the floor");
+  // Past the edge altogether: on the hall floor.
+  const off = env.stage3dHit({ x: 0, y: 6, z: 7 }, { x: 0, y: -1, z: 0 });
+  assert.strictEqual(off.surface, "floor");
+});
+
+test("3D frame rate stays inside the GPU budget", () => {
+  near(env.stage3dFrameInterval(30, true), 1000 / 30, 1e-9, "busy: the target");
+  near(env.stage3dFrameInterval("max", true), 1000 / 60, 1e-9, "display rate capped at 60");
+  near(env.stage3dFrameInterval(240, true), 1000 / 60, 1e-9, "custom high capped at 60");
+  near(env.stage3dFrameInterval(30, false), 1000 / 12, 1e-9, "idle haze slows down");
+  near(env.stage3dFrameInterval(5, false), 1000 / 5, 1e-9, "a lower target wins");
 });
 
 test("Realistic spots carry the whole rig's light", () => {

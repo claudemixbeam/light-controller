@@ -8209,6 +8209,19 @@
     // the show without stalling a laptop GPU.
     const STAGE3D_PROBES = { x: 8, y: 3, z: 10 };
     const STAGE3D_PROBES_PER_FRAME = 16;
+    // GPU budget (Intel iGPU laptops): 3D never draws faster than this, even
+    // at "Display rate", and with nothing changing only the Realistic haze
+    // drifts, at a slow rate. Bounce probes re-bake at most this often.
+    const STAGE3D_MAX_FPS = 60;
+    const STAGE3D_IDLE_FPS = 12;
+    const STAGE3D_PROBE_BAKE_MS = 80;
+
+    // Milliseconds between 3D frames. busy: lights, camera or audio moving.
+    function stage3dFrameInterval(targetFps, busy) {
+      const want = targetFps === "max" ? STAGE3D_MAX_FPS : Math.min(STAGE3D_MAX_FPS, Math.max(1, Number(targetFps) || 30));
+      const fps = busy ? want : Math.min(want, STAGE3D_IDLE_FPS);
+      return 1000 / fps;
+    }
     function stage3dLoadCfg() {
       const cfg = { ...STAGE3D_REAL_DEFAULTS };
       try {
@@ -8293,13 +8306,33 @@
       return { x: Math.sin(p) * Math.sin(t), y: -Math.cos(t), z: Math.cos(p) * Math.sin(t) };
     }
 
-    // Where a ray from o along unit d meets the deck, the hall floor or the
-    // back wall. floor: true when it lands on a floor (a pool is drawn).
+    // Podium top in world metres (hall on), or null.
+    function stage3dPodium() {
+      const hall = aimHallCfg();
+      if (!hall.enabled) return null;
+      const pod = aimPodiumUv();
+      const p = stage3dPoint(pod.u, pod.v, 0);
+      const h = Math.max(0.2, aimNumber(hall.podium_height_m, 1.4));
+      const r = Math.max(0.05, aimNumber(hall.podium_radius_m, 0.6));
+      // Same shape as the room mesh: the top is 0.75 of the base radius.
+      return { x: p.x, z: p.z, top: stage3dHallFloorY() + h, rTop: r * 0.75, rBase: r };
+    }
+
+    // Deck footprint in world metres: x -W/2..W/2, z 0..D.
+    function stage3dDeckRect() {
+      const { W, D } = aimStageDims();
+      return { x0: -W / 2, x1: W / 2, z0: 0, z1: D };
+    }
+
+    // Where a ray from o along unit d meets the podium top, the deck, the
+    // hall floor or the back wall. floor: true when it lands on a surface
+    // that gets a pool; surface names it (podium, deck, floor, wall, air).
     function stage3dHit(o, d) {
       const hall = aimHallCfg();
       const floorY = stage3dHallFloorY();
       let len = 30;
       let floor = false;
+      let surface = "air";
       if (d.y < -0.01) {
         const tDeck = o.y / -d.y;
         const px = o.x + d.x * tDeck;
@@ -8307,21 +8340,52 @@
         const uv = seMToUv(px, pz);
         if (!hall.enabled || aimOnStage(uv.u, uv.v)) {
           len = tDeck;
+          surface = "deck";
         } else {
           len = (o.y - floorY) / -d.y;
+          surface = "floor";
         }
         floor = true;
+        const pod = stage3dPodium();
+        if (pod && o.y > pod.top) {
+          const tTop = (o.y - pod.top) / -d.y;
+          const qx = o.x + d.x * tTop - pod.x;
+          const qz = o.z + d.z * tTop - pod.z;
+          if (tTop < len && Math.hypot(qx, qz) <= pod.rTop) { len = tTop; surface = "podium"; }
+        }
       }
       if (d.z < -1e-6) {
         const tWall = o.z / -d.z;
-        if (tWall < len) { len = tWall; floor = false; }
+        if (tWall < len) { len = tWall; floor = false; surface = "wall"; }
       }
       len = Math.max(0.2, Math.min(40, len));
-      return { len, floor, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
+      return { len, floor, surface, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
+    }
+
+    // A beam that lands on the deck or the podium near its edge: the part of
+    // the cone past the edge carries on down to the hall floor. Returns that
+    // floor landing (len, end) or null when the whole cone fits on top.
+    function stage3dSpill(o, d, hit, radius) {
+      if (hit.surface !== "deck" && hit.surface !== "podium") return null;
+      if (!aimHallCfg().enabled || d.y >= -0.01) return null;
+      const reach = radius * 1.2; // the pool's soft edge
+      const e = hit.end;
+      if (hit.surface === "deck") {
+        const r = stage3dDeckRect();
+        const inside = Math.min(e.x - r.x0, r.x1 - e.x, e.z - r.z0, r.z1 - e.z);
+        if (inside > reach) return null;
+      } else {
+        const pod = stage3dPodium();
+        if (pod.rTop - Math.hypot(e.x - pod.x, e.z - pod.z) > reach) return null;
+      }
+      const len = Math.min(40, (o.y - stage3dHallFloorY()) / -d.y);
+      if (d.z < -1e-6 && o.z / -d.z < len) return null; // the wall comes first
+      return { len, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
     }
 
     // One light's beam in world metres: origin, unit direction, length,
-    // half angle (degrees) and whether it ends on a floor.
+    // half angle (degrees), whether it ends on a floor and what it lands on.
+    // spill: where the cone past a deck or podium edge reaches the floor.
     function stage3dBeam(fx, pan, tilt) {
       const head = aimPlanFor(fx);
       const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
@@ -8344,7 +8408,9 @@
       const hit = stage3dHit(o, d);
       const spread = Number(state.beam_spread || 68);
       const half = isMoverMode(fx.mode) ? STAGE3D_BEAM_HALF_DEG : aimClamp(spread * 0.2, 5, 30);
-      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, half };
+      const radius = Math.tan((half * Math.PI) / 180) * hit.len;
+      const spill = stage3dSpill(o, d, hit, radius);
+      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, surface: hit.surface, half, spill };
     }
 
     function stage3dRoomKey() {
@@ -8376,6 +8442,108 @@
       return tex;
     }
 
+    // Floor pool material: the soft pool texture, cut to the surface it lies
+    // on so a pool at the deck edge never hangs in the air past it.
+    // clip mode: 0 none, 1 inside rect, 2 outside rect, 3 inside circle,
+    // 4 outside circle (rect x0 x1 z0 z1, circle cx cz r, world metres).
+    function stage3dPoolMaterial(T) {
+      const clip = {
+        uClipMode: { value: 0 },
+        // Plain {x,y,z,w}: the bundled three.js build has no Vector4.
+        uClipRect: { value: { x: 0, y: 0, z: 0, w: 0 } },
+        uClipCirc: { value: { x: 0, y: 0, z: 0 } }
+      };
+      const mat = new T.MeshBasicMaterial({
+        map: stage3d.poolTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0
+      });
+      mat.userData.clip = clip;
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, clip);
+        shader.vertexShader = "varying vec3 vPoolW;\n" + shader.vertexShader.replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\n  vPoolW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        shader.fragmentShader = [
+          "varying vec3 vPoolW;",
+          "uniform float uClipMode;",
+          "uniform vec4 uClipRect;",
+          "uniform vec3 uClipCirc;",
+          shader.fragmentShader.replace("void main() {", `void main() {
+            if (uClipMode > 0.5) {
+              bool inRect = vPoolW.x >= uClipRect.x && vPoolW.x <= uClipRect.y && vPoolW.z >= uClipRect.z && vPoolW.z <= uClipRect.w;
+              bool inCirc = distance(vPoolW.xz, uClipCirc.xy) <= uClipCirc.z;
+              if (uClipMode < 1.5 && !inRect) discard;
+              else if (uClipMode > 1.5 && uClipMode < 2.5 && inRect) discard;
+              else if (uClipMode > 2.5 && uClipMode < 3.5 && !inCirc) discard;
+              else if (uClipMode > 3.5 && inCirc) discard;
+            }`)
+        ].join("\n");
+      };
+      mat.customProgramCacheKey = () => "lc-pool-clip";
+      return mat;
+    }
+
+    // Set a pool's cut: what it lies on (deck, podium, floor) and, for a
+    // spill pool, which edge it fell past.
+    function stage3dSetPoolClip(mat, surface, spillFrom) {
+      const c = mat.userData.clip;
+      const hallOn = aimHallCfg().enabled;
+      const r = stage3dDeckRect();
+      const pod = stage3dPodium();
+      Object.assign(c.uClipRect.value, { x: r.x0, y: r.x1, z: r.z0, w: r.z1 });
+      if (pod) Object.assign(c.uClipCirc.value, { x: pod.x, y: pod.z, z: surface === "podium" ? pod.rTop : pod.rBase });
+      let mode = 0;
+      if (!hallOn) mode = 0;
+      else if (spillFrom === "podium") mode = 4;
+      else if (spillFrom === "deck") mode = 2;
+      else if (surface === "deck") mode = 1;
+      else if (surface === "podium") mode = 3;
+      else if (surface === "floor") mode = 2;
+      c.uClipMode.value = mode;
+    }
+
+    // Small tiling value noise (two octaves) for the beam haze.
+    function stage3dNoiseTexture(T) {
+      const N = 128;
+      const c = document.createElement("canvas");
+      c.width = N;
+      c.height = N;
+      const g = c.getContext("2d");
+      const img = g.createImageData(N, N);
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const octave = (cells) => {
+        const grid = Array.from({ length: cells * cells }, rnd);
+        const at = (x, y) => grid[((y + cells) % cells) * cells + ((x + cells) % cells)];
+        return (x, y) => {
+          const fx = (x / N) * cells;
+          const fy = (y / N) * cells;
+          const ix = Math.floor(fx);
+          const iy = Math.floor(fy);
+          let tx = fx - ix;
+          let ty = fy - iy;
+          tx = tx * tx * (3 - 2 * tx);
+          ty = ty * ty * (3 - 2 * ty);
+          const a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+          const b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+          return a + (b - a) * ty;
+        };
+      };
+      const o1 = octave(8);
+      const o2 = octave(32);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const v = Math.round(255 * (0.7 * o1(x, y) + 0.3 * o2(x, y)));
+        const i = (y * N + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      const tex = new T.CanvasTexture(c);
+      // 1000 = THREE.RepeatWrapping (the bundled build does not export it).
+      tex.wrapS = 1000;
+      tex.wrapT = 1000;
+      return tex;
+    }
+
     // Additive cone: bright at the lens, fading along its length, soft at
     // the edges (view-angle falloff), so it reads as a beam in haze.
     function stage3dBeamMaterial(T) {
@@ -8384,7 +8552,8 @@
           uColor: { value: new T.Color(1, 1, 1) },
           uAlpha: { value: 0 },
           uTime: { value: 0 },
-          uReal: { value: 0 }
+          uReal: { value: 0 },
+          uNoise: { value: stage3d.noiseTex }
         },
         vertexShader: `
           varying float vAlong;
@@ -8408,25 +8577,20 @@
           varying vec3 vN;
           varying vec3 vV;
           varying vec3 vW;
-          // Cheap value noise for drifting haze (Realistic mode).
-          float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-          float n3(vec3 p) {
-            vec3 i = floor(p);
-            vec3 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(
-              mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-              mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y),
-              f.z);
-          }
+          // Drifting haze (Realistic): two lookups in a small tiling noise
+          // texture. Much cheaper per pixel than hashed 3D noise, which
+          // mattered with many overlapping beams on a laptop GPU.
+          uniform sampler2D uNoise;
           void main() {
             float facing = abs(dot(normalize(vN), normalize(vV)));
             float edge = pow(facing, 1.6);
-            float fall = pow(1.0 - vAlong, 1.3);
+            // Still there where it lands, so the beam meets its pool.
+            float fall = mix(0.28, 1.0, pow(1.0 - vAlong, 1.3));
             float a = uAlpha * edge * fall;
             if (uReal > 0.5) {
               vec3 q = vW * 0.55 + vec3(uTime * 0.03, uTime * 0.05, -uTime * 0.02);
-              float haze = 0.45 * n3(q) + 0.35 * n3(q * 2.3) + 0.2 * n3(q * 5.1);
+              float haze = 0.6 * texture2D(uNoise, (q.xz + q.y * 0.37) * 0.18).r
+                + 0.4 * texture2D(uNoise, (q.zy - q.x * 0.29) * 0.41).r;
               a *= 0.35 + 1.3 * haze;
               // Hot core near the lens, like a real beam in haze.
               a += uAlpha * pow(facing, 8.0) * pow(1.0 - vAlong, 6.0) * 0.4;
@@ -8507,6 +8671,7 @@
       stage3d.controls = controls;
       stage3d.poolTex = stage3dPoolTexture(T);
       stage3d.glowTex = stage3d.poolTex;
+      stage3d.noiseTex = stage3dNoiseTexture(T);
       stage3dInitPointer(canvas);
       return true;
     }
@@ -8710,12 +8875,18 @@
         beam.frustumCulled = false;
         beam.renderOrder = 2;
         const poolRoot = new T.Group();
-        const pool = new T.Mesh(poolGeo, new T.MeshBasicMaterial({
-          map: stage3d.poolTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0
-        }));
+        const pool = new T.Mesh(poolGeo, stage3dPoolMaterial(T));
         pool.rotation.x = -Math.PI / 2;
         pool.renderOrder = 1;
         poolRoot.add(pool);
+        // Second pool for the part of the cone that falls past a deck or
+        // podium edge onto the hall floor.
+        const spillRoot = new T.Group();
+        const spillPool = new T.Mesh(poolGeo, stage3dPoolMaterial(T));
+        spillPool.rotation.x = -Math.PI / 2;
+        spillPool.renderOrder = 1;
+        spillRoot.add(spillPool);
+        spillRoot.visible = false;
         // Lens glow (Realistic): a soft sprite that the bloom pass spreads.
         let glow = null;
         if (real) {
@@ -8726,8 +8897,8 @@
           glow.renderOrder = 3;
           g.add(glow);
         }
-        g.add(root, beam, poolRoot);
-        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, glow, bodyMat, selMat });
+        g.add(root, beam, poolRoot, spillRoot);
+        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, spillRoot, spillPool, glow, bodyMat, selMat });
       }
       // Real spot lights, reused every frame (a fixed count keeps the
       // shaders from recompiling while lights change).
@@ -8771,6 +8942,8 @@
       stage3d.bakeScene = null;
       stage3d.bakeSpots = [];
       stage3d.probeCursor = 0;
+      stage3d.probeKey = "";
+      stage3d.probeLeft = 0;
     }
 
     // The probes look at a light copy of the room: its surfaces (same
@@ -8818,6 +8991,17 @@
 
     // Copy the lamps into the probe scene (scaled by Bounce) and refresh
     // the next few probes.
+    // What the bounce probes saw: lamp places, colours and power, rounded.
+    function stage3dProbeKey(spots) {
+      const q = (v, step) => Math.round(v / step);
+      return spots.map((b) => [
+        q(b.position.x, 0.25), q(b.position.y, 0.25), q(b.position.z, 0.25),
+        q(b.target.position.x, 0.25), q(b.target.position.z, 0.25),
+        q(b.color.r, 0.08), q(b.color.g, 0.08), q(b.color.b, 0.08),
+        q(Math.sqrt(Math.max(0, b.intensity)), 0.6), q(b.angle, 0.05)
+      ].join(",")).join("|");
+    }
+
     function stage3dUpdateProbes() {
       const grid = stage3d.probes;
       if (!grid || !stage3d.bakeScene || !stage3d.bakeReady) return;
@@ -8835,8 +9019,18 @@
         b.target.updateMatrixWorld();
       });
       const r = STAGE3D_PROBES;
-      const range = stage3dProbeRange(stage3d.probeCursor, r.x * r.y * r.z, STAGE3D_PROBES_PER_FRAME);
+      const total = r.x * r.y * r.z;
+      // Re-bake only when the light changed (rounded, so audio flicker does
+      // not keep the GPU busy), one sweep of the grid, a few times a second.
+      const key = stage3dProbeKey(stage3d.bakeSpots);
+      if (key !== stage3d.probeKey) { stage3d.probeKey = key; stage3d.probeLeft = total; }
+      if (!(stage3d.probeLeft > 0)) return;
+      const nowMs = performance.now();
+      if (nowMs - (stage3d.probeBakeAt || 0) < STAGE3D_PROBE_BAKE_MS) return;
+      stage3d.probeBakeAt = nowMs;
+      const range = stage3dProbeRange(stage3d.probeCursor, total, Math.min(STAGE3D_PROBES_PER_FRAME, stage3d.probeLeft));
       if (!range.count) return;
+      stage3d.probeLeft -= range.count;
       try {
         grid.bake(stage3d.renderer, stage3d.bakeScene, {
           start: range.start, count: range.count, cubemapSize: 8, near: 0.1, far: 60
@@ -8854,7 +9048,8 @@
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
       const quality = effectiveStageQuality();
-      const cap = quality === "low" ? 1 : quality === "high" ? 2 : 1.5;
+      // Pixels are the main cost on a laptop GPU: Auto stays near 1:1.
+      const cap = quality === "low" ? 1 : quality === "high" ? 2 : 1.25;
       const dpr = Math.max(0.5, Math.round(Math.min(window.devicePixelRatio || 1, cap) * stage3d.renderScale * 20) / 20);
       const r = stage3d.renderer;
       if (r.getPixelRatio() !== dpr) r.setPixelRatio(dpr);
@@ -9034,12 +9229,17 @@
 
         it.beam.visible = on;
         it.poolRoot.visible = on && b.floor;
+        it.spillRoot.visible = on && !!b.spill;
         if (it.glow) it.glow.visible = on;
         if (!on) continue;
         const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
+        // Past a deck or podium edge the cone carries on to the hall floor;
+        // the deck and podium hide the part inside them.
+        const coneLen = b.spill ? b.spill.len : b.len;
+        const coneR = Math.tan((b.half * Math.PI) / 180) * coneLen;
         it.beam.position.set(b.o.x, b.o.y, b.o.z);
         it.beam.quaternion.setFromUnitVectors(down, dir);
-        it.beam.scale.set(radius, b.len, radius);
+        it.beam.scale.set(coneR, coneLen, coneR);
         const u = it.beam.material.uniforms;
         u.uColor.value.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
         u.uAlpha.value = Math.min(1, live.intensity * stage3d.haze * crowd * (real ? 0.4 : 0.55) / Math.max(1, radius * 0.7));
@@ -9061,6 +9261,17 @@
           // Realistic: the lamps light the floor too, the pool only marks
           // each beam's own landing.
           it.pool.material.opacity = Math.min(1, live.intensity * crowd * (real ? 0.35 * stage3d.cfg.lamp : 0.6));
+          stage3dSetPoolClip(it.pool.material, b.surface, null);
+          if (b.spill) {
+            const sr = Math.tan((b.half * Math.PI) / 180) * b.spill.len;
+            it.spillRoot.position.set(b.spill.end.x, b.spill.end.y + 0.01, b.spill.end.z);
+            it.spillRoot.rotation.y = it.poolRoot.rotation.y;
+            it.spillRoot.scale.set(sr * 2.4, 1, sr * 2.4 * stretch);
+            it.spillPool.material.color.copy(it.pool.material.color);
+            // Same light spread over a bigger spot: dimmer per square metre.
+            it.spillPool.material.opacity = it.pool.material.opacity * Math.min(1, (radius / Math.max(1e-3, sr)) ** 2 * 1.5);
+            stage3dSetPoolClip(it.spillPool.material, "floor", b.surface);
+          }
         }
         if (real) litBeams.push({ ...b, intensity: live.intensity, r: live.r, g: live.g, b: live.b });
       }
@@ -9113,10 +9324,21 @@
       stage3d.drawMsAvg = stage3d.drawMsAvg ? stage3d.drawMsAvg * 0.9 + ms * 0.1 : ms;
       stageDrawMs = ms;
       // Slow GPU: render fewer pixels instead of freezing; recover when fast.
-      if (stage3d.drawMsAvg > 40 && stage3d.renderScale > 0.5) {
+      // The GPU works after this returns, so CPU time misses a GPU-bound
+      // frame. Frames that keep arriving late (the browser waits on the
+      // GPU) also mean "too many pixels".
+      // A gap over 2.5 frames is a pause (nothing to draw), not lateness.
+      const want = stage3d.wantInterval || 33;
+      const gap = stage3d.prevDrawAt > 0 ? now - stage3d.prevDrawAt : 0;
+      stage3d.prevDrawAt = now;
+      if (gap > 0 && gap < want * 2.5) stage3d.lateAvg = (stage3d.lateAvg || 1) * 0.9 + (gap / want) * 0.1;
+      if (stage3d.lateAvg > 1.45 && stage3d.renderScale > 0.5) {
+        stage3d.renderScale = Math.max(0.5, stage3d.renderScale * 0.85);
+        stage3d.lateAvg = 0;
+      } else if (stage3d.drawMsAvg > 40 && stage3d.renderScale > 0.5) {
         stage3d.renderScale = Math.max(0.5, stage3d.renderScale * 0.85);
         stage3d.drawMsAvg = 0;
-      } else if (stage3d.drawMsAvg > 0 && stage3d.drawMsAvg < 12 && stage3d.renderScale < 1) {
+      } else if (stage3d.drawMsAvg > 0 && stage3d.drawMsAvg < 12 && stage3d.lateAvg > 0 && stage3d.lateAvg < 1.1 && stage3d.renderScale < 1) {
         stage3d.renderScale = Math.min(1, stage3d.renderScale * 1.1);
         stage3d.drawMsAvg = 0;
       }
@@ -9273,19 +9495,24 @@
         return;
       }
 
-      if (stageDirty) {
+      const in3d = stage3dActive();
+      if (stageDirty && !in3d) {
         // A one-shot redraw from telemetry or an edit must not wait for the
-        // target-FPS gate.
+        // target-FPS gate (2D only: it is cheap).
         drawStageFrame(now);
         stageDirty = false;
         stageLastDrawAt = now;
         stageCarryMs = 0;
       } else {
         const targetFps = typeof previewTargetFps === "function" ? previewTargetFps() : 30;
-        const interval = targetFps === "max" ? 0 : 1000 / Math.max(1, Number(targetFps) || 30);
+        const interval = in3d
+          ? stage3dFrameInterval(targetFps, stageDirty || now < stageDemandUntil || !!state.audio_enabled)
+          : targetFps === "max" ? 0 : 1000 / Math.max(1, Number(targetFps) || 30);
         const gate = frameGate(now, stageLastDrawAt, interval, stageCarryMs);
         if (gate.draw) {
+          if (in3d) stage3d.wantInterval = interval;
           drawStageFrame(now);
+          stageDirty = false;
           stageLastDrawAt = gate.lastDrawAt;
           stageCarryMs = gate.carry;
         }

@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 import aim
 import channel_copy
+import chasers
 import audio_bands
 import audio_ml
 import beatclock
@@ -60,6 +61,8 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 PRESETS_FILE = CONFIG_DIR / "presets.json"
 # Built-in Looks (looks.py). Created on the first save.
 LOOKS_FILE = CONFIG_DIR / "looks.json"
+# Built-in Chasers (chasers.py). Created on the first save.
+CHASERS_FILE = CONFIG_DIR / "chasers.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
 # Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
 FIXTURES_DIR = CONFIG_DIR / "fixtures"
@@ -562,6 +565,17 @@ def load_looks_from_disk() -> list[dict[str, Any]]:
         print(f"[Looks] Failed to read {LOOKS_FILE}: {exc}")
         # The next save would replace them: keep the file instead.
         set_aside_unreadable(LOOKS_FILE, exc)
+        return []
+
+
+def load_chasers_from_disk() -> list[dict[str, Any]]:
+    if not CHASERS_FILE.exists():
+        return []
+    try:
+        return chasers.normalize_chasers(json.loads(CHASERS_FILE.read_text(encoding="utf-8")))
+    except Exception as exc:
+        print(f"[Chasers] Failed to read {CHASERS_FILE}: {exc}")
+        set_aside_unreadable(CHASERS_FILE, exc)
         return []
 
 
@@ -1307,6 +1321,8 @@ class RigState:
         self.presets: dict[str, dict[str, Any]] = load_presets_from_disk(self.trusses, self.fixtures)
         self.looks: list[dict[str, Any]] = load_looks_from_disk()
         self.look_player = looks.LookPlayer()
+        self.chasers: list[dict[str, Any]] = load_chasers_from_disk()
+        self.chaser_player = chasers.ChaserPlayer()
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -3384,6 +3400,37 @@ def step_look_fade(now: float) -> list[tuple[int, int]]:
     return []
 
 
+def chaser_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Lay the running chaser over the show frame (the desk still wins after).
+
+    Channels the chaser drove last frame but not now (it stopped) and that
+    nothing else drives go back to 0 instead of keeping the last step.
+    """
+    player = state.chaser_player
+    values = player.frame(
+        now, active_beat_clock(), beat_clock_offset(), tapped=state.tap.active
+    ) if player.chaser else {}
+    lit = set(values)
+    released = player.lit - lit
+    player.lit = lit
+    if values:
+        positions = {ch: i for i, (ch, _v) in enumerate(updates)}
+        for ch, value in values.items():
+            i = positions.get(ch)
+            if i is None:
+                updates.append((ch, value))
+            else:
+                updates[i] = (ch, value)
+    if released:
+        driven = {ch for ch, _v in updates}
+        updates.extend((ch, 0) for ch in sorted(released - driven))
+    return updates
+
+
+def save_chasers() -> None:
+    write_json_atomic(CHASERS_FILE, chasers.to_json(state.chasers))
+
+
 def save_looks() -> None:
     write_json_atomic(LOOKS_FILE, looks.to_json(state.looks))
 
@@ -3455,6 +3502,9 @@ async def dmx_loop() -> None:
                     aim_dt,
                     blackout=state.audio_paused_by_blackout,
                 )
+                # A running chaser is laid over the show; Looks and the desk
+                # below still win its channels.
+                updates = chaser_frame(updates, now)
                 # A recalled Look fades the desk layer, so it runs just before
                 # the desk overrides are laid over the frame.
                 updates.extend(step_look_fade(now))
@@ -3601,6 +3651,9 @@ async def telemetry_loop() -> None:
             look_status = state.look_player.status(now)
             if look_status is not None:
                 payload["look"] = look_status
+            chaser_status = state.chaser_player.status()
+            if chaser_status is not None:
+                payload["chaser"] = chaser_status
             aim_payload = aim_telemetry_payload()
             if aim_payload is not None:
                 payload["aim"] = aim_payload
@@ -3739,6 +3792,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_source": state.config_source,
         "config_error": state.config_error,
         "looks": looks_payload(),
+        "chasers": chasers.payload(state.chasers),
+        "chaser": state.chaser_player.status(),
         "remote": remote_payload(),
         "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
@@ -4291,6 +4346,8 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     if mtype == "go_look":
         fade = msg.get("fade_ms")
         async with qlc.frame_lock:
+            # One show at a time: a Look takes over from a running chaser.
+            state.chaser_player.stop()
             state.look_player.go(
                 look,
                 manual_globals(),
@@ -4330,6 +4387,147 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     return {"ok": True}
 
 
+CHASER_MESSAGES = (
+    "make_chaser", "new_chaser", "update_chaser", "delete_chaser", "move_chaser",
+    "add_chaser_step", "delete_chaser_step", "move_chaser_step",
+    "go_chaser", "stop_chaser",
+)
+
+
+def chaser_fixtures(msg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lights the quick maker uses: by id, else by bar, else every light."""
+    ids = {str(i) for i in msg.get("fixtures") or [] if isinstance(i, (str, int))}
+    bars = {str(i) for i in msg.get("trusses") or [] if isinstance(i, (str, int))}
+    if ids:
+        return [fx for fx in state.fixtures if str(fx.get("id")) in ids]
+    if bars:
+        return [fx for fx in state.fixtures if str(fx.get("truss_id")) in bars]
+    return list(state.fixtures)
+
+
+def patched_globals() -> set[int]:
+    return {
+        (universe - 1) * 512 + channel
+        for universe, channel in fixture_channel_keys(state.fixtures)
+    }
+
+
+async def start_chaser(chaser: dict[str, Any]) -> None:
+    """Start a chaser. A recalled Look is released first (it would hide the
+    chase), while plain desk faders the user set stay where they are."""
+    now = time.monotonic()
+    async with qlc.frame_lock:
+        if state.look_player.name is not None:
+            state.look_player.cancel()
+            state.release_manual_channels(sorted(manual_globals()))
+        state.chaser_player.go(chaser, dict(state.channels), now)
+
+
+async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
+    """Make / edit / play built-in Chasers. Bad input is answered, never fatal."""
+    if mtype == "stop_chaser":
+        async with qlc.frame_lock:
+            state.chaser_player.stop()
+        return {"ok": True}
+    name = chasers.clean_name(msg.get("name"))
+    chaser = chasers.find(state.chasers, name)
+    if mtype in ("make_chaser", "new_chaser"):
+        if len(state.chasers) >= chasers.MAX_CHASERS:
+            return {"ok": False, "error": f"At most {chasers.MAX_CHASERS} chasers."}
+        pattern = chasers.pick(msg.get("pattern"), chasers.PATTERNS, "chase")
+        steps: list[dict[str, Any]] = []
+        if mtype == "make_chaser":
+            fixtures = chaser_fixtures(msg)
+            if not fixtures:
+                return {"ok": False, "error": "Pick at least one light."}
+            colours = [c for c in map(chasers.parse_colour, msg.get("colours") or []) if c][:8]
+            direction = chasers.pick(msg.get("direction"), chasers.DIRECTIONS, "ltr")
+            steps = chasers.make_steps(fixtures, pattern, colours, direction)
+        entry = {
+            "name": chasers.unique_name(state.chasers, name or pattern.capitalize()),
+            **chasers.normalize_settings(msg),
+            "steps": steps,
+        }
+        state.chasers.append(entry)
+        save_chasers()
+        if mtype == "make_chaser" and msg.get("go") is True:
+            await start_chaser(entry)
+        return {"ok": True, "name": entry["name"], "steps": len(steps)}
+    if chaser is None:
+        return {"ok": False, "error": f"No chaser named '{name}'."}
+    if mtype == "go_chaser":
+        if not chaser["steps"]:
+            return {"ok": False, "error": "This chaser has no steps yet."}
+        await start_chaser(chaser)
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "update_chaser":
+        chaser.update(chasers.normalize_settings(msg, chaser))
+        if "new_name" in msg:
+            new_name = chasers.clean_name(msg.get("new_name"))
+            other = chasers.find(state.chasers, new_name)
+            if not new_name or (other is not None and other is not chaser):
+                return {"ok": False, "error": "That name is empty or already used."}
+            chaser["name"] = new_name
+        save_chasers()
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "move_chaser":
+        try:
+            step = int(msg.get("step", 0))
+        except (TypeError, ValueError):
+            step = 0
+        i = state.chasers.index(chaser)
+        j = max(0, min(len(state.chasers) - 1, i + step))
+        state.chasers.insert(j, state.chasers.pop(i))
+        save_chasers()
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "delete_chaser":
+        if state.chaser_player.chaser is chaser:
+            async with qlc.frame_lock:
+                state.chaser_player.stop()
+        state.chasers.remove(chaser)
+        save_chasers()
+        return {"ok": True}
+    steps = chaser["steps"]
+    if mtype == "add_chaser_step":
+        if len(steps) >= chasers.MAX_STEPS:
+            return {"ok": False, "error": f"At most {chasers.MAX_STEPS} steps."}
+        look_name = msg.get("look")
+        if look_name:
+            look = looks.find(state.looks, look_name)
+            if look is None:
+                return {"ok": False, "error": f"No Look named '{looks.clean_name(look_name)}'."}
+            step = {"label": look["name"], "channels": dict(look["channels"])}
+        else:
+            source = "desk" if msg.get("source") == "desk" else "output"
+            channels = looks.capture(source, manual_globals(), dict(state.channels), patched_globals())
+            if not channels:
+                return {"ok": False, "error": "Nothing to add: the Desk has no faders up."}
+            step = {"label": "Desk" if source == "desk" else "Snapshot", "channels": channels}
+        steps.append(step)
+        save_chasers()
+        return {"ok": True, "name": chaser["name"], "steps": len(steps)}
+    try:
+        index = int(msg.get("index"))
+    except (TypeError, ValueError):
+        index = -1
+    if not 0 <= index < len(steps):
+        return {"ok": False, "error": "No such step."}
+    if mtype == "delete_chaser_step":
+        steps.pop(index)
+        if not steps and state.chaser_player.chaser is chaser:
+            async with qlc.frame_lock:
+                state.chaser_player.stop()
+    else:  # move_chaser_step
+        try:
+            delta = int(msg.get("step", 0))
+        except (TypeError, ValueError):
+            delta = 0
+        j = max(0, min(len(steps) - 1, index + delta))
+        steps.insert(j, steps.pop(index))
+    save_chasers()
+    return {"ok": True, "name": chaser["name"], "steps": len(steps)}
+
+
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
     state.set_audio_enabled(False, blackout=True)
@@ -4344,6 +4542,7 @@ async def api_blackout(universe: int):
     async with qlc.frame_lock:
         zeros.extend(state.take_raw_dmx_release())
         state.look_player.cancel()
+        state.chaser_player.stop()
         state.flash.clear()
         state.manual_channels.clear()
         state.clear_white_universe(target)
@@ -4657,6 +4856,7 @@ async def dashboard_ws(ws: WebSocket):
                     async with qlc.frame_lock:
                         zeros.extend(state.take_raw_dmx_release())
                         state.look_player.cancel()
+                        state.chaser_player.stop()
                         state.flash.clear()
                         state.manual_channels.clear()
                         state.clear_white_universe(univ)
@@ -4862,6 +5062,12 @@ async def dashboard_ws(ws: WebSocket):
                 elif mtype == "load_preset":
                     name = str(msg.get("name", ""))
                     if apply_preset(name):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype in CHASER_MESSAGES:
+                    result = await handle_chaser_message(mtype, msg)
+                    await ws.send_text(json.dumps({"type": "chaser_result", "action": mtype, **result}))
+                    if result.get("ok"):
                         await ui_hub.broadcast(get_full_snapshot())
 
                 elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):

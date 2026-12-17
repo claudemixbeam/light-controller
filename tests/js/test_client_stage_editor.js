@@ -50,11 +50,13 @@ const names = [
   "stageFloorPoint", "stageFloorInverse", "hallFloorPoint",
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageFloorFade", "aimNearPodium", "hallPodium",
+  "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
   "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dHit", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
+  "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
   "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5;",
   ...names.map(extractFunction)
 ].join("\n");
@@ -230,6 +232,61 @@ test("bounce probes refresh in slices that cover the whole grid", () => {
   assert.strictEqual(cursor, 0, "wraps to the start");
   const tail = env.stage3dProbeRange(235, total, 16);
   assert.deepStrictEqual([tail.start, tail.count, tail.next], [235, 5, 0], "last slice stops at the end");
+});
+
+test("next free address fills the first gap that fits", () => {
+  state.fixtures = [
+    { id: "a", universe: 1, start_addr: 1, mode: "LEDPAR" },
+    { id: "b", universe: 1, start_addr: 12, mode: "LEDPAR" },
+    { id: "c", universe: 2, start_addr: 1, mode: "LEDPAR" }
+  ];
+  assert.strictEqual(env.seNextFreeAddr(1, 1), 9, "1ch fits in 9-11");
+  assert.strictEqual(env.seNextFreeAddr(1, 8), 20, "8ch does not fit in 9-11");
+  assert.strictEqual(env.seNextFreeAddr(1, 3, [{ universe: 1, start_addr: 9, mode: "DIMMER" }]), 20, "pending copies count");
+  assert.strictEqual(env.seNextFreeAddr(3, 8), 1, "empty universe");
+  state.fixtures = [];
+});
+
+test("address clashes only within a universe", () => {
+  state.fixtures = [
+    { id: "a", label: "A", universe: 1, start_addr: 1, mode: "LEDPAR" },
+    { id: "b", label: "B", universe: 1, start_addr: 8, mode: "LEDPAR" },
+    { id: "c", label: "C", universe: 1, start_addr: 16, mode: "LEDPAR" },
+    { id: "d", label: "D", universe: 2, start_addr: 1, mode: "LEDPAR" }
+  ];
+  const clash = env.seAddrClashes();
+  assert.deepStrictEqual([...clash.keys()].sort(), ["a", "b"]);
+  assert.strictEqual(clash.get("a").label, "B");
+  state.fixtures = [];
+});
+
+test("copied lights get the next number in their series", () => {
+  assert.strictEqual(env.seNextLabel("FOH1 7", ["FOH1 1", "FOH1 7", "FOH1 18", "Back 3"]), "FOH1 19");
+  assert.strictEqual(env.seNextLabel("Spot", ["Spot"]), "Spot 1");
+});
+
+test("snap finds the centre, a column and the mirror spot", () => {
+  state.fixtures = [par({ id: "o", label: "Other", truss_id: "back", x: 0.75 })];
+  const W = env.aimStageDims().W;
+  const xm = (0.75 - 0.5) * W;
+  const skip = new Set(["p"]);
+  near(env.seSnapX(0.05, 9, skip, 40).x, 0, 1e-9, "centre");
+  near(env.seSnapX(xm + 0.08, 9, skip, 40).x, xm, 1e-9, "column");
+  const m = env.seSnapX(-xm - 0.1, 9, skip, 40);
+  near(m.x, -xm, 1e-9, "mirror");
+  assert.ok(m.guides.some((g) => /mirror of Other/.test(g.text || "")), "mirror guide");
+  near(env.seSnapX(1.234, 9, skip, 40).x, 1.2, 1e-9, "grid");
+  state.fixtures = [];
+});
+
+test("patch order runs back bar first, left to right", () => {
+  state.fixtures = [
+    par({ id: "f2", truss_id: "foh", x: 0.2 }),
+    par({ id: "b2", truss_id: "back", x: 0.8 }),
+    par({ id: "b1", truss_id: "back", x: 0.1 })
+  ];
+  assert.deepStrictEqual(env.seOrderLR(state.fixtures).map((f) => f.id), ["b1", "b2", "f2"]);
+  state.fixtures = [];
 });
 
 console.log(`\n${passed} passed`);

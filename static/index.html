@@ -1317,6 +1317,9 @@
     .aud-ctl-select select { width: 100%; min-width: 0; }
     .aud-check { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 12px; color: var(--text); cursor: pointer; user-select: none; }
     .aud-check input { margin: 0; accent-color: var(--sky); }
+    .beat-wave-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+    .beat-wave-row .aud-check { margin: 0; }
+    .beat-wave-row button { min-height: 24px; padding: 2px 10px; font-size: 11.5px; }
     .ml-card .ml-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .aud .meter-box { background: transparent; border: 0; border-radius: 0; padding: 0; }
     .meter-peak { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fde68a; opacity: 0.8; }
@@ -3358,7 +3361,10 @@
                 <label for="rngKickLift"><span>Lift</span><span id="lblKickLift" class="mono">35%</span></label>
                 <input id="rngKickLift" type="range" min="0.00" max="0.80" step="0.01" value="0.35" data-default="0.35" oninput="pushAudioConfig()" />
               </div>
-              <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
+              <div class="beat-wave-row">
+                <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
+                <button id="btnTestWave" type="button" onclick="testBeatWave()">Test wave</button>
+              </div>
               <div class="aud-ctl aud-ctl-select">
                 <label for="selBeatWave"><span>Wave from</span></label>
                 <select id="selBeatWave" onchange="beatWaveDirChanged()">
@@ -5042,6 +5048,7 @@
           looksOnResult(msg);
           return;
         }
+        if (msg.type === "test_wave_result") return;
         if (msg.type === "chaser_result") {
           chasersOnResult(msg);
           return;
@@ -11640,6 +11647,13 @@
       if (chk) chk.checked = true;
       pushAudioConfig();
     }
+    // Test wave button (Shift+V): one wave over every light, no music needed,
+    // with the direction and time picked here (even while the wave is off).
+    function testBeatWave() {
+      const dir = (document.getElementById("selBeatWave") || {}).value || "out";
+      const ms = parseInt((document.getElementById("rngBeatWaveMs") || {}).value, 10) || 300;
+      sendMsg({ type: "test_wave", mode: dir, ms });
+    }
     // Key V: beat wave on/off.
     function toggleBeatWave() {
       const chk = document.getElementById("chkBeatWave");
@@ -14102,6 +14116,7 @@
         if (key === "f") { event.preventDefault(); flashStart("*"); return; }
         if (key === "v") { event.preventDefault(); toggleBeatWave(); return; }
       }
+      if (event.shiftKey && !event.repeat && event.code === "KeyV") { event.preventDefault(); testBeatWave(); return; }
       // Shift+1..9 recall Looks in list order, Shift+0 releases.
       if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
         event.preventDefault();
@@ -18985,6 +19000,7 @@
       tapBtn: ["Tap tempo", "Tap on the beat (or press T anywhere). Two or more taps set the tempo and kick flashes follow it, even when the music is too quiet to detect. One tap after a pause moves the beat onto that tap. Auto gives timing back to the detector.", "Tap 4 times on the kick"],
       tapBpm: ["Tempo", "Type a tempo, 40 to 240 BPM. Tap once afterwards to put the beat in place."],
       beatWaveToggle: ["Beat wave", "On: each kick travels across the rig instead of hitting every light at once. Pick where it starts and how long it takes to cross. Key V turns it on and off.", "Centre out, 300 ms"],
+      btnTestWave: ["Test wave", "Fires one wave across every light now, with the direction and time below, so you can see it without music. Works even while Beat wave is off. Shift+V.", "Centre out, 400 ms"],
       selBeatWave: ["Wave from", "Centre out: middle lights first, out to both sides. Left/right: across the stage as the audience sees it. Top to down: Stage Back, Mid, Front, then the FOH bars. Down to top: the reverse."],
       rngBeatWaveMs: ["Wave time", "How long the wave takes from the first lights to the last. Keep it under one beat (about 450 ms at 130 BPM) so waves don't overlap."],
       chaseWave: ["Wave", "Each step change ripples across the chosen lights instead of all at once. Best with Colour change: the new colour spreads out from the middle on every beat."],

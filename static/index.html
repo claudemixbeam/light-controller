@@ -1737,6 +1737,24 @@
     .stage-edit-bar { position: absolute; top: 8px; left: 8px; z-index: 3; display: flex; gap: 6px; }
     .stage-edit-bar button { padding: 3px 9px; font-size: 12px; }
     .stage-edit-bar button[aria-pressed="true"] { border-color: rgba(14, 165, 233, 0.6); color: #7dd3fc; }
+    #stageEditBar { right: 8px; left: 30px; flex-wrap: wrap; pointer-events: none; }
+    .stage-wrap.is-editing .stage-hint { top: auto; bottom: 46px; }
+    #stageEditBar > * { pointer-events: auto; }
+    .stage-edit-group { display: inline-flex; }
+    .stage-edit-group button { border-radius: 0; margin-left: -1px; }
+    .stage-edit-group button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+    .stage-edit-group button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+    #stageEditZoom { min-width: 52px; font-variant-numeric: tabular-nums; }
+    .stage-edit-keys {
+      position: absolute; top: 44px; right: 8px; z-index: 4; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 56px); overflow: auto;
+      padding: 8px 12px 10px; border: 1px solid var(--border); border-radius: 8px; background: rgba(9, 9, 13, 0.96); font-size: 12px;
+    }
+    .stage-edit-keys[hidden] { display: none; }
+    .stage-edit-keys-head { display: flex; justify-content: space-between; align-items: center; font-weight: 650; margin-bottom: 6px; }
+    .stage-edit-keys-head button { padding: 0 7px; font-size: 15px; line-height: 1.4; }
+    .stage-edit-keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+    .stage-edit-keys dt { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .stage-edit-keys dd { margin: 0; color: var(--muted); }
     .stage-wrap.is-picking canvas { cursor: crosshair; }
     #stage3dCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
     #stage3dCanvas[hidden] { display: none; }
@@ -2816,8 +2834,45 @@
               </div>
               <div id="stageEditBar" class="stage-edit-bar" role="group" aria-label="Stage editor" hidden>
                 <button id="stageEditUndo" type="button" onclick="stageEditUndo()" title="Undo the last stage edit (Ctrl+Z)" disabled>Undo</button>
-                <button type="button" onclick="stageEditFit()" title="Fit the whole room (or double-click empty floor). Scroll to zoom, drag empty floor to move.">Fit</button>
+                <button id="stageEditRedo" type="button" onclick="stageEditRedo()" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>Redo</button>
+                <span class="stage-edit-group" role="group" aria-label="Zoom">
+                  <button id="stageEditZoomOut" type="button" onclick="stageEditZoomBy(1 / 1.25)" aria-label="Zoom out">−</button>
+                  <button id="stageEditZoom" type="button" onclick="stageEditFit()" title="Fit the whole room (Home, or double-click empty floor)">100%</button>
+                  <button id="stageEditZoomIn" type="button" onclick="stageEditZoomBy(1.25)" aria-label="Zoom in">+</button>
+                </span>
+                <button id="stageEditFrame" type="button" onclick="stageEditFrameSelection()" title="Zoom to the selected lights (.)">Zoom to selection</button>
+                <button id="stageEditSnap" type="button" aria-pressed="true" onclick="stageEditToggleSnap()" title="Snap lights to the centre line, other lights and mirror spots (G). Hold Alt while dragging to flip it.">Snap</button>
+                <button id="stageEditLabels" type="button" onclick="stageEditCycleLabels()" title="Light labels: names, DMX addresses or none (N)">Names</button>
                 <button id="stageEditHall" type="button" aria-pressed="true" onclick="stageEditToggleHall()" title="Show the hall (front floor, seating, podium) around the stage, or the stage only">Hall</button>
+                <button id="stageEditArrange" type="button" aria-haspopup="menu" onclick="stageEditOpenArrange(this)" title="Arrange the selected lights: space, spread, line up, mirror, patch in order, duplicate, delete" disabled>Arrange ▾</button>
+                <button id="stageEditKeysBtn" type="button" aria-expanded="false" aria-controls="stageEditKeys" onclick="stageEditToggleKeys()" title="Mouse and keyboard shortcuts (?)">?</button>
+              </div>
+              <div id="stageEditKeys" class="stage-edit-keys" role="dialog" aria-label="Stage editor shortcuts" hidden>
+                <div class="stage-edit-keys-head"><span>Stage editor shortcuts</span><button type="button" onclick="stageEditToggleKeys(false)" aria-label="Close">×</button></div>
+                <dl>
+                  <dt>Click</dt><dd>Select a light</dd>
+                  <dt>Shift / Ctrl + click</dt><dd>Add or remove from the selection</dd>
+                  <dt>Drag empty floor</dt><dd>Box select (Shift adds)</dd>
+                  <dt>Drag a light</dt><dd>Move it, or the whole selection</dd>
+                  <dt>Shift + drag</dt><dd>Move straight across or along</dd>
+                  <dt>Alt + drag</dt><dd>Snap off (or on, if Snap is off)</dd>
+                  <dt>Space + drag, middle drag</dt><dd>Pan the plan</dd>
+                  <dt>Scroll</dt><dd>Zoom at the pointer</dd>
+                  <dt>Home / double-click</dt><dd>Fit the room</dd>
+                  <dt>.</dt><dd>Zoom to the selection</dd>
+                  <dt>← →</dt><dd>Nudge 10 cm (Shift 1 m, Alt 1 cm)</dd>
+                  <dt>↑ ↓</dt><dd>Move to the bar behind / in front</dd>
+                  <dt>[ ]</dt><dd>Turn 15° (Shift 1°)</dd>
+                  <dt>Ctrl+C / X / V</dt><dd>Copy, cut, paste</dd>
+                  <dt>Ctrl+D</dt><dd>Duplicate</dd>
+                  <dt>Ctrl+A</dt><dd>Select all (Shift: this bar)</dd>
+                  <dt>Delete</dt><dd>Delete the selected lights</dd>
+                  <dt>Ctrl+Z / Ctrl+Y</dt><dd>Undo, redo</dd>
+                  <dt>L</dt><dd>Lock / unlock</dd>
+                  <dt>G / N</dt><dd>Snap on/off, cycle labels</dd>
+                  <dt>Right-click</dt><dd>Menu for a light, the selection, a bar or the room</dd>
+                  <dt>Esc</dt><dd>Cancel, then clear the selection</dd>
+                </dl>
               </div>
               <div id="stageHint" class="stage-hint" role="status" hidden></div>
             </div>
@@ -6638,6 +6693,8 @@
     // stay in the list so you can step through lights).
     function selectFixture(fx, from = "stage") {
       if (!fx) return;
+      // A plain pick (rig list, live view) drops a stage editor multi-select.
+      if (from !== "plan") stageEdit.multi.clear();
       selectedFixtureId = fx.id;
       if (fx.truss_id) selectedTrussId = fx.truss_id;
       syncTesterFromFixture(fx);
@@ -6650,6 +6707,7 @@
 
     // Click on empty stage: nothing selected (tester and panel go idle).
     function deselectFixture() {
+      stageEdit.multi.clear();
       if (selectedFixtureId === null) return;
       selectedFixtureId = null;
       renderTrussStrip();
@@ -9282,6 +9340,9 @@
     // it lands / Lock.
     const STAGE_EDIT_KEY = "lc.stageEditor";
     const STAGE_EDIT_UNDO_MAX = 40;
+    const STAGE_EDIT_SNAP_KEY = "lc.stageEditSnap";
+    const STAGE_EDIT_LABELS_KEY = "lc.stageEditLabels";
+    const STAGE_EDIT_LABEL_MODES = ["names", "addresses", "off"];
     const stageEdit = {
       on: (() => { try { return localStorage.getItem(STAGE_EDIT_KEY) === "1"; } catch (err) { return false; } })(),
       pick: null,   // { kind: "land" | "rotate", fxId, preview: { u, v } | null }
@@ -9291,7 +9352,16 @@
       view: null,
       zoom: 1,      // wheel zoom around the pointer; double-click empty floor = fit
       panX: 0,
-      panY: 0
+      panY: 0,
+      redo: [],
+      multi: new Set(),   // ids selected together with selectedFixtureId (primary)
+      clip: null,         // copied lights (Ctrl+C), pasted with Ctrl+V
+      pasteCount: 0,
+      box: null,          // box select rectangle while dragging empty floor
+      guides: [],         // smart guide lines while dragging lights
+      space: false,       // Space held: drag pans
+      snap: (() => { try { return localStorage.getItem(STAGE_EDIT_SNAP_KEY) !== "0"; } catch (err) { return true; } })(),
+      labels: (() => { try { return localStorage.getItem(STAGE_EDIT_LABELS_KEY) || "names"; } catch (err) { return "names"; } })()
     };
 
     function seWrap(deg) {
@@ -9316,7 +9386,7 @@
     function seLayout(W, H) {
       const room = seRoom();
       const pad = 34;
-      const top = 30;
+      const top = 58;   // room for the editor toolbar
       const fit = Math.max(1, Math.min((W - pad * 2) / (room.xHalf * 2), (H - top - pad) / room.zMax));
       const scale = fit * stageEdit.zoom;
       // Fit view: centred left/right, back wall at the top.
@@ -9376,7 +9446,7 @@
     // Where the light's beam lands now (preview while picking).
     function seLandFor(fx, usePreview = true) {
       const pick = stageEdit.pick;
-      if (usePreview && pick && pick.fxId === fx.id && pick.preview) {
+      if (usePreview && pick && pick.preview && (pick.ids ? pick.ids.includes(fx.id) : pick.fxId === fx.id)) {
         if (pick.kind === "land") return pick.preview;
         if (!isMoverMode(fx.mode)) return seRotatedLand(fx, seAngleTo(fx, pick.preview));
       }
@@ -9441,12 +9511,25 @@
     function sePushUndo() {
       stageEdit.undo.push(seSnapshot());
       if (stageEdit.undo.length > STAGE_EDIT_UNDO_MAX) stageEdit.undo.shift();
+      stageEdit.redo.length = 0;
       seSyncBar();
     }
 
     function stageEditUndo() {
       const snap = stageEdit.undo.pop();
       if (!snap) return;
+      stageEdit.redo.push(seSnapshot());
+      seRestore(snap);
+    }
+
+    function stageEditRedo() {
+      const snap = stageEdit.redo.pop();
+      if (!snap) return;
+      stageEdit.undo.push(seSnapshot());
+      seRestore(snap);
+    }
+
+    function seRestore(snap) {
       const data = JSON.parse(snap);
       const roomChanged = JSON.stringify(data.room) !== JSON.stringify({ stage_width_m: aimUi.cfg.stage_width_m, stage_depth_m: aimUi.cfg.stage_depth_m, hall: aimHallCfg() });
       state.fixtures = data.fixtures;
@@ -9455,6 +9538,8 @@
         aimUi.cfg = { ...aimUi.cfg, stage_width_m: data.room.stage_width_m, stage_depth_m: data.room.stage_depth_m, hall: data.room.hall };
         seSendRoom();
       }
+      if (selectedFixtureId && !seFixtureById(selectedFixtureId)) selectedFixtureId = null;
+      for (const id of [...stageEdit.multi]) if (!seFixtureById(id)) stageEdit.multi.delete(id);
       seCommitRig();
       seSyncBar();
     }
@@ -9524,6 +9609,16 @@
       if (bar) bar.hidden = !stageEdit.on;
       const undo = document.getElementById("stageEditUndo");
       if (undo) undo.disabled = !stageEdit.undo.length;
+      const redo = document.getElementById("stageEditRedo");
+      if (redo) redo.disabled = !stageEdit.redo.length;
+      const snapBtn = document.getElementById("stageEditSnap");
+      if (snapBtn) snapBtn.setAttribute("aria-pressed", stageEdit.snap ? "true" : "false");
+      const labelsBtn = document.getElementById("stageEditLabels");
+      if (labelsBtn) labelsBtn.textContent = { names: "Names", addresses: "Addresses", off: "No labels" }[stageEdit.labels] || "Names";
+      const zoomTxt = document.getElementById("stageEditZoom");
+      if (zoomTxt) zoomTxt.textContent = `${Math.round(stageEdit.zoom * 100)}%`;
+      const arrange = document.getElementById("stageEditArrange");
+      if (arrange) arrange.disabled = !selectedFixtureId;
       const hallBtn = document.getElementById("stageEditHall");
       if (hallBtn) hallBtn.setAttribute("aria-pressed", aimHallCfg().enabled ? "true" : "false");
       const wrap = document.getElementById("stageWrap");
@@ -9545,7 +9640,7 @@
         return;
       }
       const what = pick.kind === "land"
-        ? `Click where ${fx.label} should land.`
+        ? (pick.ids && pick.ids.length > 1 ? `Click where the ${pick.ids.length} lights should land.` : `Click where ${fx.label} should land.`)
         : `Move to turn ${fx.label}, click to set. Shift = 1° steps.`;
       let readout = "";
       if (pick.preview) {
@@ -9564,7 +9659,14 @@
       stageEdit.zoom = 1;
       stageEdit.panX = 0;
       stageEdit.panY = 0;
+      seSaveView();
+      seSyncBar();
       requestStageDraw();
+    }
+
+    function seArrow(key, step) {
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+      if (d) stageEditNudge(d[0], d[1], step);
     }
 
     function stageEditToggleHall() {
@@ -9598,8 +9700,11 @@
       }
       sePushUndo();
       if (pick.kind === "land") {
-        fx.land = seClampLand(uv.u, uv.v);
-        if (!isMoverMode(fx.mode)) fx.rotation_deg = Number(seAngleTo(fx, fx.land).toFixed(1));
+        for (const one of (pick.ids || [fx.id]).map(seFixtureById)) {
+          if (!one || one.locked) continue;
+          one.land = seClampLand(uv.u, uv.v);
+          if (!isMoverMode(one.mode)) one.rotation_deg = Number(seAngleTo(one, one.land).toFixed(1));
+        }
       } else {
         const deg = seSnapAngle(seAngleTo(fx, uv), fine);
         seSetRotation(fx, deg);
@@ -9672,6 +9777,541 @@
       return seClampLand(best.u, best.v);
     }
 
+    // --- Stage editor quality of life: multi-select, clipboard, arrange,
+    // smart guides, nudging, shortcuts. Research basis: Capture (box select,
+    // Shift adds, Ctrl toggles, snap with modifier to turn it off, measure
+    // readouts), Vectorworks Spotlight (align / distribute on a position,
+    // align by increment), grandMA3 / QLC+ (patch in order, address clashes)
+    // and design tools (Space-drag pan, Ctrl+D duplicate, smart guides).
+
+    // Selected lights: the primary (selectedFixtureId) plus stageEdit.multi.
+    function seSelIds() {
+      if (!selectedFixtureId) return [];
+      if (!stageEdit.multi.has(selectedFixtureId)) return [selectedFixtureId];
+      return (state.fixtures || []).filter((fx) => stageEdit.multi.has(fx.id)).map((fx) => fx.id);
+    }
+
+    function seSelFixtures() {
+      const ids = new Set(seSelIds());
+      return (state.fixtures || []).filter((fx) => ids.has(fx.id));
+    }
+
+    function seSetSelection(ids, primaryId = null) {
+      const valid = [...new Set(ids)].filter((id) => seFixtureById(id));
+      if (!valid.length) { deselectFixture(); requestStageDraw(); seSyncBar(); return; }
+      const prim = valid.includes(primaryId) ? primaryId
+        : valid.includes(selectedFixtureId) ? selectedFixtureId : valid[valid.length - 1];
+      stageEdit.multi = new Set(valid.length > 1 ? valid : []);
+      if (prim !== selectedFixtureId) selectFixture(seFixtureById(prim), "plan");
+      else { renderTrussStrip(); renderFixtureStrip(); }
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function seToggleSel(fx) {
+      const ids = seSelIds();
+      if (ids.includes(fx.id)) seSetSelection(ids.filter((id) => id !== fx.id));
+      else seSetSelection([...ids, fx.id], fx.id);
+    }
+
+    function stageEditSelectAll(trussId = null) {
+      const ids = (state.fixtures || []).filter((fx) => !trussId || fx.truss_id === trussId).map((fx) => fx.id);
+      seSetSelection(ids, ids.includes(selectedFixtureId) ? selectedFixtureId : ids[0]);
+    }
+
+    // Light position in plan metres, and moving it there. Lights on a bar
+    // stay on the bar nearest the new depth; freely placed ones stay free.
+    function seFxM(fx) {
+      const p = aimPlanFor(fx);
+      return seUvToM(p.u, p.v);
+    }
+
+    function seIsFree(fx) {
+      const cal = aimCalFor(fx);
+      return cal.plan_u !== null || cal.plan_v !== null;
+    }
+
+    function seNearestBar(zm) {
+      const { D } = aimStageDims();
+      let nearest = state.trusses[0] || null;
+      let bestD = Infinity;
+      for (const t of state.trusses) {
+        const d = Math.abs(aimTrussPlanV(t) * D - zm);
+        if (d < bestD) { bestD = d; nearest = t; }
+      }
+      return nearest;
+    }
+
+    function seMoveFx(fx, xm, zm) {
+      const uv = seMToUv(xm, zm);
+      if (seIsFree(fx)) {
+        fx.aim = { ...(fx.aim || {}), plan_u: Number(aimClamp(uv.u, AIM_PLAN_U_MIN, AIM_PLAN_U_MAX).toFixed(4)), plan_v: Number(aimClamp(uv.v, 0, AIM_PLAN_V_MAX).toFixed(4)) };
+        return;
+      }
+      const bar = seNearestBar(zm);
+      if (bar) {
+        if (fx.truss_id !== bar.id) invalidateStageStatic();
+        fx.truss_id = bar.id;
+        fx.y = bar.y;
+      }
+      fx.x = Number(aimClamp(uv.u, 0.06, 0.94).toFixed(3));
+    }
+
+    function seSetFxX(fx, xm) {
+      const m = seFxM(fx);
+      if (seIsFree(fx)) seMoveFx(fx, xm, m.zm);
+      else fx.x = Number(aimClamp(seMToUv(xm, m.zm).u, 0.06, 0.94).toFixed(3));
+    }
+
+    // Fixed lights keep aiming at the same spot relative to themselves when
+    // a move or copy shifts them by (dxm, dzm).
+    function seShiftLand(fx, dxm, dzm) {
+      if (!fx.land) return;
+      const lm = seUvToM(Number(fx.land.u), Number(fx.land.v));
+      const uv = seMToUv(lm.xm + dxm, lm.zm + dzm);
+      fx.land = seClampLand(uv.u, uv.v);
+    }
+
+    // Smart guides: snap a dragged light's x to the stage centre, to a light
+    // on another bar (straight column) or to its mirror image (symmetry).
+    // Otherwise a 0.1 m grid. Returns the x and the guide lines to draw.
+    function seSnapX(xm, zm, skipIds, scale) {
+      const tol = 7 / Math.max(1, scale);
+      const cands = [{ x: 0, why: "centre" }];
+      for (const fx of state.fixtures) {
+        if (skipIds.has(fx.id)) continue;
+        const m = seFxM(fx);
+        cands.push({ x: m.xm, z: m.zm, why: "line" });
+        if (Math.abs(m.xm) > 0.05) cands.push({ x: -m.xm, z: m.zm, why: "mirror", of: fx });
+      }
+      let best = null;
+      for (const c of cands) {
+        const d = Math.abs(c.x - xm);
+        if (d <= tol && (!best || d < best.d - 1e-9 || (Math.abs(d - best.d) < 1e-9 && c.why === "line"))) best = { ...c, d };
+      }
+      if (!best) return { x: Math.round(xm * 10) / 10, guides: [] };
+      const guides = [];
+      if (best.why === "centre") guides.push({ x1: 0, z1: 0, x2: 0, z2: Math.max(zm, aimStageDims().D) + 0.5, text: "centre" });
+      else if (best.why === "line") guides.push({ x1: best.x, z1: Math.min(zm, best.z) - 0.4, x2: best.x, z2: Math.max(zm, best.z) + 0.4 });
+      else {
+        guides.push({ x1: 0, z1: Math.min(zm, best.z) - 0.6, x2: 0, z2: Math.max(zm, best.z) + 0.6 });
+        guides.push({ x1: -best.x, z1: best.z, x2: best.x, z2: zm, text: `mirror of ${best.of.label}` });
+      }
+      return { x: best.x, guides };
+    }
+
+    // DMX: first free start address with room for `width` channels.
+    function seNextFreeAddr(universe, width, extra = []) {
+      const used = new Uint8Array(514);
+      for (const f of [...state.fixtures, ...extra]) {
+        if ((Number(f.universe) || 1) !== universe) continue;
+        const w = getChannelFootprint(f.mode);
+        for (let c = Number(f.start_addr); c < Number(f.start_addr) + w && c <= 512; c++) if (c >= 1) used[c] = 1;
+      }
+      for (let a = 1; a + width - 1 <= 512; a++) {
+        let ok = true;
+        for (let c = a; c < a + width; c++) if (used[c]) { ok = false; a = c; break; }
+        if (ok) return a;
+      }
+      return Math.max(1, 513 - width);
+    }
+
+    // Lights whose channels overlap another light in the same universe.
+    function seAddrClashes() {
+      const out = new Map();
+      const list = (state.fixtures || []).map((fx) => ({
+        fx, u: Number(fx.universe) || 1, a: Number(fx.start_addr) || 1, b: (Number(fx.start_addr) || 1) + getChannelFootprint(fx.mode) - 1
+      })).sort((p, q) => p.u - q.u || p.a - q.a);
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length && list[j].u === list[i].u && list[j].a <= list[i].b; j++) {
+          if (!out.has(list[i].fx.id)) out.set(list[i].fx.id, list[j].fx);
+          if (!out.has(list[j].fx.id)) out.set(list[j].fx.id, list[i].fx);
+        }
+      }
+      return out;
+    }
+
+    function seNextLabel(label, taken) {
+      const m = String(label || "Light").match(/^(.*?)(\s*)(\d+)$/);
+      const base = m ? m[1] : String(label || "Light");
+      const sep = m ? (m[2] || " ") : " ";
+      let top = 0;
+      for (const l of taken) {
+        const mm = String(l).match(/^(.*?)\s*(\d+)$/);
+        if (mm && mm[1] === base) top = Math.max(top, Number(mm[2]));
+      }
+      return `${base}${sep}${top + 1}`;
+    }
+
+    // Copies of lights, shifted by dxm metres, each on the next free address.
+    function seCloneFixtures(list, dxm, mirror = false) {
+      const added = [];
+      const taken = state.fixtures.map((f) => f.label);
+      const stamp = Date.now();
+      list.forEach((src, i) => {
+        const fx = JSON.parse(JSON.stringify(src));
+        fx.id = `fx_${stamp}_${i}`;
+        delete fx.locked;
+        fx.label = seNextLabel(src.label, taken);
+        taken.push(fx.label);
+        fx.universe = Number(src.universe) || 1;
+        fx.start_addr = seNextFreeAddr(fx.universe, getChannelFootprint(fx.mode), added);
+        if (!state.trusses.some((t) => t.id === fx.truss_id) && !seIsFree(fx)) {
+          const t = state.trusses.find((row) => row.id === selectedTrussId) || state.trusses[0];
+          if (t) { fx.truss_id = t.id; fx.y = t.y; }
+        }
+        const m = seFxM(fx);
+        if (mirror) {
+          seMoveFx(fx, -m.xm, m.zm);
+          seMirrorAim(fx);
+        } else {
+          seMoveFx(fx, m.xm + dxm, m.zm);
+          seShiftLand(fx, seFxM(fx).xm - m.xm, 0);
+        }
+        added.push(fx);
+      });
+      return added;
+    }
+
+    function seMirrorAim(fx) {
+      if (fx.land) fx.land = seClampLand(1 - Number(fx.land.u), Number(fx.land.v));
+      if (Number.isFinite(Number(fx.rotation_deg)) && fx.rotation_deg !== undefined) fx.rotation_deg = Number(seWrap(-Number(fx.rotation_deg)).toFixed(1));
+    }
+
+    function seAddFixtures(added) {
+      if (!added.length) return;
+      state.fixtures.push(...added);
+      seSetSelection(added.map((fx) => fx.id), added[added.length - 1].id);
+      syncTesterFromFixture(seFixtureById(selectedFixtureId));
+      seCommitRig();
+    }
+
+    function seToast(text) {
+      const hint = document.getElementById("stageHint");
+      if (!hint || stageEdit.pick) return;
+      hint.textContent = text;
+      hint.hidden = false;
+      clearTimeout(seToast.timer);
+      seToast.timer = setTimeout(() => { if (!stageEdit.pick) hint.hidden = true; }, 2200);
+    }
+
+    function stageEditCopy() {
+      const list = seSelFixtures();
+      if (!list.length) return;
+      stageEdit.clip = JSON.parse(JSON.stringify(list));
+      stageEdit.pasteCount = 0;
+      seToast(`Copied ${list.length} light${list.length > 1 ? "s" : ""}. Ctrl+V pastes.`);
+    }
+
+    function stageEditPaste() {
+      if (!stageEdit.clip || !stageEdit.clip.length) return;
+      sePushUndo();
+      stageEdit.pasteCount += 1;
+      seAddFixtures(seCloneFixtures(stageEdit.clip, 0.5 * stageEdit.pasteCount));
+    }
+
+    function stageEditDuplicate() {
+      const list = seSelFixtures();
+      if (!list.length) return;
+      sePushUndo();
+      seAddFixtures(seCloneFixtures(list, 0.5));
+    }
+
+    function stageEditMirrorCopy() {
+      const list = seSelFixtures();
+      if (!list.length) return;
+      sePushUndo();
+      seAddFixtures(seCloneFixtures(list, 0, true));
+    }
+
+    function stageEditDelete() {
+      const ids = new Set(seSelIds());
+      if (!ids.size) return;
+      sePushUndo();
+      const n = ids.size;
+      state.fixtures = state.fixtures.filter((fx) => !ids.has(fx.id));
+      stageEdit.multi.clear();
+      selectedFixtureId = null;
+      seCommitRig();
+      seSyncBar();
+      seToast(`Deleted ${n} light${n > 1 ? "s" : ""}. Ctrl+Z brings ${n > 1 ? "them" : "it"} back.`);
+    }
+
+    function stageEditCut() {
+      stageEditCopy();
+      stageEditDelete();
+    }
+
+    // Arrow keys: 0.1 m (Shift 1 m, Alt 1 cm). Up/Down move lights on a bar
+    // to the bar behind / in front.
+    function stageEditNudge(dx, dz, step) {
+      const list = seSelFixtures().filter((fx) => !fx.locked);
+      if (!list.length) return;
+      sePushUndo();
+      const bars = [...state.trusses].sort((a, b) => aimTrussPlanV(a) - aimTrussPlanV(b));
+      for (const fx of list) {
+        const m = seFxM(fx);
+        if (dz && !seIsFree(fx)) {
+          const i = bars.findIndex((t) => t.id === fx.truss_id);
+          const t = bars[aimClamp(i + dz, 0, bars.length - 1)];
+          if (t && t.id !== fx.truss_id) { fx.truss_id = t.id; fx.y = t.y; invalidateStageStatic(); }
+          continue;
+        }
+        seMoveFx(fx, m.xm + dx * step, m.zm + dz * step);
+      }
+      seCommitRig();
+    }
+
+    function seUnlocked(list) {
+      return list.filter((fx) => !fx.locked);
+    }
+
+    function seByBar(list) {
+      const groups = new Map();
+      for (const fx of list) {
+        if (seIsFree(fx)) continue;
+        if (!groups.has(fx.truss_id)) groups.set(fx.truss_id, []);
+        groups.get(fx.truss_id).push(fx);
+      }
+      for (const g of groups.values()) g.sort((a, b) => aimNumber(a.x, 0.5) - aimNumber(b.x, 0.5));
+      return [...groups.values()];
+    }
+
+    // Equal gaps between the outermost selected lights on each bar.
+    function stageEditSpaceEvenly() {
+      const list = seUnlocked(seSelFixtures());
+      sePushUndo();
+      for (const g of seByBar(list)) {
+        if (g.length < 3) continue;
+        const a = aimNumber(g[0].x, 0.5), b = aimNumber(g[g.length - 1].x, 0.5);
+        g.forEach((fx, i) => { fx.x = Number((a + ((b - a) * i) / (g.length - 1)).toFixed(3)); });
+      }
+      seCommitRig();
+    }
+
+    // Spread across the whole bar, equal gaps, half a gap at each end.
+    function stageEditSpreadBar() {
+      const list = seUnlocked(seSelFixtures());
+      sePushUndo();
+      for (const g of seByBar(list)) {
+        g.forEach((fx, i) => { fx.x = Number((0.06 + (0.88 * (i + 0.5)) / g.length).toFixed(3)); });
+      }
+      seCommitRig();
+    }
+
+    // Same left/right position (a straight column across bars).
+    function stageEditAlignColumn() {
+      const list = seUnlocked(seSelFixtures());
+      if (list.length < 2) return;
+      sePushUndo();
+      const lead = seFixtureById(selectedFixtureId) || list[0];
+      const xm = seFxM(lead).xm;
+      for (const fx of list) seSetFxX(fx, xm);
+      seCommitRig();
+    }
+
+    function stageEditCentre() {
+      const list = seUnlocked(seSelFixtures());
+      if (!list.length) return;
+      sePushUndo();
+      const xs = list.map((fx) => seFxM(fx).xm);
+      const mid = (Math.min(...xs) + Math.max(...xs)) / 2;
+      for (const fx of list) seSetFxX(fx, seFxM(fx).xm - mid);
+      seCommitRig();
+    }
+
+    function stageEditMirror() {
+      const list = seUnlocked(seSelFixtures());
+      if (!list.length) return;
+      sePushUndo();
+      for (const fx of list) {
+        seSetFxX(fx, -seFxM(fx).xm);
+        seMirrorAim(fx);
+      }
+      seCommitRig();
+    }
+
+    // Left-to-right order, back bar first (how a rig is usually patched).
+    function seOrderLR(list) {
+      return [...list].sort((a, b) => {
+        const ma = seFxM(a), mb = seFxM(b);
+        return Math.abs(ma.zm - mb.zm) > 0.05 ? ma.zm - mb.zm : ma.xm - mb.xm;
+      });
+    }
+
+    // Patch in order from the lowest selected address, no gaps.
+    function stageEditPatchInOrder() {
+      const list = seOrderLR(seSelFixtures());
+      if (!list.length) return;
+      sePushUndo();
+      const universe = Number(list[0].universe) || 1;
+      let addr = Math.min(...list.filter((fx) => (Number(fx.universe) || 1) === universe).map((fx) => Number(fx.start_addr) || 1));
+      for (const fx of list) {
+        const w = getChannelFootprint(fx.mode);
+        if (addr + w - 1 > 512) break;
+        fx.universe = universe;
+        fx.start_addr = addr;
+        addr += w;
+      }
+      seCommitRig();
+      const fx = seFixtureById(selectedFixtureId);
+      if (fx) syncTesterFromFixture(fx);
+      seToast(`Patched ${list.length} lights in U${universe}, ${list[0].start_addr}-${addr - 1}.`);
+    }
+
+    // "FOH 1 7" ... -> "FOH 1 1", "FOH 1 2" ... left to right.
+    function stageEditRenumber() {
+      const list = seOrderLR(seSelFixtures());
+      if (list.length < 2) return;
+      sePushUndo();
+      const m = String(list[0].label || "Light").match(/^(.*?)(\s*)(\d+)$/);
+      const base = m ? m[1] : String(list[0].label || "Light");
+      const sep = m ? (m[2] || " ") : " ";
+      list.forEach((fx, i) => { fx.label = `${base}${sep}${i + 1}`; });
+      seCommitRig();
+    }
+
+    function stageEditLockSelected(locked) {
+      const list = seSelFixtures();
+      if (!list.length) return;
+      sePushUndo();
+      for (const fx of list) { if (locked) fx.locked = true; else delete fx.locked; }
+      seCommitRig();
+    }
+
+    function stageEditTurnSelected(delta) {
+      const list = seUnlocked(seSelFixtures());
+      if (!list.length) return;
+      sePushUndo();
+      for (const fx of list) seSetRotation(fx, seFacing(fx) + delta);
+      seCommitRig();
+    }
+
+    // Point every selected light at one spot (click the floor).
+    function stageEditAimAllPick() {
+      const list = seUnlocked(seSelFixtures());
+      if (!list.length) return;
+      stageEdit.pick = { kind: "land", fxId: list[0].id, ids: list.map((fx) => fx.id), preview: null, fine: false };
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function stageEditZoomBy(factor) {
+      const L = stageEdit.view;
+      if (!L) { stageEdit.zoom = aimClamp(stageEdit.zoom * factor, 0.5, 8); seSaveView(); seSyncBar(); requestStageDraw(); return; }
+      const cx = L.W / 2, cy = L.H / 2;
+      const before = seFromScreen(L, cx, cy);
+      stageEdit.zoom = aimClamp(stageEdit.zoom * factor, 0.5, 8);
+      const L2 = seLayout(L.W, L.H);
+      const after = seToScreen(L2, before.xm, before.zm);
+      stageEdit.panX += cx - after.x;
+      stageEdit.panY += cy - after.y;
+      seSaveView();
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    // Zoom so the selected lights (and where they land) fill the view.
+    function stageEditFrameSelection() {
+      const list = seSelFixtures();
+      const L = stageEdit.view;
+      if (!list.length || !L) { stageEditFit(); return; }
+      const pts = [];
+      for (const fx of list) {
+        pts.push(seFxM(fx));
+        const land = seLandFor(fx, false);
+        if (land) pts.push(seUvToM(land.u, land.v));
+      }
+      const x0 = Math.min(...pts.map((p) => p.xm)) - 1.5, x1 = Math.max(...pts.map((p) => p.xm)) + 1.5;
+      const z0 = Math.min(...pts.map((p) => p.zm)) - 1.5, z1 = Math.max(...pts.map((p) => p.zm)) + 1.5;
+      stageEdit.zoom = 1; stageEdit.panX = 0; stageEdit.panY = 0;
+      const base = seLayout(L.W, L.H);
+      const want = Math.min((L.W - 60) / (x1 - x0), (L.H - 80) / (z1 - z0));
+      stageEdit.zoom = aimClamp(want / base.scale, 0.5, 8);
+      const L2 = seLayout(L.W, L.H);
+      const c = seToScreen(L2, (x0 + x1) / 2, (z0 + z1) / 2);
+      stageEdit.panX = L.W / 2 - c.x;
+      stageEdit.panY = L.H / 2 - c.y;
+      seSaveView();
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function seSaveView() {
+      try { localStorage.setItem("lc.stageEditView", JSON.stringify({ zoom: stageEdit.zoom, panX: stageEdit.panX, panY: stageEdit.panY })); } catch (err) {}
+    }
+
+    function seLoadView() {
+      try {
+        const v = JSON.parse(localStorage.getItem("lc.stageEditView") || "null");
+        if (v && Number.isFinite(v.zoom)) {
+          stageEdit.zoom = aimClamp(v.zoom, 0.5, 8);
+          stageEdit.panX = Number(v.panX) || 0;
+          stageEdit.panY = Number(v.panY) || 0;
+        }
+      } catch (err) {}
+    }
+
+    function stageEditToggleSnap() {
+      stageEdit.snap = !stageEdit.snap;
+      try { localStorage.setItem(STAGE_EDIT_SNAP_KEY, stageEdit.snap ? "1" : "0"); } catch (err) {}
+      seSyncBar();
+      seToast(stageEdit.snap ? "Snap on: lights line up with others, the centre and mirror spots. Hold Alt to drag freely." : "Snap off. Hold Alt to snap while dragging.");
+    }
+
+    function stageEditCycleLabels() {
+      const i = STAGE_EDIT_LABEL_MODES.indexOf(stageEdit.labels);
+      stageEdit.labels = STAGE_EDIT_LABEL_MODES[(i + 1) % STAGE_EDIT_LABEL_MODES.length];
+      try { localStorage.setItem(STAGE_EDIT_LABELS_KEY, stageEdit.labels); } catch (err) {}
+      seSyncBar();
+      requestStageDraw();
+    }
+
+    function stageEditToggleKeys(force) {
+      const el = document.getElementById("stageEditKeys");
+      if (!el) return;
+      el.hidden = force === undefined ? !el.hidden : !force;
+      const btn = document.getElementById("stageEditKeysBtn");
+      if (btn) btn.setAttribute("aria-expanded", el.hidden ? "false" : "true");
+    }
+
+    // Menu for several selected lights (right-click or the Arrange button).
+    function stageEditGroupItems() {
+      const list = seSelFixtures();
+      const n = list.length;
+      const many = n > 1;
+      const bars = seByBar(list);
+      const most = bars.reduce((m, g) => Math.max(m, g.length), 0);
+      return [
+        seMenuHead(many ? `${n} lights selected` : (list[0] ? list[0].label : "Light")),
+        seMenuItem("Space evenly", most >= 3 ? "between the ends" : "3+ on a bar", stageEditSpaceEvenly, most < 3),
+        seMenuItem("Spread across the bar", "equal gaps", stageEditSpreadBar, !bars.length),
+        seMenuItem("Line up in a column", "same left/right", stageEditAlignColumn, !many),
+        seMenuItem("Centre on stage", "", stageEditCentre, !n),
+        seMenuItem("Mirror left ↔ right", "", stageEditMirror, !n),
+        seMenuSep(),
+        seMenuItem("Point all at one spot…", "click the floor", stageEditAimAllPick, !n),
+        seMenuItem("Turn all 15° left", "[", () => stageEditTurnSelected(-15), !n),
+        seMenuItem("Turn all 15° right", "]", () => stageEditTurnSelected(15), !n),
+        seMenuSep(),
+        seMenuItem("Patch in order", "left to right", stageEditPatchInOrder, !n),
+        seMenuItem("Renumber names", "left to right", stageEditRenumber, !many),
+        seMenuSep(),
+        seMenuItem("Duplicate", "Ctrl+D", stageEditDuplicate, !n),
+        seMenuItem("Mirror copy to the other side", "", stageEditMirrorCopy, !n),
+        seMenuItem("Copy", "Ctrl+C", stageEditCopy, !n),
+        seMenuItem("Paste", "Ctrl+V", stageEditPaste, !(stageEdit.clip && stageEdit.clip.length)),
+        seMenuItem("Lock", "L", () => stageEditLockSelected(true), !n),
+        seMenuItem("Unlock", "", () => stageEditLockSelected(false), !n),
+        seMenuItem(many ? `Delete ${n} lights` : "Delete light", "Del", stageEditDelete, !n)
+      ];
+    }
+
+    function stageEditOpenArrange(btn) {
+      const r = btn.getBoundingClientRect();
+      seShowMenu(stageEditGroupItems(), r.left, r.bottom + 4);
+    }
+
     // --- drawing ---
     function drawStageEditor(now) {
       if (!stageCtx || !stageView) return;
@@ -9690,6 +10330,8 @@
       const hover = stageEdit.hover;
       const hot = (kind, id) => hover && hover.kind === kind && (id === undefined || hover.id === id);
       const roomL = -room.xHalf, roomR = room.xHalf;
+      const selSet = new Set(seSelIds());
+      const clashes = seAddrClashes();
 
       // 1 m grid, 5 m lines stronger.
       ctx.lineWidth = 1;
@@ -9798,7 +10440,7 @@
         if (!land) continue;
         const lm = seUvToM(land.u, land.v);
         const lp = S(lm.xm, lm.zm);
-        const sel = fx.id === selectedFixtureId || (pick && pick.fxId === fx.id);
+        const sel = selSet.has(fx.id) || (pick && (pick.ids ? pick.ids.includes(fx.id) : pick.fxId === fx.id));
         const lit = Math.max(0.25, live.intensity);
         const col = live.intensity > 0.03 ? `${live.r}, ${live.g}, ${live.b}` : "148, 163, 184";
         ctx.strokeStyle = `rgba(${col}, ${(sel ? 0.75 : 0.22 * lit).toFixed(3)})`;
@@ -9808,7 +10450,9 @@
         ctx.setLineDash([]);
         const throwM = Math.hypot(lm.xm - hm.xm, lm.zm - hm.zm, aimHeadHeight(fx));
         const spotR = Math.max(4, Math.min(80, throwM * Math.tan(((isMoverMode(fx.mode) ? 14 : spreadDeg * 0.5) / 2) * Math.PI / 180) * L.scale));
-        ctx.fillStyle = `rgba(${col}, ${(sel ? 0.22 : 0.08 * lit).toFixed(3)})`;
+        // Many selected: lighter pools, so the plan stays readable.
+        const selA = selSet.size > 3 && fx.id !== selectedFixtureId ? 0.1 : 0.22;
+        ctx.fillStyle = `rgba(${col}, ${(sel ? selA : 0.08 * lit).toFixed(3)})`;
         ctx.beginPath(); ctx.arc(lp.x, lp.y, spotR, 0, Math.PI * 2); ctx.fill();
         if (sel || fx.land) {
           ctx.strokeStyle = sel ? (hot("land", fx.id) ? "#e0f2fe" : "#7dd3fc") : `rgba(${col}, 0.35)`;
@@ -9830,7 +10474,8 @@
         const head = aimPlanFor(fx);
         const hm = seUvToM(head.u, head.v);
         const hp = S(hm.xm, hm.zm);
-        const sel = fx.id === selectedFixtureId;
+        const sel = selSet.has(fx.id);
+        const primary = fx.id === selectedFixtureId;
         const facing = seFacing(fx);
         const rad = (facing * Math.PI) / 180;
         const live = getFixtureTelemetry(fx);
@@ -9859,7 +10504,14 @@
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-        if (sel && !fx.locked) {
+        if (clashes.has(fx.id)) {
+          ctx.strokeStyle = "#f87171";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath(); ctx.arc(hp.x, hp.y, 11, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (primary && !fx.locked) {
           const rp = seRotateHandle(fx, L);
           ctx.strokeStyle = hot("rotate", fx.id) ? "#e0f2fe" : "rgba(125,211,252,0.7)";
           ctx.lineWidth = 1;
@@ -9868,16 +10520,26 @@
           ctx.beginPath(); ctx.arc(rp.x, rp.y, 4.5, 0, Math.PI * 2); ctx.fill();
         }
         if (fx.locked) seDrawLock(ctx, hp.x + 9, hp.y - 9);
-        if (sel || L.scale > 40) {
+        const mode = stageEdit.labels;
+        if (mode !== "off" && (sel || L.scale > 40)) {
           ctx.font = sel ? "600 11px system-ui, sans-serif" : "500 9.5px system-ui, sans-serif";
-          label(sel ? fx.label : stageShortLabel(fx), hp.x, hp.y - 14, "center", sel ? "#7dd3fc" : "rgba(212,212,216,0.75)");
+          const text = mode === "addresses"
+            ? (sel && primary ? `${fx.label} · ${seAddrText(fx)}` : seAddrText(fx))
+            : (sel ? fx.label : stageShortLabel(fx));
+          label(text, hp.x, hp.y - 14, "center", clashes.has(fx.id) ? "#fca5a5" : sel ? "#7dd3fc" : "rgba(212,212,216,0.75)");
           ctx.font = "600 10.5px system-ui, sans-serif";
         }
       }
 
+      seDrawOverlays(ctx, L, S, label, selSet, clashes);
+
       // Selected light readout.
       const fxSel = seFixtureById(selectedFixtureId);
-      if (fxSel) {
+      if (selSet.size > 1) {
+        const ms = [...selSet].map((id) => seFxM(seFixtureById(id)));
+        const span = Math.max(...ms.map((m) => m.xm)) - Math.min(...ms.map((m) => m.xm));
+        label(`${selSet.size} lights selected · ${span.toFixed(1)} m wide · drag any to move them all, right-click to arrange`, 10, H - 26, "left", "rgba(212,212,216,0.85)");
+      } else if (fxSel) {
         const head = aimPlanFor(fxSel);
         const hm = seUvToM(head.u, head.v);
         const land = seLandFor(fxSel);
@@ -9886,9 +10548,143 @@
           const lm = seUvToM(land.u, land.v);
           text += ` · lands ${lm.xm >= 0 ? "+" : ""}${lm.xm.toFixed(1)} m, ${lm.zm.toFixed(1)} m`;
         }
+        text += ` · ${seAddrText(fxSel)}`;
+        if (clashes.has(fxSel.id)) text += ` · address clash with ${clashes.get(fxSel.id).label}`;
         if (fxSel.locked) text += " · locked";
-        label(text, 10, H - 12, "left", "rgba(212,212,216,0.85)");
+        label(text, 10, H - 26, "left", clashes.has(fxSel.id) ? "#fca5a5" : "rgba(212,212,216,0.85)");
       }
+    }
+
+    function seAddrText(fx) {
+      const w = getChannelFootprint(fx.mode);
+      const a = Number(fx.start_addr) || 1;
+      return `U${Number(fx.universe) || 1} · ${w > 1 ? `${a}-${a + w - 1}` : a}`;
+    }
+
+    // Guides, box select, drag measurements, hover tag and rulers.
+    function seDrawOverlays(ctx, L, S, label, selSet, clashes) {
+      const W = L.W, H = L.H;
+      const drag = stageEdit.drag;
+
+      // Smart guides while dragging.
+      if (drag && drag.moved && stageEdit.guides.length) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(244,114,182,0.9)";
+        ctx.fillStyle = "#f9a8d4";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        for (const g of stageEdit.guides) {
+          const a = S(g.x1, g.z1), b = S(g.x2, g.z2);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (g.text) {
+            ctx.font = "600 10px system-ui, sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText(g.text, Math.max(a.x, b.x) + 6, (a.y + b.y) / 2 + (a.y === b.y ? -8 : 0));
+          }
+        }
+        ctx.restore();
+      }
+
+      // Distances to the neighbours on the same bar while dragging a light.
+      if (drag && drag.moved && drag.kind === "fixture") {
+        const fx = seFixtureById(drag.id);
+        if (fx && !seIsFree(fx)) {
+          const m = seFxM(fx);
+          const others = state.fixtures.filter((o) => o.truss_id === fx.truss_id && !selSet.has(o.id) && !seIsFree(o)).map((o) => seFxM(o).xm);
+          const left = Math.max(-Infinity, ...others.filter((x) => x < m.xm));
+          const right = Math.min(Infinity, ...others.filter((x) => x > m.xm));
+          ctx.save();
+          ctx.strokeStyle = "rgba(253,224,71,0.85)";
+          ctx.lineWidth = 1;
+          ctx.font = "600 10px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#fde047";
+          for (const x of [left, right]) {
+            if (!Number.isFinite(x)) continue;
+            const a = S(x, m.zm), b = S(m.xm, m.zm);
+            const y = a.y + 16;
+            ctx.beginPath();
+            ctx.moveTo(a.x, y - 4); ctx.lineTo(a.x, y + 4);
+            ctx.moveTo(b.x, y - 4); ctx.lineTo(b.x, y + 4);
+            ctx.moveTo(a.x, y); ctx.lineTo(b.x, y);
+            ctx.stroke();
+            ctx.fillText(`${Math.abs(m.xm - x).toFixed(2)} m`, (a.x + b.x) / 2, y + 10);
+          }
+          const p = S(m.xm, m.zm);
+          ctx.fillText(`${m.xm >= 0 ? "+" : ""}${m.xm.toFixed(2)} m from centre`, p.x, p.y - 28);
+          ctx.restore();
+        }
+      }
+
+      // Box select.
+      const box = stageEdit.box;
+      if (box) {
+        const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1);
+        ctx.fillStyle = "rgba(56,189,248,0.08)";
+        ctx.strokeStyle = "rgba(125,211,252,0.8)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(x, y, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
+        ctx.strokeRect(x + 0.5, y + 0.5, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
+      }
+
+      // Hover tag: name, type, address.
+      const hover = stageEdit.hover;
+      if (hover && hover.kind === "fixture" && !drag && !stageEdit.pick) {
+        const fx = seFixtureById(hover.id);
+        if (fx) {
+          const p = S(seFxM(fx).xm, seFxM(fx).zm);
+          const lines = [fx.label, `${fixtureProfile(fx.mode).label} · ${seAddrText(fx)}`];
+          if (clashes.has(fx.id)) lines.push(`Address clash with ${clashes.get(fx.id).label}`);
+          if (fx.locked) lines.push("Locked");
+          ctx.save();
+          ctx.font = "500 11px system-ui, sans-serif";
+          const w = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 14;
+          const h = lines.length * 15 + 8;
+          let x = p.x + 14, y = p.y + 12;
+          if (x + w > W - 4) x = p.x - 14 - w;
+          if (y + h > H - 30) y = p.y - 12 - h;
+          ctx.fillStyle = "rgba(9,9,13,0.94)";
+          ctx.strokeStyle = "rgba(63,63,70,0.9)";
+          ctx.fillRect(x, y, w, h);
+          ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          lines.forEach((t, i) => {
+            ctx.fillStyle = i === 0 ? "#f4f4f5" : (t.startsWith("Address clash") ? "#fca5a5" : "#a1a1aa");
+            ctx.fillText(t, x + 7, y + 11 + i * 15);
+          });
+          ctx.restore();
+        }
+      }
+
+      // Rulers: metres left/right of centre along the bottom, metres from
+      // the back wall down the left edge.
+      ctx.save();
+      const step = L.scale >= 28 ? 1 : L.scale >= 12 ? 2 : 5;
+      ctx.fillStyle = "rgba(9,9,13,0.75)";
+      ctx.fillRect(0, H - 14, W, 14);
+      ctx.fillRect(0, 0, 22, H - 14);
+      ctx.font = "500 9px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(161,161,170,0.85)";
+      ctx.strokeStyle = "rgba(161,161,170,0.5)";
+      ctx.lineWidth = 1;
+      const xmA = seFromScreen(L, 22, 0).xm, xmB = seFromScreen(L, W, 0).xm;
+      ctx.textAlign = "center";
+      for (let xm = Math.ceil(xmA / step) * step; xm <= xmB; xm += step) {
+        const sx = S(xm, 0).x;
+        ctx.beginPath(); ctx.moveTo(sx, H - 14); ctx.lineTo(sx, H - 10); ctx.stroke();
+        ctx.fillText(xm === 0 ? "0" : `${xm > 0 ? "+" : ""}${xm}`, sx, H - 5);
+      }
+      const zmA = Math.max(0, seFromScreen(L, 0, 0).zm), zmB = seFromScreen(L, 0, H - 14).zm;
+      ctx.textAlign = "left";
+      for (let zm = Math.ceil(zmA / step) * step; zm <= zmB; zm += step) {
+        const sy = S(0, zm).y;
+        ctx.beginPath(); ctx.moveTo(18, sy); ctx.lineTo(22, sy); ctx.stroke();
+        ctx.fillText(String(zm), 2, sy);
+      }
+      ctx.fillText("m", 2, H - 5);
+      ctx.restore();
     }
 
     function seDrawLock(ctx, x, y) {
@@ -10000,6 +10796,8 @@
       const drag = stageEdit.drag;
       if (stageEdit.pick) cursor = "crosshair";
       else if (drag && (drag.kind === "pan" || drag.kind === "fixture")) cursor = "grabbing";
+      else if (drag && drag.kind === "box") cursor = "crosshair";
+      else if (stageEdit.space) cursor = "grab";
       else if (hit) {
         const fx = hit.id ? seFixtureById(hit.id) : null;
         if (hit.kind === "fixture") cursor = fx && fx.locked ? "pointer" : "grab";
@@ -10023,6 +10821,22 @@
         requestStageDraw();
         return;
       }
+      if (drag.kind === "box") {
+        if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) < 3) return;
+        drag.moved = true;
+        stageEdit.box = { x0: drag.x0, y0: drag.y0, x1: p.x, y1: p.y };
+        const x0 = Math.min(drag.x0, p.x), x1 = Math.max(drag.x0, p.x);
+        const y0 = Math.min(drag.y0, p.y), y1 = Math.max(drag.y0, p.y);
+        drag.inside = state.fixtures.filter((fx) => {
+          const sp = seToScreen(L, seFxM(fx).xm, seFxM(fx).zm);
+          return sp.x >= x0 && sp.x <= x1 && sp.y >= y0 && sp.y <= y1;
+        }).map((fx) => fx.id);
+        stageEdit.multi = new Set([...drag.base, ...drag.inside]);
+        if (stageEdit.multi.size && !stageEdit.multi.has(selectedFixtureId)) selectedFixtureId = [...stageEdit.multi][0];
+        if (!stageEdit.multi.size && !drag.add) selectedFixtureId = null;
+        requestStageDraw();
+        return;
+      }
       if (!drag.moved) {
         if (Math.hypot(p.x - drag.x0, p.y - drag.y0) < 3) return;
         drag.moved = true;
@@ -10033,28 +10847,26 @@
       const { D } = aimStageDims();
       const hall = aimHallCfg();
       if (drag.kind === "fixture") {
-        const fx = seFixtureById(drag.id);
-        if (!fx || fx.locked) return;
-        const uv = seMToUv(m.xm, m.zm);
-        const cal = aimCalFor(fx);
-        if (cal.plan_u !== null || cal.plan_v !== null) {
-          // Freely placed (Aim "Place heads"): keep it free.
-          fx.aim = { ...(fx.aim || {}), plan_u: Number(aimClamp(uv.u, AIM_PLAN_U_MIN, AIM_PLAN_U_MAX).toFixed(4)), plan_v: Number(aimClamp(uv.v, 0, AIM_PLAN_V_MAX).toFixed(4)) };
-        } else {
-          let nearest = state.trusses[0];
-          let bestD = Infinity;
-          for (const t of state.trusses) {
-            const d = Math.abs(aimTrussPlanV(t) * D - m.zm);
-            if (d < bestD) { bestD = d; nearest = t; }
-          }
-          if (nearest) {
-            if (fx.truss_id !== nearest.id) invalidateStageStatic();
-            fx.truss_id = nearest.id;
-            fx.y = nearest.y;
-            selectedTrussId = nearest.id;
-          }
-          fx.x = Number(aimClamp(uv.u, 0.06, 0.94).toFixed(3));
+        const start = seFromScreen(L, drag.x0, drag.y0);
+        let dx = m.xm - start.xm;
+        let dz = m.zm - start.zm;
+        // Shift keeps the move to one axis.
+        if (e.shiftKey) { if (Math.abs(dx) >= Math.abs(dz)) dz = 0; else dx = 0; }
+        const lead = drag.group.find((g) => g.id === drag.id) || drag.group[0];
+        stageEdit.guides = [];
+        if (lead && stageEdit.snap !== e.altKey) {
+          const snapped = seSnapX(lead.xm + dx, lead.zm + dz, new Set(drag.group.map((g) => g.id)), L.scale);
+          dx = snapped.x - lead.xm;
+          stageEdit.guides = snapped.guides;
         }
+        for (const g of drag.group) {
+          const fx = seFixtureById(g.id);
+          if (!fx || fx.locked) continue;
+          // Set landing spots stay put: the light turns to keep hitting them.
+          seMoveFx(fx, g.xm + dx, g.zm + dz);
+        }
+        const fxLead = seFixtureById(drag.id);
+        if (fxLead && fxLead.truss_id) selectedTrussId = fxLead.truss_id;
       } else if (drag.kind === "rotate") {
         const fx = seFixtureById(drag.id);
         if (!fx || fx.locked) return;
@@ -10101,9 +10913,19 @@
     function seEndDrag() {
       const drag = stageEdit.drag;
       stageEdit.drag = null;
-      // A click on empty floor (no pan) clears the selection.
-      if (drag && drag.kind === "pan" && !drag.moved) { deselectFixture(); return; }
-      if (!drag || !drag.moved || drag.kind === "pan") return;
+      stageEdit.guides = [];
+      if (drag && drag.kind === "box") {
+        stageEdit.box = null;
+        // A click on empty floor (no box) clears the selection.
+        if (!drag.moved) { if (!drag.add) deselectFixture(); requestStageDraw(); return; }
+        const ids = [...new Set([...drag.base, ...(drag.inside || [])])];
+        seSetSelection(ids, ids.includes(selectedFixtureId) ? selectedFixtureId : ids[0]);
+        return;
+      }
+      if (drag && drag.kind === "pan") { if (drag.moved) seSaveView(); return; }
+      // Click (no drag) on one light of a group: select just that one.
+      if (drag && drag.kind === "fixture" && !drag.moved && drag.collapse) { seSetSelection([drag.collapse], drag.collapse); return; }
+      if (!drag || !drag.moved) { requestStageDraw(); return; }
       if (drag.room) {
         // Bars keep their metres; the stage depth only rescales u/v.
         if (drag.kind === "stageD") seSyncBarRows();
@@ -10114,23 +10936,79 @@
 
     function initStageEditor(canvas) {
       seSyncBar();
+      // Toolbar clicks hand the keys back to the plan (arrows, Space, Delete).
+      const bar = document.getElementById("stageEditBar");
+      if (bar) bar.addEventListener("pointerup", () => setTimeout(() => { const a = document.activeElement; if (a && bar.contains(a) && a.id !== "stageEditArrange") a.blur(); }, 0));
       document.addEventListener("keydown", (e) => {
         if (activeTab !== "stage") return;
         const el = e.target;
         if (el && el.closest && el.closest("input, select, textarea, [contenteditable='true']")) return;
         if (e.key === "Escape" && stageEdit.pick) { seCancelPick(); return; }
-        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && stageEdit.on) {
-          e.preventDefault();
-          stageEditUndo();
+        // The rig panel keeps its own keys (Delete in a list, arrows in fields).
+        if (el && el.closest && el.closest("#stageSide, .ctx-menu")) return;
+        // Space / arrows on a focused button or tab belong to that control.
+        if ((e.key === " " || e.key.startsWith("Arrow")) && el && el.closest && el.closest("button, a, [role='tab'], [role='slider']")) return;
+        const key = e.key.toLowerCase();
+        if (stageEdit.on && (e.ctrlKey || e.metaKey) && !e.altKey) {
+          const act = {
+            z: e.shiftKey ? stageEditRedo : stageEditUndo,
+            y: stageEditRedo,
+            a: () => stageEditSelectAll(e.shiftKey ? selectedTrussId : null),
+            c: stageEditCopy,
+            x: stageEditCut,
+            v: stageEditPaste,
+            d: stageEditDuplicate
+          }[key];
+          if (act) { e.preventDefault(); act(); }
           return;
         }
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.ctrlKey || e.metaKey) return;
+        if (stageEdit.on) {
+          if (e.key === " ") {
+            e.preventDefault();
+            if (!stageEdit.space) { stageEdit.space = true; if (!stageEdit.drag) canvas.style.cursor = "grab"; }
+            return;
+          }
+          if (e.key === "Escape") {
+            stageEditToggleKeys(false);
+            if (selectedFixtureId) { deselectFixture(); requestStageDraw(); }
+            return;
+          }
+          if (e.key === "?") { e.preventDefault(); stageEditToggleKeys(); return; }
+          if (e.altKey) {
+            // Alt + arrows: 1 cm steps.
+            if (e.key.startsWith("Arrow")) { e.preventDefault(); seArrow(e.key, 0.01); }
+            return;
+          }
+          if (e.key.startsWith("Arrow")) { e.preventDefault(); seArrow(e.key, e.shiftKey ? 1 : 0.1); return; }
+          if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); stageEditDelete(); return; }
+          if (e.key === "Home") { e.preventDefault(); stageEditFit(); return; }
+          if (e.key === ".") { e.preventDefault(); stageEditFrameSelection(); return; }
+          if (key === "g" && !e.repeat) { e.preventDefault(); stageEditToggleSnap(); return; }
+          if (key === "n" && !e.repeat) { e.preventDefault(); stageEditCycleLabels(); return; }
+        }
+        if (e.altKey) return;
         const fx = seFixtureById(selectedFixtureId);
         if (!fx) return;
-        if (e.key === "[" || e.key === "{") { e.preventDefault(); stageEditRotateBy(fx, e.shiftKey ? -1 : -15); }
-        else if (e.key === "]" || e.key === "}") { e.preventDefault(); stageEditRotateBy(fx, e.shiftKey ? 1 : 15); }
-        else if (e.key.toLowerCase() === "l" && !e.repeat) { e.preventDefault(); stageEditToggleLock(fx); }
+        const many = seSelIds().length > 1;
+        if (e.key === "[" || e.key === "{") { e.preventDefault(); if (many) stageEditTurnSelected(e.shiftKey ? -1 : -15); else stageEditRotateBy(fx, e.shiftKey ? -1 : -15); }
+        else if (e.key === "]" || e.key === "}") { e.preventDefault(); if (many) stageEditTurnSelected(e.shiftKey ? 1 : 15); else stageEditRotateBy(fx, e.shiftKey ? 1 : 15); }
+        else if (key === "l" && !e.repeat) {
+          e.preventDefault();
+          if (many) stageEditLockSelected(!seSelFixtures().every((one) => one.locked));
+          else stageEditToggleLock(fx);
+        }
       });
+      document.addEventListener("keyup", (e) => {
+        if (e.key === " " && stageEdit.space) {
+          stageEdit.space = false;
+          if (!stageEdit.drag) seCursor(stageEdit.hover);
+        }
+      });
+      window.addEventListener("blur", () => { stageEdit.space = false; });
+      // Middle-button drag pans; stop the browser's autoscroll.
+      canvas.addEventListener("mousedown", (e) => { if (stageEdit.on && e.button === 1) e.preventDefault(); });
+      seLoadView();
       canvas.addEventListener("wheel", (e) => {
         if (!stageEdit.on || !stageEdit.view) return;
         e.preventDefault();
@@ -10144,6 +11022,8 @@
         const after = seToScreen(L, before.xm, before.zm);
         stageEdit.panX += p.x - after.x;
         stageEdit.panY += p.y - after.y;
+        seSaveView();
+        seSyncBar();
         requestStageDraw();
       }, { passive: false });
       canvas.addEventListener("dblclick", (e) => {
@@ -10165,22 +11045,39 @@
         seCommitPick(sePointerUv(e), e.shiftKey);
         return true;
       }
-      if (!stageEdit.on || e.button !== 0) return stageEdit.on;
+      if (!stageEdit.on || (e.button !== 0 && e.button !== 1)) return stageEdit.on;
       const p = seVirtualPoint(e);
-      const hit = p ? seHitTest(p.x, p.y) : null;
+      if (!p) return true;
+      // Middle button or Space + drag pans the plan.
+      if (e.button === 1 || stageEdit.space) {
+        e.preventDefault();
+        stageEdit.drag = { kind: "pan", x0: p.x, y0: p.y, px: stageEdit.panX, py: stageEdit.panY, moved: false, keep: true };
+        canvas.setPointerCapture(e.pointerId);
+        seCursor(null);
+        return true;
+      }
+      const hit = seHitTest(p.x, p.y);
+      const additive = e.shiftKey || e.ctrlKey || e.metaKey;
       if (!hit) {
-        // Empty floor: drag to pan the plan.
-        if (p) {
-          stageEdit.drag = { kind: "pan", x0: p.x, y0: p.y, px: stageEdit.panX, py: stageEdit.panY, moved: false };
-          canvas.setPointerCapture(e.pointerId);
-          seCursor(null);
-        }
+        // Empty floor: drag a box to select lights (Shift/Ctrl adds).
+        stageEdit.drag = { kind: "box", x0: p.x, y0: p.y, moved: false, add: additive, base: additive ? seSelIds() : [] };
+        canvas.setPointerCapture(e.pointerId);
+        seCursor(null);
         return true;
       }
       if (hit.kind === "fixture") {
         const fx = seFixtureById(hit.id);
-        if (fx && fx.id !== selectedFixtureId) selectFixture(fx);
-        if (fx && fx.locked) { requestStageDraw(); return true; }
+        if (!fx) return true;
+        if (additive) { seToggleSel(fx); return true; }
+        const ids = seSelIds();
+        if (!ids.includes(fx.id)) seSetSelection([fx.id], fx.id);
+        if (fx.locked) { requestStageDraw(); return true; }
+        const group = seSelFixtures().filter((one) => !one.locked).map((one) => ({ id: one.id, ...seFxM(one) }));
+        stageEdit.drag = { kind: "fixture", id: fx.id, x0: p.x, y0: p.y, moved: false, group, collapse: ids.length > 1 && ids.includes(fx.id) ? fx.id : null };
+        canvas.setPointerCapture(e.pointerId);
+        seCursor(hit);
+        requestStageDraw();
+        return true;
       }
       if (hit.kind === "bar") {
         selectedTrussId = hit.id;
@@ -10229,6 +11126,10 @@
     function stageEditContextMenu(e) {
       const p = seVirtualPoint(e);
       const hit = p ? seHitTest(p.x, p.y) : null;
+      if (hit && hit.kind === "fixture" && seSelIds().length > 1 && seSelIds().includes(hit.id)) {
+        seShowMenu(stageEditGroupItems(), e.clientX, e.clientY);
+        return;
+      }
       if (hit && (hit.kind === "fixture" || hit.kind === "rotate" || hit.kind === "land")) {
         const fx = seFixtureById(hit.id);
         if (fx.id !== selectedFixtureId) selectFixture(fx);
@@ -17668,6 +18569,11 @@
       btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],
+      stageEditRedo: ["Redo", "Puts back an edit you undid. Ctrl+Y or Ctrl+Shift+Z."],
+      stageEditSnap: ["Snap", "While you drag, a light snaps to the stage centre line, to lights on other bars (a straight column) and to the mirror spot of a light on the other side. Pink lines show what it snapped to. Hold Alt to flip snap for one drag."],
+      stageEditLabels: ["Labels", "What the plan writes above each light: its name, its DMX address (U1 · 37-44), or nothing. Press N to cycle."],
+      stageEditArrange: ["Arrange", "Works on the selected lights: space them evenly, spread them across the bar, line them up, mirror them, point them all at one spot, patch them in order or renumber them.", "Box select FOH 1, then Patch in order"],
+      stageEditFrame: ["Zoom to selection", "Zooms in on the selected lights and where they land. Press . (full stop)."],
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
       tapBtn: ["Tap tempo", "Tap on the beat (or press T anywhere). Two or more taps set the tempo and kick flashes follow it, even when the music is too quiet to detect. One tap after a pause moves the beat onto that tap. Auto gives timing back to the detector.", "Tap 4 times on the kick"],
       tapBpm: ["Tempo", "Type a tempo, 40 to 240 BPM. Tap once afterwards to put the beat in place."],

@@ -82,6 +82,7 @@ class EngineLookTests(unittest.TestCase):
             mock.patch.object(app.state, "look_player", looks.LookPlayer()),
             mock.patch.object(app.state, "manual_channels", {}),
             mock.patch.object(app.state, "channels", {}),
+            mock.patch.object(app.state, "show_channels", {}),
             mock.patch.object(app.state, "audio_enabled", False),
             mock.patch.object(app.state, "fixtures", [
                 {"id": "p", "label": "Par", "universe": 1, "start_addr": 1, "mode": "RGB",
@@ -117,6 +118,20 @@ class EngineLookTests(unittest.TestCase):
         self.assertEqual(app.state.manual_channels[(1, 1)], 128)
         app.step_look_fade(101.0)
         self.assertEqual(app.state.manual_channels, {(1, 1): 255, (1, 2): 128, (1, 3): 0})
+
+    def test_save_and_recall_ignore_the_grand_master_and_flash(self):
+        # The output was sent at master 50 % (and ch3 flashed white); the
+        # show itself had 200 / 100 / 0. The Look keeps the show values, so
+        # recalling it at 50 % does not dim it twice.
+        app.state.channels.update({1: 100, 2: 50, 3: 255})
+        app.state.show_channels.update({1: 200, 2: 100, 3: 0})
+        self.assertTrue(self.run_msg("save_look", name="Warm")["ok"])
+        self.assertEqual(app.state.looks[0]["channels"], {1: 200, 2: 100, 3: 0})
+        # A fade starts from the show value too, not the dimmed one.
+        with mock.patch("time.monotonic", return_value=50.0):
+            self.run_msg("go_look", name="Warm", fade_ms=1000)
+        app.step_look_fade(50.0)
+        self.assertEqual(app.state.manual_channels[(1, 1)], 200)
 
     def test_desk_source_needs_faders(self):
         result = self.run_msg("save_look", name="Empty", source="desk")

@@ -7762,6 +7762,17 @@
       return stageFixedAngles.get(fx.id) || 0;
     }
 
+    // Lens centre in the body's unscaled frame (origin on the bar), after the
+    // body is tilted by angle (radians, + = right, as stageFixedAim). Moving
+    // heads swing about a yoke pivot at y=16 with the lens 12 below it; fixed
+    // cans rotate about the bar with the lens at their front face.
+    function stageLensHalo(mode, angle) {
+      const a = Number(angle) || 0;
+      if (isMoverMode(mode)) return { x: Math.sin(a) * 12, y: 16 + Math.cos(a) * 12 };
+      const lensY = isDimmerMode(mode) ? 27 : 19;
+      return { x: Math.sin(a) * lensY, y: Math.cos(a) * lensY };
+    }
+
     function drawStageFrame(now) {
       if (!stageCtx || !stageView) return;
       if (stageEdit.on) {
@@ -7957,19 +7968,30 @@
         ctx.translate(cx, trussY);
         ctx.scale(scale, scale);
 
+        // Body tilt first, so the halo can sit on the lens wherever it points.
+        let headAngle = 0;
+        if (isMoverMode(fx.mode)) {
+          const panNorm = (pan - 128) / 127;
+          headAngle = panNorm * (48 * Math.PI / 180);
+          if (blend > 0) {
+            const geom = stageBeamGeom.get(fx.id);
+            if (geom) headAngle = headAngle + (geom.angle - headAngle) * blend;
+          }
+        }
+        const halo = stageLensHalo(fx.mode, isMoverMode(fx.mode) ? headAngle : stageFixedAngle(fx));
+
         // Lit lights get a soft halo round the lens so each one reads on its
-        // own, even when beams overlap.
+        // own, even when beams overlap. It follows the lens as the body tilts.
         if (intensity > 0.03) {
-          const lensY = isMoverMode(fx.mode) ? 26 : isDimmerMode(fx.mode) ? 27 : 19;
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
           ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.16 * intensity).toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(0, lensY, 20, 0, Math.PI * 2);
+          ctx.arc(halo.x, halo.y, 20, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.3 * intensity).toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(0, lensY, 11, 0, Math.PI * 2);
+          ctx.arc(halo.x, halo.y, 11, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -7978,12 +8000,6 @@
           : "#14141a";
 
         if (isMoverMode(fx.mode)) {
-          const panNorm = (pan - 128) / 127;
-          let headAngle = panNorm * (48 * Math.PI / 180);
-          if (blend > 0) {
-            const geom = stageBeamGeom.get(fx.id);
-            if (geom) headAngle = headAngle + (geom.angle - headAngle) * blend;
-          }
 
           ctx.strokeStyle = isSelected ? "#7dd3fc" : "#6b7080";
           ctx.lineWidth = 2.5;

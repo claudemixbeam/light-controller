@@ -7,7 +7,8 @@ itself over Art-Net, sACN or a USB DMX dongle, with no QLC+ needed (see
 [DMX output](#dmx-output)).
 
 Features include audio-reactive looks (system audio loopback), manual faders,
-presets, moving-head aiming, and a node graph editor.
+presets, saved Looks, beat-synced chasers (Scenes tab: pick lights, a pattern
+and colours, then Make and go), moving-head aiming, and a node graph editor.
 
 ## Requirements
 
@@ -103,6 +104,7 @@ All runtime data lives in `config/`:
 | --- | --- |
 | `config/config.json` | Server, QLC+ WebSocket URL, DMX output backend, audio settings, trusses and fixtures (universe, start address, mode) |
 | `config/presets.json` | Saved looks |
+| `config/looks.json`, `config/chasers.json` | Built-in Looks and Chasers (created on first save, git-ignored) |
 | `config/nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch), `DIMMER` (1 ch on a

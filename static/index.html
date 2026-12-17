@@ -1507,6 +1507,35 @@
     #tab-scenes .scenes-panel[hidden] { display: none; }
     #tab-scenes .looks-panel { flex: 1 1 60%; }
     #tab-scenes #scenesSection { flex: 1 1 40%; }
+    #tab-scenes .chasers-panel { flex: 0 0 auto; }
+    #tab-scenes .looks-panel { min-height: 170px; }
+    #tab-scenes #scenesSection { min-height: 120px; }
+    .chase-maker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+    .chase-maker .cm-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .chase-maker select { min-height: 26px; }
+    .chase-maker input[type="number"] { width: 62px; }
+    .chase-maker input[type="text"] { width: 130px; }
+    .cm-chip { min-height: 24px; padding: 1px 9px; font-size: 11.5px; border-radius: 12px; }
+    .cm-chip[aria-pressed="true"] { border-color: var(--sky); color: var(--text); background: rgba(14,165,233,0.14); }
+    .cm-swatch { position: relative; width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+    .cm-swatch[aria-pressed="true"] { border-color: var(--text); }
+    .cm-swatch span { position: absolute; right: -5px; top: -6px; font-size: 9.5px; font-family: ui-monospace, monospace; color: var(--text); background: var(--panel); border-radius: 6px; padding: 0 3px; }
+    .chase-maker .cm-go { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+    .chase-maker .looks-msg { font-size: 11.5px; color: var(--muted); }
+    .chase-maker .looks-msg.is-err { color: var(--rose); }
+    #chasersGrid { grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); max-height: 46vh; }
+    .chaser-card .look-tools select { min-height: 22px; padding: 0 3px; font-size: 11px; }
+    .chaser-card .look-go .look-name { display: flex; align-items: center; gap: 6px; }
+    .chaser-dots { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 9px 7px; }
+    .chaser-dots i { width: 7px; height: 7px; border-radius: 2px; background: var(--border); }
+    .chaser-dots i.on { background: var(--sky); }
+    .chaser-steps { border-top: 1px solid var(--border); padding: 6px 8px 8px; font-size: 11px; color: var(--muted); }
+    .chaser-steps summary { cursor: pointer; }
+    .chaser-steps ol { margin: 6px 0; padding-left: 22px; max-height: 150px; overflow-y: auto; }
+    .chaser-steps li { padding: 1px 0; }
+    .chaser-steps li button { min-height: 18px; padding: 0 5px; font-size: 10.5px; margin-left: 2px; }
+    .chaser-steps .add-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .chaser-steps .add-row select, .chaser-steps .add-row button { min-height: 22px; padding: 1px 6px; font-size: 11px; }
     .remote-block { margin-top: 16px; }
     .remote-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
     .remote-info p { margin: 8px 0 0; font-size: 12.5px; word-break: break-all; }
@@ -3329,6 +3358,22 @@
                 <label for="rngKickLift"><span>Lift</span><span id="lblKickLift" class="mono">35%</span></label>
                 <input id="rngKickLift" type="range" min="0.00" max="0.80" step="0.01" value="0.35" data-default="0.35" oninput="pushAudioConfig()" />
               </div>
+              <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selBeatWave"><span>Wave from</span></label>
+                <select id="selBeatWave" onchange="beatWaveDirChanged()">
+                  <option value="out">Centre out</option>
+                  <option value="in">Outside in</option>
+                  <option value="ltr">Left to right</option>
+                  <option value="rtl">Right to left</option>
+                  <option value="down">Top to down (back bar first)</option>
+                  <option value="up">Down to top (FOH first)</option>
+                </select>
+              </div>
+              <div class="aud-ctl" title="How long the wave takes to cross the lights. Double-click to reset.">
+                <label for="rngBeatWaveMs"><span>Wave time</span><span id="lblBeatWaveMs" class="mono">300 ms</span></label>
+                <input id="rngBeatWaveMs" type="range" min="40" max="1000" step="10" value="300" data-default="300" oninput="pushAudioConfig()" />
+              </div>
               <div class="aud-ctl" title="Higher catches softer kicks. Double-click to reset.">
                 <label for="rngSens"><span>Sensitivity</span><span id="lblSens" class="mono">1.55</span></label>
                 <input id="rngSens" type="range" min="1.15" max="2.30" step="0.05" value="1.55" data-default="1.55" oninput="pushAudioConfig()" />
@@ -3397,6 +3442,72 @@
           </div>
           <div id="looksGrid" class="scenes-grid">
             <div class="empty-state">No Looks yet. Set up the lights, name it, then press Save Look.</div>
+          </div>
+        </section>
+        <section id="chasersSection" class="panel scenes-panel chasers-panel">
+          <div class="section-head">
+            <div>
+              <h2>Chasers</h2>
+              <p class="muted">Pick lights, a pattern and colours, then Make. Steps land on the music beat (or tap tempo). Works on every output.</p>
+            </div>
+            <button id="chaserStopBtn" class="icon-text" onclick="chasersStop()" title="Stop the running chaser: its lights go back to the show">Stop</button>
+          </div>
+          <div class="chase-maker" role="group" aria-label="Quick chase maker">
+            <span class="cm-group" id="chaseBars" aria-label="Lights"></span>
+            <label class="cm-group">Pattern
+              <select id="chasePattern" onchange="chaseMakerPatternChanged()">
+                <option value="chase">One by one</option>
+                <option value="fill">Fill up</option>
+                <option value="alternate">Odd / even</option>
+                <option value="split">Half / half</option>
+                <option value="random">Random light</option>
+                <option value="colours">Colour change (all)</option>
+                <option value="rotate">Colour roll</option>
+              </select>
+            </label>
+            <label class="cm-group">Direction
+              <select id="chaseDirection">
+                <option value="ltr">Left to right</option>
+                <option value="rtl">Right to left</option>
+                <option value="out">Centre out</option>
+                <option value="in">Outside in</option>
+              </select>
+            </label>
+            <span class="cm-group" id="chaseColours" aria-label="Colours"></span>
+            <label class="cm-group">Every
+              <select id="chaseBeats"></select>
+            </label>
+            <label class="cm-group">Fade <input id="chaseFade" type="number" min="0" max="100" step="5" value="0" aria-label="Fade, percent of each step"> %</label>
+            <label class="cm-group">Order
+              <select id="chaseOrder">
+                <option value="loop">Loop</option>
+                <option value="bounce">Bounce</option>
+                <option value="random">Random</option>
+                <option value="once">Once</option>
+              </select>
+            </label>
+            <label class="cm-group">Wave
+              <select id="chaseWave">
+                <option value="off">Off</option>
+                <option value="out">Centre out</option>
+                  <option value="in">Outside in</option>
+                  <option value="ltr">Left to right</option>
+                  <option value="rtl">Right to left</option>
+                  <option value="down">Top to down (back bar first)</option>
+                  <option value="up">Down to top (FOH first)</option>
+              </select>
+            </label>
+            <label class="cm-group">over <input id="chaseWaveMs" type="number" min="20" max="2000" step="10" value="300" aria-label="Wave time in ms"> ms</label>
+            <span class="cm-go">
+              <input id="chaseName" type="text" maxlength="40" placeholder="Name (optional)" aria-label="Chaser name"
+                onkeydown="if (event.key === 'Enter') chaseMake()">
+              <button id="chaseMakeBtn" onclick="chaseMake()" title="Make the chaser and start it">Make and go</button>
+              <button id="chaseEmptyBtn" onclick="chaseMakeEmpty()" title="An empty chaser you fill with your own Looks or snapshots">Empty</button>
+            </span>
+            <span id="chasersMsg" class="looks-msg" role="status" aria-live="polite"></span>
+          </div>
+          <div id="chasersGrid" class="scenes-grid">
+            <div class="empty-state">No chasers yet. Pick a pattern and press Make and go.</div>
           </div>
         </section>
         <section id="scenesSection" class="panel scenes-panel">
@@ -4931,6 +5042,10 @@
           looksOnResult(msg);
           return;
         }
+        if (msg.type === "chaser_result") {
+          chasersOnResult(msg);
+          return;
+        }
         if (msg.type === "config_upload_result") {
           if (msg.ok) {
             showConfigBanner(true, `Loaded "${msg.filename}" (Config v${msg.version}) — applied live to stage & audio engine.`);
@@ -4990,6 +5105,7 @@
             selectedFixtureId = state.fixtures[0].id;
           }
           looksRender();
+          chasersRender();
           flashRender();
           midiRender();
           remoteSync(msg.remote);
@@ -5054,6 +5170,7 @@
           if (msg.ml) mlRender(msg.ml);
           engineErrorsOnTelemetry(msg.loop_errors);
           looksOnTelemetry(msg.look || null);
+          chasersOnTelemetry(msg.chaser || null);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
           if (msg.aim && typeof msg.aim === "object") {
@@ -5371,6 +5488,7 @@
 
       document.getElementById("rngKickLift").value = state.kick_boost ?? 0.35;
       document.getElementById("lblKickLift").textContent = `${Math.round((state.kick_boost ?? 0.35) * 100)}%`;
+      beatWaveSync();
 
       document.getElementById("rngSens").value = state.beat_sensitivity;
       document.getElementById("lblSens").textContent = Number(state.beat_sensitivity).toFixed(2);
@@ -6287,6 +6405,7 @@
       state.min_brightness = parseFloat(document.getElementById("rngMinGlow").value);
       state.max_brightness = parseFloat(document.getElementById("rngMaxBright").value);
       state.kick_boost = parseFloat(document.getElementById("rngKickLift").value);
+      beatWaveRead();
       state.beat_sensitivity = parseFloat(document.getElementById("rngSens").value);
       state.beam_spread = parseInt(document.getElementById("rngBeamSpread").value, 10) || 68;
 
@@ -6313,6 +6432,8 @@
         min_brightness: state.min_brightness,
         max_brightness: state.max_brightness,
         kick_boost: state.kick_boost,
+        beat_wave: state.beat_wave,
+        beat_wave_ms: state.beat_wave_ms,
         beat_sensitivity: state.beat_sensitivity,
         beam_spread: state.beam_spread,
         light_delay_ms: state.light_delay_ms,
@@ -11322,6 +11443,8 @@
       (Array.isArray(state.trusses) ? state.trusses : []).forEach((t) =>
         list.push({ id: `flash:${t.id}`, label: `Flash ${t.label || t.id} (hold)` }));
       for (let i = 1; i <= 9; i++) list.push({ id: `look:${i}`, label: `Look ${i}` });
+      for (let i = 1; i <= 9; i++) list.push({ id: `chaser:${i}`, label: `Chaser ${i}` });
+      list.push({ id: "chaser_stop", label: "Stop chaser" });
       return list;
     }
     // A MIDI message as {kind, channel, number, value}, or null (clock, sysex...).
@@ -11363,6 +11486,8 @@
       else if (action === "tap") tapTempo();
       else if (action === "release") looksRelease();
       else if (action.startsWith("look:")) looksGoIndex(Number(action.slice(5)) - 1);
+      else if (action.startsWith("chaser:")) chasersGoIndex(Number(action.slice(7)) - 1);
+      else if (action === "chaser_stop") chasersStop();
     }
     function midiOnMessage(event) {
       const m = midiParse(event.data);
@@ -11474,6 +11599,287 @@
     }
     window.addEventListener("blur", flashStopAll);
     document.addEventListener("visibilitychange", () => { if (document.hidden) flashStopAll(); });
+
+    // --- Beat wave (beatwave.py): the kick travels across the rig ---
+    const LS_WAVE_DIR = "lc.beatWaveDir";
+    const BEAT_WAVE_NAMES = { out: "Centre out", in: "Outside in", ltr: "Left to right", rtl: "Right to left", down: "Top to down", up: "Down to top" };
+    function beatWaveSync() {
+      const mode = state.beat_wave || "off";
+      const chk = document.getElementById("chkBeatWave");
+      const sel = document.getElementById("selBeatWave");
+      if (chk) chk.checked = mode !== "off";
+      if (sel) sel.value = mode !== "off" ? mode : (storageGet(LS_WAVE_DIR) || "out");
+      const ms = Number(state.beat_wave_ms || 300);
+      const rng = document.getElementById("rngBeatWaveMs");
+      if (rng) rng.value = ms;
+      const lbl = document.getElementById("lblBeatWaveMs");
+      if (lbl) lbl.textContent = `${ms} ms`;
+      beatWaveDim();
+    }
+    function beatWaveRead() {
+      const chk = document.getElementById("chkBeatWave");
+      const sel = document.getElementById("selBeatWave");
+      const dir = (sel && sel.value) || "out";
+      storageSet(LS_WAVE_DIR, dir);
+      state.beat_wave = chk && chk.checked ? dir : "off";
+      state.beat_wave_ms = parseInt((document.getElementById("rngBeatWaveMs") || {}).value, 10) || 300;
+      const lbl = document.getElementById("lblBeatWaveMs");
+      if (lbl) lbl.textContent = `${state.beat_wave_ms} ms`;
+      beatWaveDim();
+    }
+    function beatWaveDim() {
+      const on = !!(document.getElementById("chkBeatWave") || {}).checked;
+      ["selBeatWave", "rngBeatWaveMs"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.parentElement) el.parentElement.style.opacity = on ? "" : "0.55";
+      });
+    }
+    function beatWaveDirChanged() {
+      // Picking a direction turns the wave on: that is what the person wants.
+      const chk = document.getElementById("chkBeatWave");
+      if (chk) chk.checked = true;
+      pushAudioConfig();
+    }
+    // Key V: beat wave on/off.
+    function toggleBeatWave() {
+      const chk = document.getElementById("chkBeatWave");
+      if (!chk) return;
+      chk.checked = !chk.checked;
+      pushAudioConfig();
+    }
+
+    // --- Built-in Chasers (chasers.py on the engine) ---
+    const CHASE_COLOURS = [
+      ["Red", "#ff0000"], ["Amber", "#ff7a00"], ["Yellow", "#ffd000"], ["Green", "#00ff00"],
+      ["Cyan", "#00ffff"], ["Blue", "#0000ff"], ["Purple", "#8a00ff"], ["Pink", "#ff00a0"], ["White", "#ffffff"],
+    ];
+    const CHASE_BEATS = [[0.25, "1/4 beat"], [0.5, "1/2 beat"], [1, "1 beat"], [2, "2 beats"], [4, "4 beats (bar)"], [8, "8 beats"], [16, "16 beats"]];
+    const LS_CHASE_MAKER = "lc.chaseMaker";
+    const chaseMaker = { bars: [], colours: ["#ff0000"] };
+    let chaserStatus = null;
+    let chasersRenderedJson = "";
+    let chaserDeleteArmed = null;
+    try {
+      const saved = JSON.parse(storageGet(LS_CHASE_MAKER) || "null");
+      if (saved && Array.isArray(saved.colours) && saved.colours.length) chaseMaker.colours = saved.colours.slice(0, 8);
+      if (saved && Array.isArray(saved.bars)) chaseMaker.bars = saved.bars;
+    } catch (_e) { /* keep defaults */ }
+    function chasersSay(text, isErr = false) {
+      const el = document.getElementById("chasersMsg");
+      if (!el) return;
+      el.textContent = text || "";
+      el.classList.toggle("is-err", !!isErr);
+    }
+    function chaseBeatsOptions(selected) {
+      return CHASE_BEATS.map(([v, label]) => `<option value="${v}"${Number(selected) === v ? " selected" : ""}>${label}</option>`).join("");
+    }
+    function chaseMakerSave() { storageSet(LS_CHASE_MAKER, JSON.stringify(chaseMaker)); }
+    function chaseMakerRender() {
+      const bars = document.getElementById("chaseBars");
+      if (bars) {
+        const trusses = Array.isArray(state.trusses) ? state.trusses : [];
+        chaseMaker.bars = chaseMaker.bars.filter((id) => trusses.some((t) => t.id === id));
+        const all = chaseMaker.bars.length === 0;
+        bars.innerHTML = `<button type="button" class="cm-chip" aria-pressed="${all}" onclick="chaseToggleBar(null)" title="Every light in the rig">All lights</button>`
+          + trusses.map((t) => `<button type="button" class="cm-chip" aria-pressed="${chaseMaker.bars.includes(t.id)}" onclick="chaseToggleBar(${looksEsc(JSON.stringify(t.id))})">${looksEsc(t.label || t.id)}</button>`).join("");
+      }
+      const cols = document.getElementById("chaseColours");
+      if (cols) {
+        cols.innerHTML = CHASE_COLOURS.map(([name, hex]) => {
+          const n = chaseMaker.colours.indexOf(hex);
+          return `<button type="button" class="cm-swatch" style="background:${hex}" aria-pressed="${n >= 0}" aria-label="${name}" title="${name}${n >= 0 ? ` (colour ${n + 1})` : ""}" onclick="chaseToggleColour('${hex}')">${n >= 0 && chaseMaker.colours.length > 1 ? `<span>${n + 1}</span>` : ""}</button>`;
+        }).join("");
+      }
+      const beats = document.getElementById("chaseBeats");
+      if (beats && !beats.options.length) beats.innerHTML = chaseBeatsOptions(1);
+    }
+    function chaseToggleBar(id) {
+      if (id === null) chaseMaker.bars = [];
+      else if (chaseMaker.bars.includes(id)) chaseMaker.bars = chaseMaker.bars.filter((b) => b !== id);
+      else chaseMaker.bars.push(id);
+      chaseMakerSave();
+      chaseMakerRender();
+    }
+    function chaseToggleColour(hex) {
+      const i = chaseMaker.colours.indexOf(hex);
+      if (i >= 0) { if (chaseMaker.colours.length > 1) chaseMaker.colours.splice(i, 1); }
+      else if (chaseMaker.colours.length < 8) chaseMaker.colours.push(hex);
+      chaseMakerSave();
+      chaseMakerRender();
+    }
+    function chaseMakerPatternChanged() {
+      // Colour patterns look best with a soft crossfade, light patterns snap.
+      const p = (document.getElementById("chasePattern") || {}).value;
+      const fade = document.getElementById("chaseFade");
+      if (fade) fade.value = p === "colours" || p === "rotate" ? 50 : 0;
+    }
+    function chaseMakerSettings() {
+      const val = (id) => (document.getElementById(id) || {}).value;
+      return {
+        beats: Number(val("chaseBeats") || 1), fade: Number(val("chaseFade") || 0), order: val("chaseOrder") || "loop",
+        wave: val("chaseWave") || "off", wave_ms: Number(val("chaseWaveMs") || 300),
+      };
+    }
+    function chaseMake() {
+      const msg = {
+        type: "make_chaser",
+        name: String(val0("chaseName")).trim(),
+        pattern: val0("chasePattern") || "chase",
+        direction: val0("chaseDirection") || "ltr",
+        trusses: chaseMaker.bars.slice(),
+        colours: chaseMaker.colours.slice(),
+        sync: "music",
+        go: true,
+        ...chaseMakerSettings(),
+      };
+      if (!sendMsg(msg)) chasersSay("Not connected.", true);
+      function val0(id) { return (document.getElementById(id) || {}).value || ""; }
+    }
+    function chaseMakeEmpty() {
+      const name = String((document.getElementById("chaseName") || {}).value || "").trim() || "My chaser";
+      if (!sendMsg({ type: "new_chaser", name, sync: "music", ...chaseMakerSettings() })) chasersSay("Not connected.", true);
+    }
+    function chasersGo(name) { sendMsg({ type: "go_chaser", name }); }
+    function chasersGoIndex(i) {
+      const list = state.chasers || [];
+      if (i >= 0 && i < list.length) chasersGo(list[i].name);
+    }
+    function chasersStop() { sendMsg({ type: "stop_chaser" }); }
+    function chasersToggle(name) {
+      if (chaserStatus && chaserStatus.name === name) chasersStop(); else chasersGo(name);
+    }
+    function chasersUpdate(name, key, value) {
+      const msg = { type: "update_chaser", name };
+      msg[key] = key === "order" || key === "sync" || key === "wave" ? value : Number(value);
+      sendMsg(msg);
+    }
+    function chasersRename(name) {
+      const next = window.prompt("New name for the chaser", name);
+      if (next && next.trim() && next.trim() !== name) sendMsg({ type: "update_chaser", name, new_name: next.trim() });
+    }
+    function chasersMove(name, step) { sendMsg({ type: "move_chaser", name, step }); }
+    function chasersDelete(name, btn) {
+      if (chaserDeleteArmed !== name) {
+        chaserDeleteArmed = name;
+        if (btn) btn.textContent = "Sure?";
+        setTimeout(() => { if (chaserDeleteArmed === name) { chaserDeleteArmed = null; chasersRender(true); } }, 2500);
+        return;
+      }
+      chaserDeleteArmed = null;
+      sendMsg({ type: "delete_chaser", name });
+    }
+    function chasersAddStep(name, selectEl) {
+      const v = selectEl ? selectEl.value : "";
+      if (!v) return;
+      if (v === "@output" || v === "@desk") sendMsg({ type: "add_chaser_step", name, source: v.slice(1) });
+      else sendMsg({ type: "add_chaser_step", name, look: v });
+    }
+    function chasersStepMove(name, index, step) { sendMsg({ type: "move_chaser_step", name, index, step }); }
+    function chasersStepDelete(name, index) { sendMsg({ type: "delete_chaser_step", name, index }); }
+    function chasersOnResult(msg) {
+      if (!msg.ok) { chasersSay(msg.error || "Could not do that.", true); return; }
+      if (msg.action === "make_chaser") {
+        chasersSay(`Made "${msg.name}" (${msg.steps} steps).`);
+        const nameEl = document.getElementById("chaseName");
+        if (nameEl) nameEl.value = "";
+      } else if (msg.action === "new_chaser") {
+        chasersSay(`Made "${msg.name}". Open its Steps and add Looks.`);
+        chasersOpen = msg.name;
+      } else {
+        chasersSay("");
+      }
+    }
+    let chasersOpen = null;  // chaser whose Steps list is open
+    function chasersRender(force = false) {
+      chaseMakerRender();
+      const grid = document.getElementById("chasersGrid");
+      if (!grid) return;
+      const list = Array.isArray(state.chasers) ? state.chasers : [];
+      const lookNames = (state.looks || []).map((l) => l.name);
+      const json = JSON.stringify([list, lookNames, chasersOpen]);
+      if (!force && json === chasersRenderedJson) { chasersOnTelemetry(chaserStatus); return; }
+      chasersRenderedJson = json;
+      if (!list.length) {
+        grid.innerHTML = '<div class="empty-state">No chasers yet. Pick a pattern and press Make and go.</div>';
+        return;
+      }
+      grid.querySelectorAll("details[open]").forEach((d) => { chasersOpen = d.dataset.chaser; });
+      const lookOpts = lookNames.map((n) => `<option value="${looksEsc(n)}">Look: ${looksEsc(n)}</option>`).join("");
+      grid.innerHTML = list.map((c, i) => {
+        const n = looksEsc(c.name);
+        const js = looksEsc(JSON.stringify(c.name));
+        const steps = c.steps.map((s, k) => `<li>${looksEsc(s.label || `Step ${k + 1}`)}
+            <button title="Move up" aria-label="Move step ${k + 1} up" onclick="chasersStepMove(${js}, ${k}, -1)" ${k === 0 ? "disabled" : ""}>&uarr;</button><button title="Move down" aria-label="Move step ${k + 1} down" onclick="chasersStepMove(${js}, ${k}, 1)" ${k === c.steps.length - 1 ? "disabled" : ""}>&darr;</button><button class="danger-text" title="Remove this step" aria-label="Remove step ${k + 1}" onclick="chasersStepDelete(${js}, ${k})">&times;</button></li>`).join("");
+        const beatLabel = (CHASE_BEATS.find(([v]) => v === Number(c.beats)) || [0, `${c.beats} beats`])[1];
+        return `
+        <div class="look-card chaser-card" data-chaser="${n}">
+          <button class="look-go" onclick="chasersToggle(${js})" title="Start this chaser (click again to stop)">
+            <span class="look-key">${i < 9 ? `Chaser ${i + 1}` : `#${i + 1}`} · ${c.steps.length} steps · ${looksEsc(beatLabel)}${c.wave && c.wave !== "off" ? ` · wave ${looksEsc((BEAT_WAVE_NAMES[c.wave] || c.wave).toLowerCase())}` : ""}<span class="chaser-live"></span></span>
+            <span class="look-name">${n}</span>
+          </button>
+          <div class="chaser-dots">${c.steps.slice(0, 64).map(() => "<i></i>").join("")}</div>
+          <div class="look-tools">
+            <select title="How long each step lasts" aria-label="Step length" onchange="chasersUpdate(${js}, 'beats', this.value)">${chaseBeatsOptions(c.beats)}</select>
+            <input type="number" min="0" max="100" step="5" value="${c.fade}" title="Fade: share of each step spent crossfading, 0 = snap" aria-label="Fade percent" onchange="chasersUpdate(${js}, 'fade', this.value)">%
+            <select title="Order the steps play in" aria-label="Order" onchange="chasersUpdate(${js}, 'order', this.value)">
+              ${["loop", "bounce", "random", "once"].map((o) => `<option value="${o}"${c.order === o ? " selected" : ""}>${o[0].toUpperCase() + o.slice(1)}</option>`).join("")}
+            </select>
+            <select title="Music beat: follows the detected beat or tap tempo, and uses the BPM when there is none. Fixed BPM: always the BPM." aria-label="Speed source" onchange="chasersUpdate(${js}, 'sync', this.value)">
+              <option value="music"${c.sync === "music" ? " selected" : ""}>Music</option>
+              <option value="bpm"${c.sync === "bpm" ? " selected" : ""}>Fixed</option>
+            </select>
+            <input type="number" min="20" max="300" step="1" value="${Math.round(c.bpm)}" title="BPM: used when there is no beat to follow (or always, on Fixed)" aria-label="BPM" onchange="chasersUpdate(${js}, 'bpm', this.value)">BPM
+            <span class="spacer"></span>
+            <button title="Move left" aria-label="Move ${n} left" onclick="chasersMove(${js}, -1)" ${i === 0 ? "disabled" : ""}>&lsaquo;</button>
+            <button title="Move right" aria-label="Move ${n} right" onclick="chasersMove(${js}, 1)" ${i === list.length - 1 ? "disabled" : ""}>&rsaquo;</button>
+          </div>
+          <div class="look-tools chaser-wave">
+            Wave
+            <select title="Beat wave: each step change ripples across the lights instead of hitting them all at once" aria-label="Beat wave" onchange="chasersUpdate(${js}, 'wave', this.value)">
+              ${[["off", "Off"], ...Object.entries(BEAT_WAVE_NAMES)].map(([v, label]) => `<option value="${v}"${(c.wave || "off") === v ? " selected" : ""}>${label}</option>`).join("")}
+            </select>
+            over <input type="number" min="20" max="2000" step="10" value="${c.wave_ms || 300}" title="How long the wave takes to cross the lights" aria-label="Wave time in ms" onchange="chasersUpdate(${js}, 'wave_ms', this.value)">ms
+          </div>
+          <details class="chaser-steps" data-chaser="${n}"${chasersOpen === c.name ? " open" : ""} ontoggle="chasersOpen = this.open ? this.dataset.chaser : (chasersOpen === this.dataset.chaser ? null : chasersOpen)">
+            <summary>Steps</summary>
+            ${steps ? `<ol>${steps}</ol>` : '<p>No steps yet. Add a Look or a snapshot of the rig.</p>'}
+            <div class="add-row">
+              <select aria-label="Step to add">
+                ${lookOpts}
+                <option value="@output">Snapshot: what the rig shows now</option>
+                <option value="@desk">Snapshot: desk faders only</option>
+              </select>
+              <button onclick="chasersAddStep(${js}, this.previousElementSibling)">Add step</button>
+              <span class="spacer" style="flex:1"></span>
+              <button onclick="chasersRename(${js})">Rename</button>
+              <button class="danger-text" onclick="chasersDelete(${js}, this)">Delete</button>
+            </div>
+          </details>
+        </div>`;
+      }).join("");
+      chasersOnTelemetry(chaserStatus);
+    }
+    function chasersOnTelemetry(status) {
+      chaserStatus = status && typeof status === "object" ? status : null;
+      const stop = document.getElementById("chaserStopBtn");
+      if (stop) stop.disabled = !chaserStatus;
+      const grid = document.getElementById("chasersGrid");
+      if (!grid) return;
+      grid.querySelectorAll(".chaser-card").forEach((card) => {
+        const active = !!chaserStatus && card.dataset.chaser === chaserStatus.name;
+        card.classList.toggle("is-active", active);
+        const live = card.querySelector(".chaser-live");
+        if (live) {
+          const src = active ? ({ music: "on the music beat", tap: "on tap tempo", bpm: "own tempo" }[chaserStatus.source] || "") : "";
+          const text = active ? ` · step ${chaserStatus.step + 1} · ${Math.round(chaserStatus.bpm)} BPM ${src}` : "";
+          if (live.textContent !== text) live.textContent = text;
+        }
+        card.querySelectorAll(".chaser-dots i").forEach((dot, k) => {
+          const on = active && k === chaserStatus.step;
+          if (dot.classList.contains("on") !== on) dot.classList.toggle("on", on);
+        });
+      });
+    }
 
     // --- Built-in Looks (looks.py on the engine) ---
     let lookStatus = null;
@@ -13694,6 +14100,7 @@
         if (key === "w") { event.preventDefault(); toggleAllWhite(); return; }
         if (key === "t") { event.preventDefault(); tapTempo(); return; }
         if (key === "f") { event.preventDefault(); flashStart("*"); return; }
+        if (key === "v") { event.preventDefault(); toggleBeatWave(); return; }
       }
       // Shift+1..9 recall Looks in list order, Shift+0 releases.
       if (event.shiftKey && !event.repeat && /^Digit[0-9]$/.test(event.code || "")) {
@@ -18577,6 +18984,20 @@
       masterLevel: ["Master", "Grand master for every light this app drives: scales each fixture's dimmer, or its colour when it has no dimmer. Pan, tilt and gobos are untouched. Amber means below 100%. Keys - and =, double-click to reset.", "70% for a softer room"],
       tapBtn: ["Tap tempo", "Tap on the beat (or press T anywhere). Two or more taps set the tempo and kick flashes follow it, even when the music is too quiet to detect. One tap after a pause moves the beat onto that tap. Auto gives timing back to the detector.", "Tap 4 times on the kick"],
       tapBpm: ["Tempo", "Type a tempo, 40 to 240 BPM. Tap once afterwards to put the beat in place."],
+      beatWaveToggle: ["Beat wave", "On: each kick travels across the rig instead of hitting every light at once. Pick where it starts and how long it takes to cross. Key V turns it on and off.", "Centre out, 300 ms"],
+      selBeatWave: ["Wave from", "Centre out: middle lights first, out to both sides. Left/right: across the stage as the audience sees it. Top to down: Stage Back, Mid, Front, then the FOH bars. Down to top: the reverse."],
+      rngBeatWaveMs: ["Wave time", "How long the wave takes from the first lights to the last. Keep it under one beat (about 450 ms at 130 BPM) so waves don't overlap."],
+      chaseWave: ["Wave", "Each step change ripples across the chosen lights instead of all at once. Best with Colour change: the new colour spreads out from the middle on every beat."],
+      chasePattern: ["Pattern", "One by one: a light runs along. Fill up: lights add up, then off. Odd / even, Half / half: two groups swap. Random light. Colour change: all lights step through your colours. Colour roll: colours shift along the lights."],
+      chaseDirection: ["Direction", "Which way the chase runs across the stage, by each light's left-right position. Lights straight above each other on different bars move together. Centre out and Outside in run both halves as mirrored pairs."],
+      chaseColours: ["Colours", "Click colours to use, in the order you click them (numbered). Each pass of the chase uses the next colour. Lights with only a dimmer (halogens, beams) show the colour's brightness."],
+      chaseBeats: ["Every", "How long each step lasts. 1 beat steps on every kick; 1/2 beat runs twice as fast; 4 beats changes once a bar."],
+      chaseFade: ["Fade", "Share of each step spent crossfading from the last step. 0 snaps (punchy chases); 50 to 100 gives smooth colour washes."],
+      chaseOrder: ["Order", "Loop: 1, 2, 3, 1, 2, 3. Bounce: 1, 2, 3, 2, 1. Random: every step once per pass, shuffled. Once: plays through and holds the last step."],
+      chaseBars: ["Lights", "Which bars the chase uses. All lights, or click one or more bars."],
+      chaseMakeBtn: ["Make and go", "Builds the chaser from these settings, saves it as a card below and starts it. Change speed, fade and order on its card while it runs."],
+      chaseEmptyBtn: ["Empty chaser", "A chaser with no steps. Open its Steps and add your own Looks or snapshots of the rig, in order."],
+      chaserStopBtn: ["Stop chaser", "Stops the running chaser. Its lights go back to the show (audio, nodes). Blackout and recalling a Look also stop it."],
       lookSource: ["Save from", "What the rig shows now: every patched channel as it is this moment, so an audio-driven moment becomes a still Look. Desk faders only: just the channels you set on the Desk; the rest stays with the show."],
       lookFade: ["Fade time", "Seconds a new Look takes to fade in, 0 to 60. Each Look keeps its own fade, which you can change on its card."],
       ioRefreshHz: ["DMX refresh", "Frames sent per second on every direct output, 1 to 44. A full 512-channel universe tops out near 44 Hz. 40 is a safe default; lower it if a node or dongle drops frames.", "40"],

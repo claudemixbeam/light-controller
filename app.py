@@ -24,9 +24,11 @@ from pydantic import BaseModel
 
 import aim
 import channel_copy
+import chasers
 import audio_bands
 import audio_ml
 import beatclock
+import beatwave
 import dmx_output
 import universe_io
 import fixture_profiles
@@ -60,6 +62,8 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 PRESETS_FILE = CONFIG_DIR / "presets.json"
 # Built-in Looks (looks.py). Created on the first save.
 LOOKS_FILE = CONFIG_DIR / "looks.json"
+# Built-in Chasers (chasers.py). Created on the first save.
+CHASERS_FILE = CONFIG_DIR / "chasers.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
 # Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
 FIXTURES_DIR = CONFIG_DIR / "fixtures"
@@ -219,6 +223,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "beat_decay": 0.84,
         "peak_hold_ms": 90,
         "decay_curve": "exp",
+        # Beat wave: the kick travels across the rig (beatwave.py), off by default.
+        "beat_wave": "off",
+        "beat_wave_ms": beatwave.DEFAULT_MS,
         "white_channel_max": 0,
         "color_floor": {"r": 0.45, "g": 0.35, "b": 0.45},
         "moving_head": {"pan_range": 75, "tilt_range": 52, "sweep_speed": 1.2},
@@ -565,6 +572,17 @@ def load_looks_from_disk() -> list[dict[str, Any]]:
         return []
 
 
+def load_chasers_from_disk() -> list[dict[str, Any]]:
+    if not CHASERS_FILE.exists():
+        return []
+    try:
+        return chasers.normalize_chasers(json.loads(CHASERS_FILE.read_text(encoding="utf-8")))
+    except Exception as exc:
+        print(f"[Chasers] Failed to read {CHASERS_FILE}: {exc}")
+        set_aside_unreadable(CHASERS_FILE, exc)
+        return []
+
+
 def kick_onset_ratio(sensitivity: float) -> float:
     """Onset threshold above the rolling baseline; higher Beat Sensitivity = lower."""
     s = max(1.15, min(2.30, float(sensitivity)))
@@ -582,7 +600,9 @@ BEAT_PEAK_WINDOW_SEC = 0.05
 LIGHT_DELAY_MIN_MS = -100.0
 
 
-def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | None:
+def clock_beat_value(
+    clock: tuple | None, t: float, offset: float, hold: float = 0.0
+) -> float | None:
     """Kick envelope at time ``t`` from the locked beat clock, or None.
 
     ``clock`` is (next_beat, period, strength, tau, curve, until) published
@@ -600,7 +620,9 @@ def clock_beat_value(clock: tuple | None, t: float, offset: float) -> float | No
     grid = next_beat + k * period
     if until is not None and grid > until + 1e-6:
         grid = until
-    age = max(0.0, x - grid)
+    # ``hold`` keeps the peak that long, so a beat landing between two frames
+    # (a delayed beat-wave light) still shows at full strength in one frame.
+    age = max(0.0, x - grid - hold)
     return shape_envelope_curve(strength * math.exp(-age / max(1e-3, tau)), curve)
 
 
@@ -1307,6 +1329,14 @@ class RigState:
         self.presets: dict[str, dict[str, Any]] = load_presets_from_disk(self.trusses, self.fixtures)
         self.looks: list[dict[str, Any]] = load_looks_from_disk()
         self.look_player = looks.LookPlayer()
+        self.chasers: list[dict[str, Any]] = load_chasers_from_disk()
+        self.chaser_player = chasers.ChaserPlayer()
+        # Beat wave: recent kick/bass envelope, read back per light, and each
+        # light's delay in seconds (rebuilt when the rig or setting changes).
+        self.wave_history = beatwave.History()
+        self.wave_delays: dict[str, float] = {}
+        self.wave_key: Any = None
+        self.frame_now: float = 0.0
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -1526,6 +1556,8 @@ class RigState:
         self.beat_decay: float = finite_float(lighting.get("beat_decay", 0.84), 0.84)
         self.peak_hold_ms: int = int(finite_float(lighting.get("peak_hold_ms", 90), 90))
         self.decay_curve: str = str(lighting.get("decay_curve", "exp"))
+        self.beat_wave: str = beatwave.clean_mode(lighting.get("beat_wave", "off"))
+        self.beat_wave_ms: int = beatwave.clamp_ms(lighting.get("beat_wave_ms", beatwave.DEFAULT_MS))
 
         self.white_channel_max: int = int(finite_float(lighting.get("white_channel_max", 0), 0))
         self.beam_spread: int = int(finite_float(lighting.get("beam_spread", 68), 68))
@@ -1609,6 +1641,8 @@ class RigState:
         self.config["lighting"]["beat_decay"] = round(self.beat_decay, 3)
         self.config["lighting"]["peak_hold_ms"] = int(self.peak_hold_ms)
         self.config["lighting"]["decay_curve"] = self.decay_curve
+        self.config["lighting"]["beat_wave"] = self.beat_wave
+        self.config["lighting"]["beat_wave_ms"] = int(self.beat_wave_ms)
         self.config["lighting"]["beam_spread"] = int(self.beam_spread)
         self.config["trusses"] = copy.deepcopy(self.trusses)
         self.config["fixtures"] = copy.deepcopy(self.fixtures)
@@ -2916,6 +2950,41 @@ def poll_channel_count(universe: int, fixtures: list[dict[str, Any]]) -> int:
     return fixture_channel_count(universe, fixtures, 64)
 
 
+def refresh_wave_delays() -> None:
+    """Each audio light's beat-wave delay (s); cheap when nothing changed."""
+    fixtures = [fx for fx in state.fixtures if fx.get("audio_sync", True)]
+    key = (
+        state.beat_wave,
+        state.beat_wave_ms,
+        tuple((fx.get("id"), fx.get("x"), fx.get("truss_id")) for fx in fixtures),
+        tuple((t.get("id"), t.get("depth_m"), t.get("y")) for t in state.trusses),
+    )
+    if key == state.wave_key:
+        return
+    state.wave_key = key
+    span = state.beat_wave_ms / 1000.0
+    state.wave_delays = {
+        fid: p * span
+        for fid, p in beatwave.positions(fixtures, state.trusses, state.beat_wave).items()
+    }
+
+
+def wave_beat_bass(fx: dict[str, Any]) -> tuple[float, float]:
+    """Kick and bass for one light: now, or later along the beat wave."""
+    delay = state.wave_delays.get(str(fx.get("id")), 0.0) if state.beat_wave != "off" else 0.0
+    if delay <= 0.0:
+        return state.beat, state.bass
+    t = state.frame_now - delay
+    beat, bass = state.wave_history.sample(t, (state.beat, state.bass))
+    clock = active_beat_clock()
+    if clock is not None:
+        # Locked beats: read the grid exactly, peak held one frame.
+        value = clock_beat_value(clock, t, beat_clock_offset(), hold=DMX_FRAME_SEC)
+        if value is not None:
+            beat = value
+    return beat, bass
+
+
 def current_look_values(
     fx: dict[str, Any],
     index: int,
@@ -2927,25 +2996,26 @@ def current_look_values(
     exact bytes the old code produced, divided by 255.
     """
     mode = fx.get("mode", "DRGBW")
+    beat, bass = wave_beat_bass(fx)
 
     low = max(0.0, min(0.90, state.min_brightness))
     high = max(low + 0.05, min(1.0, state.max_brightness))
     span = high - low
 
     if state.audio_mode == "bass_pulse":
-        lift = min(1.0, state.beat * state.kick_boost * 1.6 + state.bass * 0.25)
+        lift = min(1.0, beat * state.kick_boost * 1.6 + bass * 0.25)
     else:
-        lift = min(1.0, state.bass * 0.45 + state.beat * state.kick_boost)
+        lift = min(1.0, bass * 0.45 + beat * state.kick_boost)
 
     brightness = (low + lift * span) * state.presence
     dim = int(max(0, min(255, round(brightness * 255))))
 
     spatial_shift = 0.88 + 0.12 * ((index % 2) * 2 - 1)
-    r_mix = state.color_floor_r + (1.0 - state.color_floor_r) * (state.bass * (1.0 if index % 2 == 0 else 0.85))
+    r_mix = state.color_floor_r + (1.0 - state.color_floor_r) * (bass * (1.0 if index % 2 == 0 else 0.85))
     g_mix = state.color_floor_g + (1.0 - state.color_floor_g) * (state.mid * spatial_shift)
     b_mix = state.color_floor_b + (1.0 - state.color_floor_b) * (state.high * (0.85 if index % 2 == 0 else 1.0))
 
-    w = int(max(0, min(state.white_channel_max, round(state.beat * state.white_channel_max))))
+    w = int(max(0, min(state.white_channel_max, round(beat * state.white_channel_max))))
 
     pan_byte = 128
     tilt_byte = 128
@@ -3384,6 +3454,37 @@ def step_look_fade(now: float) -> list[tuple[int, int]]:
     return []
 
 
+def chaser_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Lay the running chaser over the show frame (the desk still wins after).
+
+    Channels the chaser drove last frame but not now (it stopped) and that
+    nothing else drives go back to 0 instead of keeping the last step.
+    """
+    player = state.chaser_player
+    values = player.frame(
+        now, active_beat_clock(), beat_clock_offset(), tapped=state.tap.active
+    ) if player.chaser else {}
+    lit = set(values)
+    released = player.lit - lit
+    player.lit = lit
+    if values:
+        positions = {ch: i for i, (ch, _v) in enumerate(updates)}
+        for ch, value in values.items():
+            i = positions.get(ch)
+            if i is None:
+                updates.append((ch, value))
+            else:
+                updates[i] = (ch, value)
+    if released:
+        driven = {ch for ch, _v in updates}
+        updates.extend((ch, 0) for ch in sorted(released - driven))
+    return updates
+
+
+def save_chasers() -> None:
+    write_json_atomic(CHASERS_FILE, chasers.to_json(state.chasers))
+
+
 def save_looks() -> None:
     write_json_atomic(LOOKS_FILE, looks.to_json(state.looks))
 
@@ -3433,6 +3534,10 @@ async def dmx_loop() -> None:
             clock_value = clock_beat_value(active_beat_clock(), now, beat_clock_offset())
             if clock_value is not None:
                 state.beat = clock_value
+            state.frame_now = now
+            if state.beat_wave != "off":
+                state.wave_history.push(now, state.beat, state.bass)
+                refresh_wave_delays()
             aim_dt = max(0.0, min(0.25, now - last_aim_at))
             last_aim_at = now
             # Integrate the sweep: phase = elapsed * speed jumped the heads to a
@@ -3455,6 +3560,9 @@ async def dmx_loop() -> None:
                     aim_dt,
                     blackout=state.audio_paused_by_blackout,
                 )
+                # A running chaser is laid over the show; Looks and the desk
+                # below still win its channels.
+                updates = chaser_frame(updates, now)
                 # A recalled Look fades the desk layer, so it runs just before
                 # the desk overrides are laid over the frame.
                 updates.extend(step_look_fade(now))
@@ -3601,6 +3709,9 @@ async def telemetry_loop() -> None:
             look_status = state.look_player.status(now)
             if look_status is not None:
                 payload["look"] = look_status
+            chaser_status = state.chaser_player.status()
+            if chaser_status is not None:
+                payload["chaser"] = chaser_status
             aim_payload = aim_telemetry_payload()
             if aim_payload is not None:
                 payload["aim"] = aim_payload
@@ -3739,6 +3850,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_source": state.config_source,
         "config_error": state.config_error,
         "looks": looks_payload(),
+        "chasers": chasers.payload(state.chasers),
+        "chaser": state.chaser_player.status(),
         "remote": remote_payload(),
         "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
@@ -3758,6 +3871,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "min_brightness": state.min_brightness,
         "max_brightness": state.max_brightness,
         "kick_boost": state.kick_boost,
+        "beat_wave": state.beat_wave,
+        "beat_wave_ms": state.beat_wave_ms,
         "beam_spread": state.beam_spread,
         "bands": {
             "bass_hz": list(state.bass_hz),
@@ -3922,6 +4037,9 @@ def apply_preset(name: str) -> bool:
     state.min_brightness = finite_float(preset.get("min_brightness"), state.min_brightness)
     state.max_brightness = finite_float(preset.get("max_brightness"), state.max_brightness)
     state.kick_boost = finite_float(preset.get("kick_boost"), state.kick_boost)
+    if "beat_wave" in preset:
+        state.beat_wave = beatwave.clean_mode(preset.get("beat_wave"))
+        state.beat_wave_ms = beatwave.clamp_ms(preset.get("beat_wave_ms"), state.beat_wave_ms)
     state.beam_spread = int(finite_float(preset.get("beam_spread"), state.beam_spread))
     state.trusses = normalize_trusses(preset.get("trusses"))
     state.replace_fixtures(normalize_fixtures(preset.get("fixtures", []), state.trusses))
@@ -4291,6 +4409,8 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     if mtype == "go_look":
         fade = msg.get("fade_ms")
         async with qlc.frame_lock:
+            # One show at a time: a Look takes over from a running chaser.
+            state.chaser_player.stop()
             state.look_player.go(
                 look,
                 manual_globals(),
@@ -4330,6 +4450,170 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     return {"ok": True}
 
 
+CHASER_MESSAGES = (
+    "make_chaser", "new_chaser", "update_chaser", "delete_chaser", "move_chaser",
+    "add_chaser_step", "delete_chaser_step", "move_chaser_step",
+    "go_chaser", "stop_chaser",
+)
+
+
+def chaser_fixtures(msg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lights the quick maker uses: by id, else by bar, else every light."""
+    ids = {str(i) for i in msg.get("fixtures") or [] if isinstance(i, (str, int))}
+    bars = {str(i) for i in msg.get("trusses") or [] if isinstance(i, (str, int))}
+    if ids:
+        return [fx for fx in state.fixtures if str(fx.get("id")) in ids]
+    if bars:
+        return [fx for fx in state.fixtures if str(fx.get("truss_id")) in bars]
+    return list(state.fixtures)
+
+
+def patched_globals() -> set[int]:
+    return {
+        (universe - 1) * 512 + channel
+        for universe, channel in fixture_channel_keys(state.fixtures)
+    }
+
+
+def chaser_wave_map(chaser: dict[str, Any]) -> dict[int, float]:
+    """{channel: place on the beat wave} for the lights a chaser uses."""
+    mode = chaser.get("wave", "off")
+    if mode == "off":
+        return {}
+    used: set[int] = set()
+    for step in chaser["steps"]:
+        used.update(step["channels"])
+    owners: list[tuple[dict[str, Any], list[int]]] = []
+    for fx in state.fixtures:
+        base = fixture_profiles.base_channel(fx)
+        chans = [ch for ch in range(base, base + fixture_channel_width(fx.get("mode"))) if ch in used]
+        if chans:
+            owners.append((fx, chans))
+    places = beatwave.positions([fx for fx, _c in owners], state.trusses, mode)
+    return {ch: places.get(str(fx.get("id")), 0.0) for fx, chans in owners for ch in chans}
+
+
+async def start_chaser(chaser: dict[str, Any]) -> None:
+    """Start a chaser. A recalled Look is released first (it would hide the
+    chase), while plain desk faders the user set stay where they are."""
+    now = time.monotonic()
+    async with qlc.frame_lock:
+        if state.look_player.name is not None:
+            state.look_player.cancel()
+            state.release_manual_channels(sorted(manual_globals()))
+        state.chaser_player.go(chaser, dict(state.channels), now)
+        state.chaser_player.wave_map = chaser_wave_map(chaser)
+
+
+async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
+    """Make / edit / play built-in Chasers. Bad input is answered, never fatal."""
+    if mtype == "stop_chaser":
+        async with qlc.frame_lock:
+            state.chaser_player.stop()
+        return {"ok": True}
+    name = chasers.clean_name(msg.get("name"))
+    chaser = chasers.find(state.chasers, name)
+    if mtype in ("make_chaser", "new_chaser"):
+        if len(state.chasers) >= chasers.MAX_CHASERS:
+            return {"ok": False, "error": f"At most {chasers.MAX_CHASERS} chasers."}
+        pattern = chasers.pick(msg.get("pattern"), chasers.PATTERNS, "chase")
+        steps: list[dict[str, Any]] = []
+        if mtype == "make_chaser":
+            fixtures = chaser_fixtures(msg)
+            if not fixtures:
+                return {"ok": False, "error": "Pick at least one light."}
+            colours = [c for c in map(chasers.parse_colour, msg.get("colours") or []) if c][:8]
+            direction = chasers.pick(msg.get("direction"), chasers.DIRECTIONS, "ltr")
+            steps = chasers.make_steps(fixtures, pattern, colours, direction)
+        entry = {
+            "name": chasers.unique_name(state.chasers, name or pattern.capitalize()),
+            **chasers.normalize_settings(msg),
+            "steps": steps,
+        }
+        state.chasers.append(entry)
+        save_chasers()
+        if mtype == "make_chaser" and msg.get("go") is True:
+            await start_chaser(entry)
+        return {"ok": True, "name": entry["name"], "steps": len(steps)}
+    if chaser is None:
+        return {"ok": False, "error": f"No chaser named '{name}'."}
+    if mtype == "go_chaser":
+        if not chaser["steps"]:
+            return {"ok": False, "error": "This chaser has no steps yet."}
+        await start_chaser(chaser)
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "update_chaser":
+        chaser.update(chasers.normalize_settings(msg, chaser))
+        if state.chaser_player.chaser is chaser:
+            state.chaser_player.wave_map = chaser_wave_map(chaser)
+        if "new_name" in msg:
+            new_name = chasers.clean_name(msg.get("new_name"))
+            other = chasers.find(state.chasers, new_name)
+            if not new_name or (other is not None and other is not chaser):
+                return {"ok": False, "error": "That name is empty or already used."}
+            chaser["name"] = new_name
+        save_chasers()
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "move_chaser":
+        try:
+            step = int(msg.get("step", 0))
+        except (TypeError, ValueError):
+            step = 0
+        i = state.chasers.index(chaser)
+        j = max(0, min(len(state.chasers) - 1, i + step))
+        state.chasers.insert(j, state.chasers.pop(i))
+        save_chasers()
+        return {"ok": True, "name": chaser["name"]}
+    if mtype == "delete_chaser":
+        if state.chaser_player.chaser is chaser:
+            async with qlc.frame_lock:
+                state.chaser_player.stop()
+        state.chasers.remove(chaser)
+        save_chasers()
+        return {"ok": True}
+    steps = chaser["steps"]
+    if mtype == "add_chaser_step":
+        if len(steps) >= chasers.MAX_STEPS:
+            return {"ok": False, "error": f"At most {chasers.MAX_STEPS} steps."}
+        look_name = msg.get("look")
+        if look_name:
+            look = looks.find(state.looks, look_name)
+            if look is None:
+                return {"ok": False, "error": f"No Look named '{looks.clean_name(look_name)}'."}
+            step = {"label": look["name"], "channels": dict(look["channels"])}
+        else:
+            source = "desk" if msg.get("source") == "desk" else "output"
+            channels = looks.capture(source, manual_globals(), dict(state.channels), patched_globals())
+            if not channels:
+                return {"ok": False, "error": "Nothing to add: the Desk has no faders up."}
+            step = {"label": "Desk" if source == "desk" else "Snapshot", "channels": channels}
+        steps.append(step)
+        if state.chaser_player.chaser is chaser:
+            state.chaser_player.wave_map = chaser_wave_map(chaser)
+        save_chasers()
+        return {"ok": True, "name": chaser["name"], "steps": len(steps)}
+    try:
+        index = int(msg.get("index"))
+    except (TypeError, ValueError):
+        index = -1
+    if not 0 <= index < len(steps):
+        return {"ok": False, "error": "No such step."}
+    if mtype == "delete_chaser_step":
+        steps.pop(index)
+        if not steps and state.chaser_player.chaser is chaser:
+            async with qlc.frame_lock:
+                state.chaser_player.stop()
+    else:  # move_chaser_step
+        try:
+            delta = int(msg.get("step", 0))
+        except (TypeError, ValueError):
+            delta = 0
+        j = max(0, min(len(steps) - 1, index + delta))
+        steps.insert(j, steps.pop(index))
+    save_chasers()
+    return {"ok": True, "name": chaser["name"], "steps": len(steps)}
+
+
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
     state.set_audio_enabled(False, blackout=True)
@@ -4344,6 +4628,7 @@ async def api_blackout(universe: int):
     async with qlc.frame_lock:
         zeros.extend(state.take_raw_dmx_release())
         state.look_player.cancel()
+        state.chaser_player.stop()
         state.flash.clear()
         state.manual_channels.clear()
         state.clear_white_universe(target)
@@ -4657,6 +4942,7 @@ async def dashboard_ws(ws: WebSocket):
                     async with qlc.frame_lock:
                         zeros.extend(state.take_raw_dmx_release())
                         state.look_player.cancel()
+                        state.chaser_player.stop()
                         state.flash.clear()
                         state.manual_channels.clear()
                         state.clear_white_universe(univ)
@@ -4746,6 +5032,10 @@ async def dashboard_ws(ws: WebSocket):
                         state.max_brightness = finite_float(msg["max_brightness"], state.max_brightness)
                     if "kick_boost" in msg:
                         state.kick_boost = finite_float(msg["kick_boost"], state.kick_boost)
+                    if "beat_wave" in msg:
+                        state.beat_wave = beatwave.clean_mode(msg["beat_wave"])
+                    if "beat_wave_ms" in msg:
+                        state.beat_wave_ms = beatwave.clamp_ms(msg["beat_wave_ms"], state.beat_wave_ms)
                     if "beam_spread" in msg:
                         state.beam_spread = int(finite_float(msg["beam_spread"], state.beam_spread))
                     if "trusses" in msg:
@@ -4851,6 +5141,8 @@ async def dashboard_ws(ws: WebSocket):
                             "min_brightness": state.min_brightness,
                             "max_brightness": state.max_brightness,
                             "kick_boost": state.kick_boost,
+                            "beat_wave": state.beat_wave,
+                            "beat_wave_ms": state.beat_wave_ms,
                             "beam_spread": state.beam_spread,
                             "trusses": copy.deepcopy(state.trusses),
                             "fixtures": copy.deepcopy(state.fixtures),
@@ -4862,6 +5154,12 @@ async def dashboard_ws(ws: WebSocket):
                 elif mtype == "load_preset":
                     name = str(msg.get("name", ""))
                     if apply_preset(name):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype in CHASER_MESSAGES:
+                    result = await handle_chaser_message(mtype, msg)
+                    await ws.send_text(json.dumps({"type": "chaser_result", "action": mtype, **result}))
+                    if result.get("ok"):
                         await ui_hub.broadcast(get_full_snapshot())
 
                 elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):

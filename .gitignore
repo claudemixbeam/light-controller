@@ -27,3 +27,6 @@ config/*.unreadable-*
 # PyInstaller output (built by .github/workflows/build-exe.yml)
 build/
 dist/
+
+# Built-in Chasers the user makes (created on first save)
+config/chasers.json

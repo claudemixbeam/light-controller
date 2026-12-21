@@ -11347,6 +11347,11 @@
       // Toolbar clicks hand the keys back to the plan (arrows, Space, Delete).
       const bar = document.getElementById("stageEditBar");
       if (bar) bar.addEventListener("pointerup", () => setTimeout(() => { const a = document.activeElement; if (a && bar.contains(a) && a.id !== "stageEditArrange") a.blur(); }, 0));
+      // Same for the Stage toolbar (Edit stage, Hall...): a clicked button
+      // kept focus, so Space pressed that button (edit off) instead of
+      // Space + drag panning the plan. Popup buttons keep their focus.
+      const toolbar = document.querySelector("#stageCard .stage-toolbar");
+      if (toolbar) toolbar.addEventListener("pointerup", () => setTimeout(() => { const a = document.activeElement; if (a && toolbar.contains(a) && a.matches("button:not([aria-haspopup])")) a.blur(); }, 0));
       document.addEventListener("keydown", (e) => {
         if (activeTab !== "stage") return;
         const el = e.target;

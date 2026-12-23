@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,26 @@ class VersionTests(unittest.TestCase):
             ), mock.patch.object(version, "app_version", return_value="v9.9.9"):
                 body = webstatic.dashboard_response().body.decode("utf-8")
         self.assertEqual(body, "<span>v9.9.9</span>")
+
+    def test_page_asks_for_the_bundles_of_its_own_version(self) -> None:
+        body = webstatic.dashboard_response().body.decode("utf-8")
+        for name in webstatic.VENDOR_FILES:
+            urls = re.findall(r'"/vendor/([^"]*' + re.escape(name) + ')"', body)
+            self.assertEqual(urls, [f"{webstatic.vendor_tag(name)}~{name}"])
+            served = webstatic.vendor_response(urls[0])
+            self.assertEqual(Path(served.path), ROOT / "static" / "vendor" / name)
+            self.assertEqual(served.headers["cache-control"], "no-cache")
+        self.assertEqual(webstatic.vendor_response("x~../../run.py").status_code, 404)
+
+    def test_new_bundle_content_gets_a_new_address(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            vendor = Path(td) / "vendor"
+            vendor.mkdir()
+            with mock.patch.object(webstatic, "STATIC_DIR", Path(td)):
+                (vendor / "three-stage.min.js").write_text("old", encoding="utf-8")
+                old = webstatic.vendor_tag("three-stage.min.js")
+                (vendor / "three-stage.min.js").write_text("new", encoding="utf-8")
+                self.assertNotEqual(old, webstatic.vendor_tag("three-stage.min.js"))
 
     def test_tab_bar_shows_version(self) -> None:
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")

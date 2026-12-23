@@ -8271,6 +8271,8 @@
       camera: null,
       controls: null,
       room: null,
+      box: null,
+      roomRect: { x: 0, y: 0, z: 0, w: 0 }, // x0 x1 z0 z1, shared by all pools
       rig: null,
       roomKey: "",
       rigKey: "",
@@ -8331,9 +8333,31 @@
       return { x0: -W / 2, x1: W / 2, z0: 0, z1: D };
     }
 
+    // The drawn room in world metres. walls: side walls too (hall on), not
+    // just the back wall at z0. Every beam and pool is cut to this box.
+    const STAGE3D_WALL_H = 9;
+    function stage3dRoomBox() {
+      const { W, D } = aimStageDims();
+      const hall = aimHallCfg();
+      const y0 = stage3dHallFloorY();
+      let half;
+      let z1;
+      if (hall.enabled) {
+        half = Math.max(W, hall.width_m) / 2;
+        z1 = D + hall.front_m + hall.audience_m;
+      } else {
+        const room = seRoom();
+        half = room.xHalf + 4;
+        z1 = room.zMax + 6;
+      }
+      return { x0: -half, x1: half, y0, y1: y0 + STAGE3D_WALL_H, z0: 0, z1, walls: !!hall.enabled };
+    }
+
     // Where a ray from o along unit d meets the podium top, the deck, the
-    // hall floor or the back wall. floor: true when it lands on a surface
-    // that gets a pool; surface names it (podium, deck, floor, wall, air).
+    // hall floor or a wall. floor: true when it lands on a surface that gets
+    // a pool; surface names it (podium, deck, floor, wall, air). land: the
+    // floor landing, for a wall hit the one behind the wall (the near part
+    // of a wide cone still reaches the floor in front of it), or null.
     function stage3dHit(o, d) {
       const hall = aimHallCfg();
       const floorY = stage3dHallFloorY();
@@ -8361,12 +8385,89 @@
           if (tTop < len && Math.hypot(qx, qz) <= pod.rTop) { len = tTop; surface = "podium"; }
         }
       }
-      if (d.z < -1e-6) {
-        const tWall = o.z / -d.z;
-        if (tWall < len) { len = tWall; floor = false; surface = "wall"; }
+      const at = (t) => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
+      let tWall = d.z < -1e-6 ? o.z / -d.z : Infinity;
+      if (hall.enabled && Math.abs(d.x) > 1e-6) {
+        const box = stage3dRoomBox();
+        // A light hung outside the room is not stopped by its walls.
+        if (o.x > box.x0 && o.x < box.x1) tWall = Math.min(tWall, ((d.x > 0 ? box.x1 : box.x0) - o.x) / d.x);
+      }
+      let land = null;
+      if (tWall < len) {
+        if (floor) {
+          // The floor in front of the wall: the deck or the hall floor.
+          const w = at(tWall);
+          const r = stage3dDeckRect();
+          const onDeck = !hall.enabled || (w.x >= r.x0 && w.x <= r.x1 && w.z <= r.z1);
+          const t = (o.y - (onDeck ? 0 : floorY)) / -d.y;
+          if (t > 0 && t <= 40) land = { len: t, surface: onDeck ? "deck" : "floor", end: at(t) };
+        }
+        len = tWall;
+        floor = false;
+        surface = "wall";
       }
       len = Math.max(0.2, Math.min(40, len));
-      return { len, floor, surface, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
+      const end = at(len);
+      if (floor) land = { len, surface, end };
+      return { len, floor, surface, end, land };
+    }
+
+    // How far a cone that ends on a wall must be drawn so its far rim meets
+    // the wall too (the part behind the wall is cut off when drawing).
+    function stage3dConeLen(o, d, hit, half) {
+      if (hit.surface !== "wall") return hit.len;
+      const box = stage3dRoomBox();
+      // The wall that was hit: the one the end point lies on.
+      const onBack = Math.abs(hit.end.z - box.z0) < 1e-3;
+      const c = Math.abs(onBack ? d.z : d.x);
+      const k = c - Math.tan((half * Math.PI) / 180) * Math.sqrt(Math.max(0, 1 - c * c));
+      return k > 0.02 ? Math.min(40, (hit.len * c) / k) : 40;
+    }
+
+    // The part of each wall a light's cone can reach: { back, left, right },
+    // each null or { a0, a1, y0, y1 } (a = x on the back wall, z on a side
+    // wall). The wall pool shader works out the exact shape inside it.
+    function stage3dWallAreas(o, d, half) {
+      const box = stage3dRoomBox();
+      const out = { back: null, left: null, right: null };
+      if (o.x <= box.x0 || o.x >= box.x1 || o.z <= box.z0) return out;
+      // Rays around the soft rim of the cone, plus its axis.
+      const k = Math.tan((half * Math.PI) / 180) * 1.2;
+      const up = Math.abs(d.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+      let ax = { x: d.y * up.z - d.z * up.y, y: d.z * up.x - d.x * up.z, z: d.x * up.y - d.y * up.x };
+      const n = Math.hypot(ax.x, ax.y, ax.z) || 1;
+      ax = { x: ax.x / n, y: ax.y / n, z: ax.z / n };
+      const ay = { x: d.y * ax.z - d.z * ax.y, y: d.z * ax.x - d.x * ax.z, z: d.x * ax.y - d.y * ax.x };
+      const rays = [d];
+      for (let i = 0; i < 24; i++) {
+        const c = Math.cos((i * Math.PI) / 12) * k;
+        const s = Math.sin((i * Math.PI) / 12) * k;
+        rays.push({ x: d.x + ax.x * c + ay.x * s, y: d.y + ax.y * c + ay.y * s, z: d.z + ax.z * c + ay.z * s });
+      }
+      const area = (dist, toward, along, aMin, aMax) => {
+        const r = { a0: Infinity, a1: -Infinity, y0: Infinity, y1: -Infinity };
+        if (!rays.some((q) => toward(q) > 1e-4 && dist / toward(q) < 40)) return null;
+        for (const q of rays) {
+          const t = toward(q) > 1e-4 ? Math.min(40, dist / toward(q)) : 40;
+          const a = along(o) + along(q) * t;
+          const y = o.y + q.y * t;
+          r.a0 = Math.min(r.a0, a);
+          r.a1 = Math.max(r.a1, a);
+          r.y0 = Math.min(r.y0, y);
+          r.y1 = Math.max(r.y1, y);
+        }
+        r.a0 = Math.max(aMin, r.a0);
+        r.a1 = Math.min(aMax, r.a1);
+        r.y0 = Math.max(box.y0, r.y0);
+        r.y1 = Math.min(box.y1, r.y1);
+        return r.a1 - r.a0 > 0.01 && r.y1 - r.y0 > 0.01 ? r : null;
+      };
+      out.back = area(o.z - box.z0, (q) => -q.z, (q) => q.x, box.x0, box.x1);
+      if (box.walls) {
+        out.left = area(o.x - box.x0, (q) => -q.x, (q) => q.z, box.z0, box.z1);
+        out.right = area(box.x1 - o.x, (q) => q.x, (q) => q.z, box.z0, box.z1);
+      }
+      return out;
     }
 
     // A beam that lands on the deck or the podium near its edge: the part of
@@ -8385,14 +8486,16 @@
         const pod = stage3dPodium();
         if (pod.rTop - Math.hypot(e.x - pod.x, e.z - pod.z) > reach) return null;
       }
+      // It may land behind a side wall: the pool is cut to the room when drawn.
       const len = Math.min(40, (o.y - stage3dHallFloorY()) / -d.y);
-      if (d.z < -1e-6 && o.z / -d.z < len) return null; // the wall comes first
+      if (d.z < -1e-6 && o.z / -d.z < len) return null; // the back wall comes first
       return { len, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
     }
 
     // One light's beam in world metres: origin, unit direction, length,
     // half angle (degrees), whether it ends on a floor and what it lands on.
     // spill: where the cone past a deck or podium edge reaches the floor.
+    // land: its floor landing (see stage3dHit); coneLen: length to draw.
     function stage3dBeam(fx, pan, tilt) {
       const head = aimPlanFor(fx);
       const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
@@ -8417,7 +8520,8 @@
       const half = isMoverMode(fx.mode) ? STAGE3D_BEAM_HALF_DEG : aimClamp(spread * 0.2, 5, 30);
       const radius = Math.tan((half * Math.PI) / 180) * hit.len;
       const spill = stage3dSpill(o, d, hit, radius);
-      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, surface: hit.surface, half, spill };
+      const coneLen = spill ? spill.len : stage3dConeLen(o, d, hit, half);
+      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, surface: hit.surface, half, spill, land: hit.land, coneLen };
     }
 
     function stage3dRoomKey() {
@@ -8453,12 +8557,14 @@
     // on so a pool at the deck edge never hangs in the air past it.
     // clip mode: 0 none, 1 inside rect, 2 outside rect, 3 inside circle,
     // 4 outside circle (rect x0 x1 z0 z1, circle cx cz r, world metres).
+    // uRoomRect always cuts it at the walls.
     function stage3dPoolMaterial(T) {
       const clip = {
         uClipMode: { value: 0 },
         // Plain {x,y,z,w}: the bundled three.js build has no Vector4.
         uClipRect: { value: { x: 0, y: 0, z: 0, w: 0 } },
-        uClipCirc: { value: { x: 0, y: 0, z: 0 } }
+        uClipCirc: { value: { x: 0, y: 0, z: 0 } },
+        uRoomRect: { value: stage3d.roomRect }
       };
       const mat = new T.MeshBasicMaterial({
         map: stage3d.poolTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0
@@ -8474,7 +8580,9 @@
           "uniform float uClipMode;",
           "uniform vec4 uClipRect;",
           "uniform vec3 uClipCirc;",
+          "uniform vec4 uRoomRect;",
           shader.fragmentShader.replace("void main() {", `void main() {
+            if (vPoolW.x < uRoomRect.x || vPoolW.x > uRoomRect.y || vPoolW.z < uRoomRect.z || vPoolW.z > uRoomRect.w) discard;
             if (uClipMode > 0.5) {
               bool inRect = vPoolW.x >= uClipRect.x && vPoolW.x <= uClipRect.y && vPoolW.z >= uClipRect.z && vPoolW.z <= uClipRect.w;
               bool inCirc = distance(vPoolW.xz, uClipCirc.xy) <= uClipCirc.z;
@@ -8506,6 +8614,93 @@
       else if (surface === "podium") mode = 3;
       else if (surface === "floor") mode = 2;
       c.uClipMode.value = mode;
+    }
+
+    // Light landing on a wall: the exact cut of the cone with the wall, with
+    // the same soft edge as the floor pools, dimming with distance. Light
+    // that the deck or the podium top already caught does not reach it.
+    function stage3dWallPoolMaterial(T) {
+      return new T.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new T.Color(1, 1, 1) },
+          uOpacity: { value: 0 },
+          uO: { value: { x: 0, y: 0, z: 0 } },
+          uD: { value: { x: 0, y: -1, z: 0 } },
+          uTan: { value: 0.1 },
+          uLen: { value: 1 },
+          uDeck: { value: { x: 0, y: 0, z: 0, w: 0 } },
+          uPod: { value: { x: 0, y: 0, z: 0, w: 0 } } // x, z, top radius, top y
+        },
+        vertexShader: `
+          varying vec3 vW;
+          void main() {
+            vec4 w = modelMatrix * vec4(position, 1.0);
+            vW = w.xyz;
+            gl_Position = projectionMatrix * viewMatrix * w;
+          }`,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          uniform vec3 uO;
+          uniform vec3 uD;
+          uniform float uTan;
+          uniform float uLen;
+          uniform vec4 uDeck;
+          uniform vec4 uPod;
+          varying vec3 vW;
+          void main() {
+            vec3 v = vW - uO;
+            float along = dot(v, uD);
+            if (along <= 0.0) discard;
+            float rad = length(v - along * uD) / (along * uTan);
+            if (rad >= 1.0) discard;
+            if (uO.y > 0.0 && vW.y < 0.0) {
+              vec2 q = uO.xz + v.xz * (uO.y / (uO.y - vW.y));
+              if (q.x > uDeck.x && q.x < uDeck.y && q.y > uDeck.z && q.y < uDeck.w) discard;
+            }
+            if (uPod.z > 0.0 && uO.y > uPod.w && vW.y < uPod.w) {
+              vec2 q = uO.xz + v.xz * ((uO.y - uPod.w) / (uO.y - vW.y));
+              if (distance(q, uPod.xy) < uPod.z) discard;
+            }
+            float a = rad < 0.55 ? mix(1.0, 0.55, rad / 0.55) : 0.55 * (1.0 - rad) / 0.45;
+            float far = uLen / along;
+            gl_FragColor = vec4(uColor, a * uOpacity * min(1.0, far * far * 1.5));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending
+      });
+    }
+
+    // Place one light's wall pools (its three meshes share one material).
+    function stage3dSetWallPools(it, b, color, opacity) {
+      const box = stage3d.box;
+      const areas = stage3dWallAreas(b.o, b.d, b.half);
+      const lift = 0.01;
+      for (const name of ["back", "left", "right"]) {
+        const m = it.wallPools[name];
+        const r = areas[name];
+        m.visible = !!r;
+        if (!r) continue;
+        const a = (r.a0 + r.a1) / 2;
+        const y = (r.y0 + r.y1) / 2;
+        if (name === "back") m.position.set(a, y, box.z0 + lift);
+        else m.position.set(name === "left" ? box.x0 + lift : box.x1 - lift, y, a);
+        m.scale.set(r.a1 - r.a0, r.y1 - r.y0, 1);
+      }
+      const u = it.wallPools.back.material.uniforms;
+      const deck = stage3dDeckRect();
+      const pod = stage3dPodium();
+      u.uColor.value.copy(color);
+      u.uOpacity.value = opacity;
+      Object.assign(u.uO.value, b.o);
+      Object.assign(u.uD.value, b.d);
+      u.uTan.value = Math.tan((b.half * Math.PI) / 180) * 1.2;
+      u.uLen.value = b.len;
+      Object.assign(u.uDeck.value, { x: deck.x0, y: deck.x1, z: deck.z0, w: deck.z1 });
+      Object.assign(u.uPod.value, pod ? { x: pod.x, y: pod.z, z: pod.rTop, w: pod.top } : { z: 0 });
     }
 
     // Small tiling value noise (two octaves) for the beam haze.
@@ -8561,6 +8756,8 @@
           uTime: { value: 0 },
           uReal: { value: 0 },
           uFallK: { value: 1 },
+          uBoxMin: { value: { x: -1e4, y: -1e4, z: -1e4 } },
+          uBoxMax: { value: { x: 1e4, y: 1e4, z: 1e4 } },
           uNoise: { value: stage3d.noiseTex }
         },
         vertexShader: `
@@ -8590,7 +8787,11 @@
           // texture. Much cheaper per pixel than hashed 3D noise, which
           // mattered with many overlapping beams on a laptop GPU.
           uniform sampler2D uNoise;
+          // The room: haze behind a wall is not there.
+          uniform vec3 uBoxMin;
+          uniform vec3 uBoxMax;
           void main() {
+            if (any(lessThan(vW, uBoxMin)) || any(greaterThan(vW, uBoxMax))) discard;
             float facing = abs(dot(normalize(vN), normalize(vV)));
             float edge = pow(facing, 1.6);
             // Still there where it lands, so the beam meets its pool.
@@ -8613,6 +8814,17 @@
         blending: T.AdditiveBlending,
         side: T.DoubleSide
       });
+    }
+
+    // Cut a beam cone to the room: at the walls when the hall is on, else
+    // only at the back wall. A light hung outside the room is left whole.
+    function stage3dSetBeamClip(u, o) {
+      const box = stage3d.box;
+      const inside = o.x > box.x0 && o.x < box.x1 && o.z > box.z0 && o.z < box.z1;
+      const big = 1e4;
+      const side = inside && box.walls;
+      Object.assign(u.uBoxMin.value, { x: side ? box.x0 : -big, z: inside ? box.z0 : -big });
+      Object.assign(u.uBoxMax.value, { x: side ? box.x1 : big, z: side ? box.z1 : big });
     }
 
     function stage3dLoad() {
@@ -8732,8 +8944,11 @@
       const g = new T.Group();
       const floorY = stage3dHallFloorY();
       const deckH = -floorY;
-      const halfW = room.on ? Math.max(room.W, room.hall.width_m) / 2 : room.xHalf + 4;
-      const depth = room.on ? room.D + room.hall.front_m + room.hall.audience_m : room.zMax + 6;
+      const box = stage3dRoomBox();
+      stage3d.box = box;
+      Object.assign(stage3d.roomRect, { x: box.x0, y: box.x1, z: box.z0, w: box.z1 });
+      const halfW = box.x1;
+      const depth = box.z1;
       const real = stage3d.real;
       // Realistic: physically based surfaces, lighter so the real spot
       // lights read on them; walls stay dark.
@@ -8761,7 +8976,7 @@
       g.add(edge);
 
       // Back wall and side walls (dark, so beams stay the brightest thing).
-      const wallH = 9;
+      const wallH = STAGE3D_WALL_H;
       const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(0x0b0c11));
       back.position.set(0, floorY + wallH / 2, 0);
       back.receiveShadow = true;
@@ -8898,6 +9113,18 @@
         spillPool.renderOrder = 1;
         spillRoot.add(spillPool);
         spillRoot.visible = false;
+        // Where the cone meets the walls. One-sided like the walls, so
+        // nothing shows from outside the room.
+        const wallMat = stage3dWallPoolMaterial(T);
+        const wallPools = {};
+        for (const [name, turn] of [["back", 0], ["left", Math.PI / 2], ["right", -Math.PI / 2]]) {
+          const m = new T.Mesh(poolGeo, wallMat);
+          m.rotation.y = turn;
+          m.renderOrder = 1;
+          m.visible = false;
+          wallPools[name] = m;
+          g.add(m);
+        }
         // Lens glow (Realistic): a soft sprite that the bloom pass spreads.
         let glow = null;
         if (real) {
@@ -8909,7 +9136,7 @@
           g.add(glow);
         }
         g.add(root, beam, poolRoot, spillRoot);
-        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, spillRoot, spillPool, glow, bodyMat, selMat });
+        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, spillRoot, spillPool, wallPools, glow, bodyMat, selMat });
       }
       // Real spot lights, reused every frame (a fixed count keeps the
       // shaders from recompiling while lights change).
@@ -9113,6 +9340,8 @@
       }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
       r.toneMappingExposure = cfg.exposure;
+      // The Realistic passes brighten the near-black clear colour to grey.
+      r.setClearColor(real ? 0x000000 : 0x050508, 1);
       // Realistic: no house light, only the rig and its bounce (probes).
       if (stage3d.hemi && !real) {
         stage3d.hemi.color.setHex(0xaab3c8);
@@ -9239,14 +9468,17 @@
         }
 
         it.beam.visible = on;
-        it.poolRoot.visible = on && b.floor;
+        it.poolRoot.visible = on && !!b.land;
         it.spillRoot.visible = on && !!b.spill;
         if (it.glow) it.glow.visible = on;
-        if (!on) continue;
+        if (!on) {
+          for (const m of Object.values(it.wallPools)) m.visible = false;
+          continue;
+        }
         const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
         // Past a deck or podium edge the cone carries on to the hall floor;
         // the deck and podium hide the part inside them.
-        const coneLen = b.spill ? b.spill.len : b.len;
+        const coneLen = b.coneLen;
         const coneR = Math.tan((b.half * Math.PI) / 180) * coneLen;
         it.beam.position.set(b.o.x, b.o.y, b.o.z);
         it.beam.quaternion.setFromUnitVectors(down, dir);
@@ -9257,6 +9489,7 @@
         u.uReal.value = real ? 1 : 0;
         u.uFallK.value = coneLen / Math.max(0.2, b.len);
         u.uTime.value = now / 1000;
+        stage3dSetBeamClip(u, b.o);
         if (it.glow) {
           it.glow.position.set(b.o.x + b.d.x * 0.03, b.o.y + b.d.y * 0.03, b.o.z + b.d.z * 0.03);
           const sz = (isMoverMode(fx.mode) ? 0.3 : 0.4) * (0.5 + live.intensity);
@@ -9264,24 +9497,29 @@
           it.glow.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
           it.glow.material.opacity = Math.min(1, live.intensity * stage3d.cfg.glow);
         }
-        if (b.floor) {
+        const poolColor = it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
+        // Realistic: the lamps light the room too, the pool only marks
+        // each beam's own landing.
+        const poolOpacity = Math.min(1, live.intensity * crowd * (real ? 0.35 * stage3d.cfg.lamp : 0.6));
+        // Same light spread over a bigger spot: dimmer per square metre.
+        const thin = (len) => Math.min(1, (b.len / Math.max(1e-3, len)) ** 2 * 1.5);
+        stage3dSetWallPools(it, b, poolColor, poolOpacity);
+        if (b.land) {
+          const land = b.land;
           const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
-          it.poolRoot.position.set(b.end.x, b.end.y + 0.01, b.end.z);
+          const lr = Math.tan((b.half * Math.PI) / 180) * land.len;
+          it.poolRoot.position.set(land.end.x, land.end.y + 0.01, land.end.z);
           it.poolRoot.rotation.y = Math.atan2(b.d.x, b.d.z);
-          it.poolRoot.scale.set(radius * 2.4, 1, radius * 2.4 * stretch);
-          it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-          // Realistic: the lamps light the floor too, the pool only marks
-          // each beam's own landing.
-          it.pool.material.opacity = Math.min(1, live.intensity * crowd * (real ? 0.35 * stage3d.cfg.lamp : 0.6));
-          stage3dSetPoolClip(it.pool.material, b.surface, null);
+          it.poolRoot.scale.set(lr * 2.4, 1, lr * 2.4 * stretch);
+          it.pool.material.opacity = poolOpacity * thin(land.len);
+          stage3dSetPoolClip(it.pool.material, land.surface, null);
           if (b.spill) {
             const sr = Math.tan((b.half * Math.PI) / 180) * b.spill.len;
             it.spillRoot.position.set(b.spill.end.x, b.spill.end.y + 0.01, b.spill.end.z);
             it.spillRoot.rotation.y = it.poolRoot.rotation.y;
             it.spillRoot.scale.set(sr * 2.4, 1, sr * 2.4 * stretch);
-            it.spillPool.material.color.copy(it.pool.material.color);
-            // Same light spread over a bigger spot: dimmer per square metre.
-            it.spillPool.material.opacity = it.pool.material.opacity * Math.min(1, (radius / Math.max(1e-3, sr)) ** 2 * 1.5);
+            it.spillPool.material.color.copy(poolColor);
+            it.spillPool.material.opacity = poolOpacity * thin(b.spill.len);
             stage3dSetPoolClip(it.spillPool.material, "floor", b.surface);
           }
         }

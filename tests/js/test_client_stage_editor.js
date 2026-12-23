@@ -51,14 +51,14 @@ const names = [
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageLensHalo", "stageFloorFade", "aimNearPodium", "hallPodium",
   "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "stage3dHit", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval", "stage3dAdaptScale"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "seRoom", "stage3dRoomBox", "stage3dHit", "stage3dConeLen", "stage3dWallAreas", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval", "stage3dAdaptScale"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"), extractConst("STAGE3D_ADAPT"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
   "function isDimmerMode(mode) { return mode === 'DIMMER'; }",
   "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
-  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5; const STAGE3D_MAX_FPS = 60; const STAGE3D_IDLE_FPS = 12;",
+  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5; const STAGE3D_MAX_FPS = 60; const STAGE3D_IDLE_FPS = 12; const STAGE3D_WALL_H = 9;",
   ...names.map(extractFunction)
 ].join("\n");
 
@@ -228,6 +228,42 @@ test("3D beams land on the podium and spill past the deck edge", () => {
   // Past the edge altogether: on the hall floor.
   const off = env.stage3dHit({ x: 0, y: 6, z: 7 }, { x: 0, y: -1, z: 0 });
   assert.strictEqual(off.surface, "floor");
+});
+
+test("3D beams stop at the side walls", () => {
+  const box = env.stage3dRoomBox();
+  assert.ok(box.walls);
+  near(box.x1, 8, 1e-9, "16 m hall");
+  const s = Math.SQRT1_2;
+  for (const side of [-1, 1]) {
+    // 45 degrees outwards from 4 m above the deck, 3 m from the wall.
+    const o = { x: side * 5, y: 4, z: 8 };
+    const d = { x: side * s, y: -s, z: 0 };
+    const hit = env.stage3dHit(o, d);
+    assert.strictEqual(hit.surface, "wall");
+    assert.strictEqual(hit.floor, false);
+    near(hit.end.x, side * 8, 1e-9, "ends on the wall");
+    near(hit.end.y, 1, 1e-9, "3 m down");
+    // The floor landing it would have had, behind the wall.
+    assert.strictEqual(hit.land.surface, "floor");
+    near(hit.land.end.y, -1, 1e-9, "hall floor");
+    near(hit.land.end.x, side * 10, 1e-9, "behind the wall");
+    assert.ok(env.stage3dConeLen(o, d, hit, 14) > hit.len, "cone drawn on to its far rim");
+    // Its light lands on that wall only, inside the wall.
+    const areas = env.stage3dWallAreas(o, d, 14);
+    const mine = side < 0 ? areas.left : areas.right;
+    assert.strictEqual(side < 0 ? areas.right : areas.left, null);
+    assert.ok(mine.a0 < 8 && mine.a1 > 8 && mine.y0 >= box.y0 && mine.y1 <= box.y1);
+    assert.ok(mine.y0 < 1 && mine.y1 > 1, "around the hit point");
+  }
+  // Straight down mid-room: no wall gets light.
+  assert.deepStrictEqual(env.stage3dWallAreas({ x: 0, y: 5, z: 8 }, { x: 0, y: -1, z: 0 }, 14), { back: null, left: null, right: null });
+  // Hall off: no side walls, the beam goes on to the floor.
+  env.aimUi.cfg.hall.enabled = false;
+  const open = env.stage3dHit({ x: 5, y: 9, z: 3 }, { x: s, y: -s, z: 0 });
+  assert.strictEqual(open.surface, "deck");
+  near(open.end.x, 14, 1e-9, "past where the wall was");
+  env.aimUi.cfg.hall.enabled = true;
 });
 
 test("3D frame rate stays inside the GPU budget", () => {

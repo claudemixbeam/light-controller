@@ -85,6 +85,9 @@ same thing with the console minimized (it uses `.venv` if there is one).
 The window has no Windows title bar: minimize, maximize and close sit at the
 right end of the app's top bar, drag the top bar to move it (double-click to
 maximize) and drag an edge to resize. The taskbar shows the app icon.
+It opens on a loading screen, which stays until the DMX engine has sent the
+rig (at most 12 s once the page is up, then the UI shows with its offline
+banner).
 The Stage **pop-out** button opens a second frameless window with its own
 title bar. The Simple Desk **Faders** page uses all of the window it already
 has; it does not resize or maximize the window.

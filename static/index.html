@@ -2652,6 +2652,83 @@
   </style>
 </head>
 <body>
+  <!-- BOOT-SPLASH-START
+       Loading screen, first in the page so it paints before the rest is read.
+       run.py --window also cuts this block out and shows it on its own while
+       the web server starts, so keep it self-contained (no outside CSS, JS or
+       files). appwindow.NativeSplash draws the same layout before WebView2 is
+       up: change the sizes in both. -->
+  <style>
+    .boot-splash {
+      position: fixed; inset: 0; z-index: 10000; background: #0c0c10; color: #f4f4f5;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      cursor: default; user-select: none; -webkit-user-select: none; transition: opacity 200ms ease;
+    }
+    .boot-splash.boot-done { opacity: 0; pointer-events: none; }
+    .boot-box { position: absolute; left: 0; right: 0; top: calc(50% - 86px); text-align: center; }
+    .boot-icon { display: block; width: 72px; height: 72px; margin: 0 auto 18px; }
+    .boot-name { font-size: 20px; font-weight: 600; line-height: 28px; }
+    .boot-bar { position: relative; width: 180px; height: 3px; margin: 20px auto 14px; border-radius: 2px; background: #27272f; overflow: hidden; }
+    .boot-bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 2px; background: #0ea5e9; animation: boot-slide 1400ms ease-in-out infinite; }
+    @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    .boot-status { font-size: 12px; line-height: 18px; color: #a1a1aa; }
+    .boot-win { position: absolute; top: 0; right: 0; display: flex; }
+    .boot-win[hidden] { display: none; }
+    .boot-win button { width: 46px; height: 48px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #a1a1aa; }
+    .boot-win button:hover { background: rgba(255,255,255,0.08); color: #f4f4f5; }
+    .boot-win button.boot-close:hover { background: #e81123; color: #fff; }
+    .boot-win svg { width: 10px; height: 10px; fill: none; stroke: currentColor; }
+    @media (prefers-reduced-motion: reduce) { .boot-bar i { animation: none; width: 100%; opacity: 0.6; } }
+  </style>
+  <div id="bootSplash" class="boot-splash">
+    <div class="boot-win" role="group" aria-label="Window" hidden>
+      <button type="button" data-boot-call="minimize" aria-label="Minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+      <button type="button" class="boot-close" data-boot-call="close" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
+    </div>
+    <div class="boot-box">
+      <svg class="boot-icon" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+        <rect x="8" y="8" width="240" height="240" rx="58" fill="#0b0b10" stroke="#27272f" stroke-width="4"/>
+        <path d="M128 44v16M105 60h46l9 40H96zM96 100l32 96 32-96" stroke="#0ea5e9" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="boot-name">Light Controller</div>
+      <div class="boot-bar"><i></i></div>
+      <div id="bootStatus" class="boot-status" role="status">Starting...</div>
+    </div>
+  </div>
+  <script>
+    window.bootSplash = (() => {
+      const el = document.getElementById("bootSplash");
+      const call = (name, ...args) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api[name] === "function") api[name](...args);
+      };
+      // The bar keeps its place when the dashboard replaces the first splash.
+      el.querySelector(".boot-bar i").style.animationDelay = `-${Date.now() % 1400}ms`;
+      // App window: no system title bar, so the splash needs its own buttons.
+      const win = el.querySelector(".boot-win");
+      win.hidden = !(window.chrome && window.chrome.webview) && !window.pywebview;
+      window.addEventListener("pywebviewready", () => { win.hidden = false; });
+      el.addEventListener("mousedown", (ev) => {
+        if (ev.button === 0 && !ev.target.closest("button")) call("begin_native_drag", "move");
+      });
+      el.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-boot-call]");
+        if (btn) call(btn.dataset.bootCall);
+      });
+      const done = () => {
+        el.classList.add("boot-done");
+        setTimeout(() => el.remove(), 250);
+      };
+      // Never lock the user out: show the UI (with its offline banner) even
+      // when the engine does not answer. run.py's own copy waits for the server.
+      if (!document.body.hasAttribute("data-boot-only")) setTimeout(done, 12000);
+      return {
+        status(text) { document.getElementById("bootStatus")?.replaceChildren(text); },
+        done,
+      };
+    })();
+  </script>
+  <!-- BOOT-SPLASH-END -->
   <svg id="iconSprite" class="icon-sprite" aria-hidden="true" focusable="false">
     <symbol id="i-stage" viewBox="0 0 24 24"><path d="M3 19h18M5 19V8l7-4 7 4v11M9 19v-6h6v6"/></symbol>
     <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
@@ -5062,6 +5139,7 @@
           // From web.py: the engine went away or came back; the page socket
           // stays open, so treat it like a disconnect / fresh open.
           engineDown = !msg.connected;
+          window.bootSplash?.status(msg.connected ? "Loading your rig..." : "Starting the DMX engine...");
           if (msg.connected) {
             aimUi.lastSentKey = "";
             setConnectionUi(true);
@@ -5188,6 +5266,7 @@
             syncFadersRealtime();
           }
           refreshSettingsDetails();
+          window.bootSplash?.done();
         } else if (msg.type === "telemetry") {
           if (PERF_MODE) {
             const now = performance.now();

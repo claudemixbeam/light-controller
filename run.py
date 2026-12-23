@@ -30,8 +30,10 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -139,14 +141,18 @@ def dashboard_url() -> str:
 def ports_in_use() -> list[int]:
     """Our ports that something already answers on."""
     host, port, engine_port = server_address()
-    busy = []
-    for where in ((host, port), ("127.0.0.1", engine_port)):
+
+    def answers(where: tuple[str, int]) -> bool:
         try:
             with socket.create_connection(where, timeout=0.5):
-                busy.append(where[1])
+                return True
         except OSError:
-            pass
-    return busy
+            return False
+
+    # Both at once: on Windows a free port takes the whole timeout.
+    ports = [(host, port), ("127.0.0.1", engine_port)]
+    with ThreadPoolExecutor(len(ports)) as pool:
+        return [where[1] for where, busy in zip(ports, pool.map(answers, ports)) if busy]
 
 
 def report_already_running(busy: list[int]) -> None:
@@ -171,12 +177,16 @@ def report_already_running(busy: list[int]) -> None:
 
 def wait_for_web(url: str, timeout: float = 20.0) -> bool:
     deadline = time.monotonic() + timeout
+    parts = urllib.parse.urlsplit(url)
     while time.monotonic() < deadline:
         try:
+            # On Windows a refused connection only fails at the timeout, so
+            # look for the port with a short one before asking for the page.
+            socket.create_connection((parts.hostname, parts.port or 80), timeout=0.2).close()
             with urllib.request.urlopen(url, timeout=1.0):
                 return True
         except Exception:
-            time.sleep(0.25)
+            time.sleep(0.1)
     return False
 
 
@@ -217,25 +227,60 @@ def supervise(children: list[Child], stop: threading.Event) -> None:
                 child.check(now)
 
 
-def run_window(children: list[Child], url: str) -> None:
+SPLASH_MARKS = ("<!-- BOOT-SPLASH-START", "<!-- BOOT-SPLASH-END -->")
+
+
+def splash_html() -> str:
+    """The dashboard's loading screen as a page of its own.
+
+    It is cut out of index.html, so the window shows the same screen before
+    the web server answers and while the dashboard loads.
+    """
+    try:
+        page = (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+        block = page[page.index(SPLASH_MARKS[0]):page.index(SPLASH_MARKS[1])]
+    except (OSError, ValueError):
+        block = '<p style="color:#a1a1aa;font-family:sans-serif;text-align:center">Starting...</p>'
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="UTF-8"><style>body{margin:0;background:#0c0c10}</style>'
+        f"</head><body data-boot-only>{block}</body></html>"
+    )
+
+
+def open_dashboard(window, api, url: str, stop: threading.Event) -> None:
+    """Swap the splash for the dashboard as soon as the web server answers."""
+    # A page asked for before the splash is in would be replaced by it.
+    window.events.loaded.wait(20.0)
+    api._hide_splash()
+    while not stop.is_set():
+        if wait_for_web(url):
+            if not stop.is_set():
+                window.load_url(url)
+            return
+        print(f"[run] Web server did not answer on {url} yet; still trying.", flush=True)
+        window.evaluate_js(
+            "bootSplash.status('The web server is not answering yet. The console window says why.')"
+        )
+
+
+def run_window(children: list[Child], url: str, webview, reason: str) -> None:
     """Show the UI in a native window; the supervisor runs in a thread.
 
     pywebview must own the main thread (a Windows/macOS GUI rule), so the
     restart loop moves to a background thread here.
     """
-    webview, reason = load_webview()
     stop = threading.Event()
     loop = threading.Thread(target=supervise, args=(children, stop), name="supervisor", daemon=True)
     loop.start()
-    if not wait_for_web(url):
-        print(f"[run] Web server did not answer on {url} yet; opening the window anyway.", flush=True)
     try:
         if webview is not None:
             try:
-                show_window(webview, url)
+                show_window(webview, url, stop)
                 return
             except Exception as exc:  # no GUI backend, display, etc.
                 reason = f"app window failed ({exc})"
+        if not wait_for_web(url):
+            print(f"[run] Web server did not answer on {url} yet; opening the browser anyway.", flush=True)
         open_default_browser(url, reason)
         print("[run] Close this console or press Ctrl+C to stop.", flush=True)
         while True:
@@ -245,10 +290,11 @@ def run_window(children: list[Child], url: str) -> None:
         loop.join(timeout=2.0)
 
 
-def show_window(webview, url: str) -> None:
+def show_window(webview, url: str, stop: threading.Event) -> None:
     """Open the frameless app window and block until it is closed.
 
-    The page draws its own title bar buttons (see appwindow.WindowApi).
+    It opens at once on a loading screen; ``open_dashboard`` moves it on. The
+    page draws its own title bar buttons (see appwindow.WindowApi).
     """
     import appwindow
 
@@ -256,7 +302,7 @@ def show_window(webview, url: str) -> None:
     api = appwindow.WindowApi()
     window = webview.create_window(
         WINDOW_TITLE,
-        url,
+        html=splash_html(),
         js_api=api,
         width=1400,
         height=900,
@@ -276,6 +322,9 @@ def show_window(webview, url: str) -> None:
         webview.settings["ALLOW_DOWNLOADS"] = True
     except (AttributeError, KeyError, TypeError):
         pass
+    threading.Thread(
+        target=open_dashboard, args=(window, api, url, stop), name="open-dashboard", daemon=True
+    ).start()
     webview.start(
         private_mode=False,
         storage_path=str(BASE_DIR / ".webview"),
@@ -286,7 +335,12 @@ def show_window(webview, url: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args, window = split_window_flag(list(sys.argv[1:] if argv is None else argv))
-    busy = ports_in_use()
+    with ThreadPoolExecutor(1) as pool:
+        # Load the window backend during the port check, so the window (with
+        # its loading screen) is up as early as possible.
+        probe = pool.submit(ports_in_use)
+        webview, reason = load_webview() if window else (None, "")
+        busy = probe.result()
     if busy:
         report_already_running(busy)
         raise SystemExit(1)
@@ -296,7 +350,7 @@ def main(argv: list[str] | None = None) -> None:
     print("[run] Engine and web server started. Ctrl+C stops both.", flush=True)
     try:
         if window:
-            run_window(children, dashboard_url())
+            run_window(children, dashboard_url(), webview, reason)
         else:
             stop = threading.Event()
             supervise(children, stop)

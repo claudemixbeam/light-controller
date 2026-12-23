@@ -229,6 +229,12 @@ def show_window(webview, url: str) -> None:
     print("[run] App window open. Closing it stops the engine and web server.", flush=True)
     # private_mode=False keeps localStorage (UI prefs) between runs;
     # storage_path keeps that profile inside the repo folder.
+    try:
+        # Photo, Record and the Export buttons save files; pywebview blocks
+        # downloads unless told otherwise.
+        webview.settings["ALLOW_DOWNLOADS"] = True
+    except (AttributeError, KeyError, TypeError):
+        pass
     webview.start(
         private_mode=False,
         storage_path=str(BASE_DIR / ".webview"),

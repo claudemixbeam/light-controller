@@ -1800,6 +1800,23 @@
     #stage3dBar > * { pointer-events: auto; }
     .stage3d-real-row { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
     .stage3d-real-row[hidden] { display: none; }
+    #stage3dBar select { width: auto; padding: 3px 6px; font-size: 12px; }
+    #stage3dRec[aria-pressed="true"] { border-color: #ef4444; color: #fca5a5; font-variant-numeric: tabular-nums; }
+    .stage3d-tag, .stage3d-meter {
+      position: absolute; z-index: 3; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+      background: rgba(9, 9, 13, 0.92); font-size: 12px; pointer-events: none;
+    }
+    .stage3d-tag { white-space: nowrap; }
+    .stage-wrap.is-3d .stage-hint { top: auto; bottom: 46px; }
+    @media (max-width: 700px) {
+      #stage3dBar { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
+      #stage3dBar > * { flex: none; }
+      .stage3d-real-row { flex-wrap: nowrap; width: auto; }
+    }
+    .stage3d-meter { left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+    .stage3d-tag[hidden], .stage3d-meter[hidden] { display: none; }
+    .stage3d-meter-scale { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+    .stage3d-meter-scale i { width: 120px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, #08081f, #29389e 25%, #1a9994 50%, #facc40 80%, #fff7e0); }
     .desk-panel .fader-col:has(.fader-input:focus-visible) { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .desk-panel .fader-col.is-keyboard-focus { outline: 2px solid #7dd3fc; outline-offset: -2px; }
     .faders-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2837,16 +2854,31 @@
               <canvas id="stageCanvas" aria-label="Live stage preview"></canvas>
               <canvas id="stage3dCanvas" aria-label="3D stage preview" hidden></canvas>
               <div id="stage3dBar" class="stage-edit-bar" role="group" aria-label="3D view" hidden>
-                <button type="button" onclick="stage3dSetView('front')" title="View from the back of the seats (or double-click)">Front</button>
-                <button type="button" onclick="stage3dSetView('top')" title="Look straight down on the plan">Top</button>
-                <button type="button" onclick="stage3dSetView('side')" title="View from the side of the hall">Side</button>
+                <span class="stage-edit-group" role="group" aria-label="Camera">
+                  <button type="button" onclick="stage3dPickView('front')" title="From the back of the hall (or double-click empty space)">Front</button>
+                  <button type="button" onclick="stage3dPickView('seat')" title="From a seat in the third row">Seat</button>
+                  <button type="button" onclick="stage3dPickView('stage')" title="From the stage, looking out at the hall">Stage</button>
+                  <button type="button" onclick="stage3dPickView('podium')" title="Close up on the podium">Podium</button>
+                  <button type="button" onclick="stage3dPickView('side')" title="From the side of the hall">Side</button>
+                  <button type="button" onclick="stage3dPickView('top')" title="Straight down on the plan">Top</button>
+                </span>
+                <select id="stage3dViews" aria-label="My camera views" onchange="stage3dPickView(this.value)"></select>
+                <button id="stage3dPoint" type="button" aria-pressed="false" onclick="stage3dSetPoint(!stage3d.point)">Point light</button>
+                <button id="stage3dMeter" type="button" aria-pressed="false" onclick="stage3dSetMeter(!stage3d.meter)">Light meter</button>
+                <select id="stage3dPeople" aria-label="People" onchange="stage3dSetPeople(this.value)">
+                  <option value="none">No people</option>
+                  <option value="stage">People on stage</option>
+                  <option value="full">Full hall</option>
+                </select>
+                <button id="stage3dPhoto" type="button" onclick="stage3dPhoto()">Photo</button>
+                <button id="stage3dRec" type="button" aria-pressed="false" onclick="stage3dRecord()">Record</button>
                 <button id="stage3dReal" type="button" aria-pressed="false" onclick="stage3dSetReal(!stage3d.real)"
-                  title="Realistic: real spot lights with soft shadows, glow (bloom), drifting haze and filmic colour. Needs a real graphics card; turn off if the preview stutters.">Realistic</button>
+                  title="Glow, drifting haze, light bouncing round the room and filmic colour. Turn off if the preview stutters.">Realistic</button>
                 <label class="stage3d-haze" title="How much haze the beams show in">Haze
                   <input id="stage3dHaze" type="range" min="5" max="100" value="55" oninput="stage3dSetHaze(this.value)" />
                 </label>
                 <div id="stage3dRealRow" class="stage3d-real-row" hidden>
-                  <label class="stage3d-haze" title="How bright the real spot lights paint the room">Lamps
+                  <label class="stage3d-haze" title="How bright the lights paint the room">Lamps
                     <input id="stage3dCfg-lamp" type="range" min="0" max="300" oninput="stage3dSetCfg('lamp', this.value / 100)" />
                   </label>
                   <label class="stage3d-haze" title="Bounce: light that hits the floor, stage and walls reflects back in their colour onto the room and rig (light probes). 0 = only direct light.">Bounce
@@ -2861,12 +2893,17 @@
                   <label class="stage3d-haze" title="Overall brightness of the picture">Exposure
                     <input id="stage3dCfg-exposure" type="range" min="40" max="200" oninput="stage3dSetCfg('exposure', this.value / 100)" />
                   </label>
-                  <label class="stage3d-haze" title="Soft shadows from the 4 brightest lamps. The heaviest part: turn off on a slow graphics card.">
-                    <input id="stage3dCfg-shadows" type="checkbox" onchange="stage3dSetCfg('shadows', this.checked)" /> Shadows
+                  <label class="stage3d-haze" title="The podium and the people on stage throw soft shadows, from every light">
+                    <input id="stage3dCfg-shade" type="checkbox" onchange="stage3dSetCfg('shade', this.checked)" /> Shadows
                   </label>
                   <button type="button" onclick="stage3dResetCfg()" title="Back to the default Realistic settings">Reset</button>
                 </div>
               </div>
+              <div id="stage3dMeterKey" class="stage3d-meter" role="status" hidden>
+                <span id="stage3dMeterText"></span>
+                <span class="stage3d-meter-scale"><span>Dark</span><i aria-hidden="true"></i><span>Bright</span></span>
+              </div>
+              <div id="stage3dTag" class="stage3d-tag" hidden></div>
               <div id="stageEditBar" class="stage-edit-bar" role="group" aria-label="Stage editor" hidden>
                 <button id="stageEditUndo" type="button" onclick="stageEditUndo()" title="Undo the last stage edit (Ctrl+Z)" disabled>Undo</button>
                 <button id="stageEditRedo" type="button" onclick="stageEditRedo()" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>Redo</button>
@@ -8198,15 +8235,23 @@
     const STAGE3D_HAZE_KEY = "lc.stage3dHaze";
     const STAGE3D_BEAM_HALF_DEG = 2.5;
     const STAGE3D_REAL_KEY = "lc.stage3dReal";
-    // Realistic mode: this many real spot lights stand in for the whole rig
-    // (each one carries the summed light of its nearest fixtures), the first
-    // STAGE3D_SHADOW_SPOTS of them cast shadows.
+    // The bounce probes see the rig as this many lamps.
     const STAGE3D_REAL_SPOTS = 12;
-    const STAGE3D_SHADOW_SPOTS = 4;
+    const STAGE3D_MAX_LIGHTS = 128;
+    const STAGE3D_CELL_LIGHTS = 40;   // most lights that reach one cell
+    const STAGE3D_MAX_BLOCKERS = 5;    // podium + people that throw shadows
+    const STAGE3D_SPOT_CD = 22;        // relative candela of one wide light
+    const STAGE3D_CLEAR = 0x000000;
+    const STAGE3D_PLAIN_AMBIENT = 0.16;
+    const STAGE3D_HAZE_GAIN = 0.6;
+    const STAGE3D_FILM_GAIN = 2.6;     // Realistic: the film curve eats light
+    const STAGE3D_BEAM_REACH = 40;     // metres; walls and floor cut it
+    const STAGE3D_HEAD_LENS = 0.16;    // moving head: pivot to lens
+    const STAGE3D_PEOPLE_KEY = "lc.stage3dPeople";
     const STAGE3D_REAL_CFG_KEY = "lc.stage3dRealCfg";
     // Defaults fit a laptop with Intel UHD graphics (e.g. IdeaPad Slim 3):
-    // shadows off. bounce = how much light the lit floor throws back up.
-    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, bounce: 2.5, bloom: 0.3, glow: 0.22, exposure: 1.0, shadows: false };
+    // bounce = how much light the lit floor throws back up.
+    const STAGE3D_REAL_DEFAULTS = { lamp: 1.4, bounce: 2.5, bloom: 0.3, glow: 0.22, exposure: 1.0, shade: true };
     // Bounce light: a grid of irradiance probes (three.js LightProbeGridWebGL,
     // L2 spherical harmonics) over the hall. Each probe renders a tiny
     // cubemap of the lit room, so light that lands on the floor, deck,
@@ -8235,7 +8280,7 @@
         for (const k of ["lamp", "bounce", "bloom", "glow", "exposure"]) {
           if (Number.isFinite(Number(raw[k]))) cfg[k] = Number(raw[k]);
         }
-        if (typeof raw.shadows === "boolean") cfg.shadows = raw.shadows;
+        if (typeof raw.shade === "boolean") cfg.shade = raw.shade;
       } catch (err) {}
       return cfg;
     }
@@ -8249,7 +8294,21 @@
       real: (() => { try { return localStorage.getItem(STAGE3D_REAL_KEY) === "1"; } catch (err) { return false; } })(),
       composer: null,
       bloom: null,
-      spots: [],
+      meter: false,
+      point: false,
+      people: (() => {
+        try {
+          const v = localStorage.getItem(STAGE3D_PEOPLE_KEY);
+          return ["none", "stage", "full"].includes(v) ? v : "stage";
+        } catch (err) { return "stage"; }
+      })(),
+      crowd: null,
+      crowdKey: "",
+      ring: null,
+      shared: null,
+      fly: null,
+      myView: -1,
+      rec: null,
       probes: null,
       probeCursor: 0,
       bakeScene: null,
@@ -8272,7 +8331,6 @@
       controls: null,
       room: null,
       box: null,
-      roomRect: { x: 0, y: 0, z: 0, w: 0 }, // x0 x1 z0 z1, shared by all pools
       rig: null,
       roomKey: "",
       rigKey: "",
@@ -8284,6 +8342,11 @@
       orbiting: false,
       viewSet: false
     };
+
+    // The light meter draws plain: no glow or film curve over its colours.
+    function stage3dReal() {
+      return stage3d.real && !stage3d.meter;
+    }
 
     function stage3dActive() {
       return stage3d.on && !stageEdit.on && !stage3d.failed;
@@ -8334,7 +8397,7 @@
     }
 
     // The drawn room in world metres. walls: side walls too (hall on), not
-    // just the back wall at z0. Every beam and pool is cut to this box.
+    // just the back wall at z0, and a ceiling. Every beam is cut to this box.
     const STAGE3D_WALL_H = 9;
     function stage3dRoomBox() {
       const { W, D } = aimStageDims();
@@ -8354,8 +8417,8 @@
     }
 
     // Where a ray from o along unit d meets the podium top, the deck, the
-    // hall floor or a wall. floor: true when it lands on a surface that gets
-    // a pool; surface names it (podium, deck, floor, wall, air). land: the
+    // hall floor, a wall or the ceiling. floor: true when it lands on
+    // something flat; surface names it (podium, deck, floor, wall, ceiling, air). land: the
     // floor landing, for a wall hit the one behind the wall (the near part
     // of a wide cone still reaches the floor in front of it), or null.
     function stage3dHit(o, d) {
@@ -8406,101 +8469,28 @@
         floor = false;
         surface = "wall";
       }
+      if (hall.enabled && d.y > 1e-6) {
+        const box = stage3dRoomBox();
+        const tTop = (box.y1 - o.y) / d.y;
+        if (tTop > 0 && tTop < len && o.x > box.x0 && o.x < box.x1) { len = tTop; surface = "ceiling"; }
+      }
       len = Math.max(0.2, Math.min(40, len));
       const end = at(len);
       if (floor) land = { len, surface, end };
       return { len, floor, surface, end, land };
     }
 
-    // How far a cone that ends on a wall must be drawn so its far rim meets
-    // the wall too (the part behind the wall is cut off when drawing).
-    function stage3dConeLen(o, d, hit, half) {
-      if (hit.surface !== "wall") return hit.len;
-      const box = stage3dRoomBox();
-      // The wall that was hit: the one the end point lies on.
-      const onBack = Math.abs(hit.end.z - box.z0) < 1e-3;
-      const c = Math.abs(onBack ? d.z : d.x);
-      const k = c - Math.tan((half * Math.PI) / 180) * Math.sqrt(Math.max(0, 1 - c * c));
-      return k > 0.02 ? Math.min(40, (hit.len * c) / k) : 40;
-    }
-
-    // The part of each wall a light's cone can reach: { back, left, right },
-    // each null or { a0, a1, y0, y1 } (a = x on the back wall, z on a side
-    // wall). The wall pool shader works out the exact shape inside it.
-    function stage3dWallAreas(o, d, half) {
-      const box = stage3dRoomBox();
-      const out = { back: null, left: null, right: null };
-      if (o.x <= box.x0 || o.x >= box.x1 || o.z <= box.z0) return out;
-      // Rays around the soft rim of the cone, plus its axis.
-      const k = Math.tan((half * Math.PI) / 180) * 1.2;
-      const up = Math.abs(d.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
-      let ax = { x: d.y * up.z - d.z * up.y, y: d.z * up.x - d.x * up.z, z: d.x * up.y - d.y * up.x };
-      const n = Math.hypot(ax.x, ax.y, ax.z) || 1;
-      ax = { x: ax.x / n, y: ax.y / n, z: ax.z / n };
-      const ay = { x: d.y * ax.z - d.z * ax.y, y: d.z * ax.x - d.x * ax.z, z: d.x * ax.y - d.y * ax.x };
-      const rays = [d];
-      for (let i = 0; i < 24; i++) {
-        const c = Math.cos((i * Math.PI) / 12) * k;
-        const s = Math.sin((i * Math.PI) / 12) * k;
-        rays.push({ x: d.x + ax.x * c + ay.x * s, y: d.y + ax.y * c + ay.y * s, z: d.z + ax.z * c + ay.z * s });
-      }
-      const area = (dist, toward, along, aMin, aMax) => {
-        const r = { a0: Infinity, a1: -Infinity, y0: Infinity, y1: -Infinity };
-        if (!rays.some((q) => toward(q) > 1e-4 && dist / toward(q) < 40)) return null;
-        for (const q of rays) {
-          const t = toward(q) > 1e-4 ? Math.min(40, dist / toward(q)) : 40;
-          const a = along(o) + along(q) * t;
-          const y = o.y + q.y * t;
-          r.a0 = Math.min(r.a0, a);
-          r.a1 = Math.max(r.a1, a);
-          r.y0 = Math.min(r.y0, y);
-          r.y1 = Math.max(r.y1, y);
-        }
-        r.a0 = Math.max(aMin, r.a0);
-        r.a1 = Math.min(aMax, r.a1);
-        r.y0 = Math.max(box.y0, r.y0);
-        r.y1 = Math.min(box.y1, r.y1);
-        return r.a1 - r.a0 > 0.01 && r.y1 - r.y0 > 0.01 ? r : null;
-      };
-      out.back = area(o.z - box.z0, (q) => -q.z, (q) => q.x, box.x0, box.x1);
-      if (box.walls) {
-        out.left = area(o.x - box.x0, (q) => -q.x, (q) => q.z, box.z0, box.z1);
-        out.right = area(box.x1 - o.x, (q) => q.x, (q) => q.z, box.z0, box.z1);
-      }
-      return out;
-    }
-
-    // A beam that lands on the deck or the podium near its edge: the part of
-    // the cone past the edge carries on down to the hall floor. Returns that
-    // floor landing (len, end) or null when the whole cone fits on top.
-    function stage3dSpill(o, d, hit, radius) {
-      if (hit.surface !== "deck" && hit.surface !== "podium") return null;
-      if (!aimHallCfg().enabled || d.y >= -0.01) return null;
-      const reach = radius * 1.2; // the pool's soft edge
-      const e = hit.end;
-      if (hit.surface === "deck") {
-        const r = stage3dDeckRect();
-        const inside = Math.min(e.x - r.x0, r.x1 - e.x, e.z - r.z0, r.z1 - e.z);
-        if (inside > reach) return null;
-      } else {
-        const pod = stage3dPodium();
-        if (pod.rTop - Math.hypot(e.x - pod.x, e.z - pod.z) > reach) return null;
-      }
-      // It may land behind a side wall: the pool is cut to the room when drawn.
-      const len = Math.min(40, (o.y - stage3dHallFloorY()) / -d.y);
-      if (d.z < -1e-6 && o.z / -d.z < len) return null; // the back wall comes first
-      return { len, end: { x: o.x + d.x * len, y: o.y + d.y * len, z: o.z + d.z * len } };
-    }
-
     // One light's beam in world metres: origin, unit direction, length,
     // half angle (degrees), whether it ends on a floor and what it lands on.
-    // spill: where the cone past a deck or podium edge reaches the floor.
-    // land: its floor landing (see stage3dHit); coneLen: length to draw.
+    // land: its floor landing (see stage3dHit).
     function stage3dBeam(fx, pan, tilt) {
       const head = aimPlanFor(fx);
       const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
       let d;
-      if (isMoverMode(fx.mode)) {
+      // While a landing spot is being picked, a moving head shows it too.
+      const pick = stageEdit.pick;
+      const trying = pick && pick.kind === "land" && pick.preview && (pick.ids ? pick.ids.includes(fx.id) : pick.fxId === fx.id);
+      if (isMoverMode(fx.mode) && !trying) {
         d = stage3dMoverDir(fx, pan, tilt);
       } else {
         // Fixed lights land where the stage editor says (set or default).
@@ -8518,19 +8508,16 @@
       const hit = stage3dHit(o, d);
       const spread = Number(state.beam_spread || 68);
       const half = isMoverMode(fx.mode) ? STAGE3D_BEAM_HALF_DEG : aimClamp(spread * 0.2, 5, 30);
-      const radius = Math.tan((half * Math.PI) / 180) * hit.len;
-      const spill = stage3dSpill(o, d, hit, radius);
-      const coneLen = spill ? spill.len : stage3dConeLen(o, d, hit, half);
-      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, surface: hit.surface, half, spill, land: hit.land, coneLen };
+      return { o, d, len: hit.len, end: hit.end, floor: hit.floor, surface: hit.surface, half, land: hit.land };
     }
 
     function stage3dRoomKey() {
-      return JSON.stringify([aimStageDims(), aimHallCfg(), stage3d.real]);
+      return JSON.stringify([aimStageDims(), aimHallCfg(), stage3dReal()]);
     }
 
     function stage3dRigKey() {
       return JSON.stringify([
-        stage3d.real, stage3d.real && stage3d.cfg.shadows, aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
+        stage3dReal(), aimStageDims(), aimHallCfg().enabled, aimUi.cfg && aimUi.cfg.truss_height_m,
         (state.trusses || []).map((t) => [t.id, t.depth_m, t.height_m, t.y]),
         (state.fixtures || []).map((f) => [f.id, f.mode, f.truss_id, f.x, f.aim, f.locked])
       ]);
@@ -8551,156 +8538,6 @@
       const tex = new T.CanvasTexture(c);
       tex.colorSpace = T.SRGBColorSpace;
       return tex;
-    }
-
-    // Floor pool material: the soft pool texture, cut to the surface it lies
-    // on so a pool at the deck edge never hangs in the air past it.
-    // clip mode: 0 none, 1 inside rect, 2 outside rect, 3 inside circle,
-    // 4 outside circle (rect x0 x1 z0 z1, circle cx cz r, world metres).
-    // uRoomRect always cuts it at the walls.
-    function stage3dPoolMaterial(T) {
-      const clip = {
-        uClipMode: { value: 0 },
-        // Plain {x,y,z,w}: the bundled three.js build has no Vector4.
-        uClipRect: { value: { x: 0, y: 0, z: 0, w: 0 } },
-        uClipCirc: { value: { x: 0, y: 0, z: 0 } },
-        uRoomRect: { value: stage3d.roomRect }
-      };
-      const mat = new T.MeshBasicMaterial({
-        map: stage3d.poolTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0
-      });
-      mat.userData.clip = clip;
-      mat.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, clip);
-        shader.vertexShader = "varying vec3 vPoolW;\n" + shader.vertexShader.replace(
-          "#include <project_vertex>",
-          "#include <project_vertex>\n  vPoolW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-        shader.fragmentShader = [
-          "varying vec3 vPoolW;",
-          "uniform float uClipMode;",
-          "uniform vec4 uClipRect;",
-          "uniform vec3 uClipCirc;",
-          "uniform vec4 uRoomRect;",
-          shader.fragmentShader.replace("void main() {", `void main() {
-            if (vPoolW.x < uRoomRect.x || vPoolW.x > uRoomRect.y || vPoolW.z < uRoomRect.z || vPoolW.z > uRoomRect.w) discard;
-            if (uClipMode > 0.5) {
-              bool inRect = vPoolW.x >= uClipRect.x && vPoolW.x <= uClipRect.y && vPoolW.z >= uClipRect.z && vPoolW.z <= uClipRect.w;
-              bool inCirc = distance(vPoolW.xz, uClipCirc.xy) <= uClipCirc.z;
-              if (uClipMode < 1.5 && !inRect) discard;
-              else if (uClipMode > 1.5 && uClipMode < 2.5 && inRect) discard;
-              else if (uClipMode > 2.5 && uClipMode < 3.5 && !inCirc) discard;
-              else if (uClipMode > 3.5 && inCirc) discard;
-            }`)
-        ].join("\n");
-      };
-      mat.customProgramCacheKey = () => "lc-pool-clip";
-      return mat;
-    }
-
-    // Set a pool's cut: what it lies on (deck, podium, floor) and, for a
-    // spill pool, which edge it fell past.
-    function stage3dSetPoolClip(mat, surface, spillFrom) {
-      const c = mat.userData.clip;
-      const hallOn = aimHallCfg().enabled;
-      const r = stage3dDeckRect();
-      const pod = stage3dPodium();
-      Object.assign(c.uClipRect.value, { x: r.x0, y: r.x1, z: r.z0, w: r.z1 });
-      if (pod) Object.assign(c.uClipCirc.value, { x: pod.x, y: pod.z, z: surface === "podium" ? pod.rTop : pod.rBase });
-      let mode = 0;
-      if (!hallOn) mode = 0;
-      else if (spillFrom === "podium") mode = 4;
-      else if (spillFrom === "deck") mode = 2;
-      else if (surface === "deck") mode = 1;
-      else if (surface === "podium") mode = 3;
-      else if (surface === "floor") mode = 2;
-      c.uClipMode.value = mode;
-    }
-
-    // Light landing on a wall: the exact cut of the cone with the wall, with
-    // the same soft edge as the floor pools, dimming with distance. Light
-    // that the deck or the podium top already caught does not reach it.
-    function stage3dWallPoolMaterial(T) {
-      return new T.ShaderMaterial({
-        uniforms: {
-          uColor: { value: new T.Color(1, 1, 1) },
-          uOpacity: { value: 0 },
-          uO: { value: { x: 0, y: 0, z: 0 } },
-          uD: { value: { x: 0, y: -1, z: 0 } },
-          uTan: { value: 0.1 },
-          uLen: { value: 1 },
-          uDeck: { value: { x: 0, y: 0, z: 0, w: 0 } },
-          uPod: { value: { x: 0, y: 0, z: 0, w: 0 } } // x, z, top radius, top y
-        },
-        vertexShader: `
-          varying vec3 vW;
-          void main() {
-            vec4 w = modelMatrix * vec4(position, 1.0);
-            vW = w.xyz;
-            gl_Position = projectionMatrix * viewMatrix * w;
-          }`,
-        fragmentShader: `
-          uniform vec3 uColor;
-          uniform float uOpacity;
-          uniform vec3 uO;
-          uniform vec3 uD;
-          uniform float uTan;
-          uniform float uLen;
-          uniform vec4 uDeck;
-          uniform vec4 uPod;
-          varying vec3 vW;
-          void main() {
-            vec3 v = vW - uO;
-            float along = dot(v, uD);
-            if (along <= 0.0) discard;
-            float rad = length(v - along * uD) / (along * uTan);
-            if (rad >= 1.0) discard;
-            if (uO.y > 0.0 && vW.y < 0.0) {
-              vec2 q = uO.xz + v.xz * (uO.y / (uO.y - vW.y));
-              if (q.x > uDeck.x && q.x < uDeck.y && q.y > uDeck.z && q.y < uDeck.w) discard;
-            }
-            if (uPod.z > 0.0 && uO.y > uPod.w && vW.y < uPod.w) {
-              vec2 q = uO.xz + v.xz * ((uO.y - uPod.w) / (uO.y - vW.y));
-              if (distance(q, uPod.xy) < uPod.z) discard;
-            }
-            float a = rad < 0.55 ? mix(1.0, 0.55, rad / 0.55) : 0.55 * (1.0 - rad) / 0.45;
-            float far = uLen / along;
-            gl_FragColor = vec4(uColor, a * uOpacity * min(1.0, far * far * 1.5));
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-          }`,
-        transparent: true,
-        depthWrite: false,
-        blending: T.AdditiveBlending
-      });
-    }
-
-    // Place one light's wall pools (its three meshes share one material).
-    function stage3dSetWallPools(it, b, color, opacity) {
-      const box = stage3d.box;
-      const areas = stage3dWallAreas(b.o, b.d, b.half);
-      const lift = 0.01;
-      for (const name of ["back", "left", "right"]) {
-        const m = it.wallPools[name];
-        const r = areas[name];
-        m.visible = !!r;
-        if (!r) continue;
-        const a = (r.a0 + r.a1) / 2;
-        const y = (r.y0 + r.y1) / 2;
-        if (name === "back") m.position.set(a, y, box.z0 + lift);
-        else m.position.set(name === "left" ? box.x0 + lift : box.x1 - lift, y, a);
-        m.scale.set(r.a1 - r.a0, r.y1 - r.y0, 1);
-      }
-      const u = it.wallPools.back.material.uniforms;
-      const deck = stage3dDeckRect();
-      const pod = stage3dPodium();
-      u.uColor.value.copy(color);
-      u.uOpacity.value = opacity;
-      Object.assign(u.uO.value, b.o);
-      Object.assign(u.uD.value, b.d);
-      u.uTan.value = Math.tan((b.half * Math.PI) / 180) * 1.2;
-      u.uLen.value = b.len;
-      Object.assign(u.uDeck.value, { x: deck.x0, y: deck.x1, z: deck.z0, w: deck.z1 });
-      Object.assign(u.uPod.value, pod ? { x: pod.x, y: pod.z, z: pod.rTop, w: pod.top } : { z: 0 });
     }
 
     // Small tiling value noise (two octaves) for the beam haze.
@@ -8740,91 +8577,573 @@
       }
       g.putImageData(img, 0, 0);
       const tex = new T.CanvasTexture(c);
-      // 1000 = THREE.RepeatWrapping (the bundled build does not export it).
-      tex.wrapS = 1000;
-      tex.wrapT = 1000;
+      tex.wrapS = T.RepeatWrapping;
+      tex.wrapT = T.RepeatWrapping;
       return tex;
     }
 
-    // Additive cone: bright at the lens, fading along its length, soft at
-    // the edges (view-angle falloff), so it reads as a beam in haze.
-    function stage3dBeamMaterial(T) {
-      return new T.ShaderMaterial({
-        uniforms: {
-          uColor: { value: new T.Color(1, 1, 1) },
-          uAlpha: { value: 0 },
+    // Every lit fixture as numbers the shaders and the light meter share:
+    // origin at the lens, unit direction, cone slope k (tan of its rim),
+    // lens radius r0, rim softness, colour (linear RGB) and candela.
+    function stage3dLight(b, live, extra) {
+      const lin = (v) => { const c = aimClamp(v / 255, 0, 1); return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const half = (b.half * Math.PI) / 180;
+      const x = extra || {};
+      return {
+        o: b.o, d: b.d, k: Math.tan(half) * 1.15 * (x.widen || 1), r0: x.r0 || 0.1, soft: x.soft === undefined ? 0.85 : x.soft,
+        cell: x.cell === undefined ? -1 : x.cell, rot: x.rot || 0,
+        r: lin(live.r), g: lin(live.g), b: lin(live.b),
+        // Narrow beams pack their light into a smaller cone: brighter.
+        cd: STAGE3D_SPOT_CD * aimClamp(0.35 / Math.max(0.05, half * 1.25), 1, 6)
+      };
+    }
+
+    // How bright a cone is at rho = distance from its axis / its rim.
+    function stage3dProfile(rho, soft) {
+      const t = aimClamp((rho - (1 - soft)) / Math.max(1e-3, soft), 0, 1);
+      return 1 - t * t * (3 - 2 * t);
+    }
+
+    // Light arriving on a surface point p with normal n (relative units, not
+    // lux). The same sum as the shader's lcRig, without gobos and people:
+    // the deck and the podium block what lies behind them.
+    function stage3dLitAt(p, n, lights, deck, pod) {
+      let sum = 0;
+      for (const l of lights) {
+        const v = { x: p.x - l.o.x, y: p.y - l.o.y, z: p.z - l.o.z };
+        const d2 = v.x * v.x + v.y * v.y + v.z * v.z;
+        const dist = Math.sqrt(d2) || 1e-6;
+        const nl = -(v.x * n.x + v.y * n.y + v.z * n.z) / dist;
+        const along = v.x * l.d.x + v.y * l.d.y + v.z * l.d.z;
+        if (nl <= 0 || along <= 0) continue;
+        const rho = Math.sqrt(Math.max(0, d2 - along * along)) / (l.r0 + l.k * along);
+        if (rho >= 1) continue;
+        const past = (top) => { const t = (l.o.y - top) / (l.o.y - p.y); return { x: l.o.x + v.x * t, z: l.o.z + v.z * t }; };
+        if (deck && p.y < -0.02 && l.o.y > 0) {
+          const q = past(0);
+          if (q.x > deck.x0 && q.x < deck.x1 && q.z > deck.z0 && q.z < deck.z1) continue;
+        }
+        if (pod && p.y < pod.top - 0.02 && l.o.y > pod.top) {
+          const q = past(pod.top);
+          if (Math.hypot(q.x - pod.x, q.z - pod.z) < pod.rTop) continue;
+        }
+        sum += (l.cd * (0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b) * stage3dProfile(rho, l.soft) * nl) / Math.max(0.25, d2);
+      }
+      return sum;
+    }
+
+    // Light meter numbers: the deck's average, how even it is (darkest tenth
+    // / average, away from the edges), faces of people standing there (light
+    // from the front at 1.6 m) and the podium top against the average,
+    // and the level drawn as the hottest colour.
+    function stage3dMeter(lights) {
+      const deck = stage3dDeckRect();
+      const pod = stage3dPodium();
+      const up = { x: 0, y: 1, z: 0 };
+      const cells = [];
+      for (let i = 0; i < 12; i++) for (let j = 0; j < 8; j++) {
+        const x = deck.x0 + (deck.x1 - deck.x0) * (0.08 + (0.84 * i) / 11);
+        const z = deck.z0 + (deck.z1 - deck.z0) * (0.12 + (0.76 * j) / 7);
+        cells.push(stage3dLitAt({ x, y: 0, z }, up, lights, null, pod));
+      }
+      cells.sort((a, b) => a - b);
+      const avg = cells.reduce((a, b) => a + b, 0) / cells.length;
+      const podium = pod ? stage3dLitAt({ x: pod.x, y: pod.top, z: pod.z }, up, lights, deck, null) : null;
+      let face = 0;
+      for (const k of [0.25, 0.5, 0.75]) {
+        const at = { x: deck.x0 + (deck.x1 - deck.x0) * k, y: 1.6, z: deck.z0 + (deck.z1 - deck.z0) * 0.6 };
+        face += stage3dLitAt(at, { x: 0, y: 0, z: 1 }, lights, null, null) / 3;
+      }
+      return {
+        faces: avg > 1e-6 ? face / avg : 0,
+        avg, even: avg > 1e-6 ? cells[Math.floor(cells.length * 0.1)] / avg : 0,
+        podium: podium !== null && avg > 1e-6 ? podium / avg : null,
+        top: Math.max(1e-3, cells[Math.floor(cells.length * 0.95)], podium || 0)
+      };
+    }
+
+    // Beam extras read from the live channels of a fixture file, found by
+    // channel name: gobo, prism, rotation, frost, focus and a closed shutter.
+    // The file does not say which picture sits on which value, so a gobo
+    // shows a stand-in pattern: same value, same pattern.
+    function stage3dBeamExtras(names, holds, read) {
+      const out = { cell: -1, rot: 0, soft: 0.35, widen: 1, closed: false };
+      const find = (re) => names.findIndex((n) => re.test(String(n || "")));
+      const at = (i) => (i >= 0 ? read(i) : undefined);
+      const shutter = find(/^shutter/i);
+      const open = (holds || []).find((h) => h[0] === shutter);
+      // Only where the file opens the shutter at a high value is 0 "closed".
+      if (shutter >= 0 && open && open[1] > 127 && at(shutter) === 0) out.closed = true;
+      const gobo = Number(at(find(/^gobo\s*1?$/i)) || 0);
+      const prism = Number(at(find(/^prism\s*1?$/i)) || 0);
+      if (gobo > 7) out.cell = Math.min(7, Math.floor(gobo / 32));
+      if (prism > 7) {
+        out.cell = 8 + (out.cell >= 0 ? out.cell : 7);
+        out.widen = 1.9;
+        out.rot = (Number(at(find(/^prism.*rot/i)) || 0) / 255) * Math.PI * 2;
+      }
+      const frost = Number(at(find(/^frost/i)) || 0) / 255;
+      out.soft = 0.35 + 0.6 * frost;
+      out.widen *= 1 + frost;
+      if (frost > 0.6) out.cell = -1; // heavy frost washes the picture out
+      return out;
+    }
+
+    // Gobo atlas, 4 x 4 cells: 8 patterns, then the same 8 through a
+    // three-facet prism. Cell 7 is the open (plain) beam.
+    function stage3dGoboTexture(T) {
+      const S = 128;
+      const draw = (g, i) => {
+        // Unit circle, white = light.
+        const dot = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+        g.fillStyle = "#fff";
+        g.strokeStyle = "#fff";
+        if (i === 0) { for (let a = 0; a < 6; a++) dot(0.62 * Math.cos(a * 1.0472), 0.62 * Math.sin(a * 1.0472), 0.2); dot(0, 0, 0.24); }
+        else if (i === 1) { for (let a = 0; a < 5; a++) { g.save(); g.rotate(a * 1.2566); g.beginPath(); g.ellipse(0, 0.5, 0.17, 0.42, 0, 0, 7); g.fill(); g.restore(); } }
+        else if (i === 2) { g.lineWidth = 0.17; for (const r of [0.3, 0.75]) { g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); } }
+        else if (i === 3) { for (let a = 0; a < 8; a++) { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 0.92, a * 0.7854, a * 0.7854 + 0.36); g.fill(); } }
+        else if (i === 4) { for (let y = -2; y <= 2; y++) g.fillRect(-1, y * 0.38 - 0.1, 2, 0.2); }
+        else if (i === 5) { let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let n = 0; n < 34; n++) { const a = rnd() * 6.283; const r = 0.88 * Math.sqrt(rnd()); dot(r * Math.cos(a), r * Math.sin(a), 0.05 + 0.1 * rnd()); } }
+        else if (i === 6) { g.beginPath(); for (let a = 0; a < 10; a++) { const r = a % 2 ? 0.36 : 0.9; g.lineTo(r * Math.sin(a * 0.6283), r * Math.cos(a * 0.6283)); } g.fill(); }
+        else dot(0, 0, 1);
+      };
+      const c = document.createElement("canvas");
+      c.width = c.height = S * 4;
+      const g = c.getContext("2d");
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, S * 4, S * 4);
+      for (let i = 0; i < 16; i++) {
+        g.save();
+        g.beginPath();
+        g.rect((i % 4) * S, Math.floor(i / 4) * S, S, S);
+        g.clip();
+        g.translate(((i % 4) + 0.5) * S, (Math.floor(i / 4) + 0.5) * S);
+        g.scale(S * 0.48, S * 0.48);
+        g.filter = "blur(1.2px)";
+        if (i < 8) draw(g, i);
+        else {
+          for (let f = 0; f < 3; f++) {
+            g.save();
+            g.translate(0.5 * Math.cos(f * 2.0944), 0.5 * Math.sin(f * 2.0944));
+            g.scale(0.47, 0.47);
+            draw(g, i - 8);
+            g.restore();
+          }
+        }
+        g.restore();
+      }
+      const tex = new T.CanvasTexture(c);
+      tex.flipY = false;
+      return tex;
+    }
+
+    // Values shared by every surface and beam shader (one object each, so
+    // setting it once a frame reaches them all).
+    function stage3dShared(T) {
+      const n = STAGE3D_MAX_LIGHTS;
+      const data = new Float32Array(n * 4 * 4);
+      const tex = new T.DataTexture(data, 4, n, T.RGBAFormat, T.FloatType);
+      tex.needsUpdate = true;
+      return {
+        data, tex,
+        u: {
+          uRigTex: { value: tex },
+          uGobo: { value: stage3dGoboTexture(T) },
+          uNoise: { value: stage3dNoiseTexture(T) },
+          uDeck: { value: new T.Vector4() },          // x0 x1 z0 z1
+          uCyl: { value: Array.from({ length: STAGE3D_MAX_BLOCKERS }, () => new T.Vector4()) }, // x z radius top
+          uCylN: { value: 0 },
+          uCells: { value: tex },                     // which lights reach which part of the room
+          uCellMin: { value: new T.Vector3() },
+          uCellSize: { value: new T.Vector3(1, 1, 1) },
+          uCellN: { value: new T.Vector3(1, 1, 1) },
+          uMeter: { value: 0 },                       // 0 off, else the level of the hottest colour
+          uBoxMin: { value: new T.Vector3() },
+          uBoxMax: { value: new T.Vector3() },
           uTime: { value: 0 },
-          uReal: { value: 0 },
-          uFallK: { value: 1 },
-          uBoxMin: { value: { x: -1e4, y: -1e4, z: -1e4 } },
-          uBoxMax: { value: { x: 1e4, y: 1e4, z: 1e4 } },
-          uNoise: { value: stage3d.noiseTex }
-        },
+          uGrain: { value: 0 },
+          uDepth: { value: null },                    // the drawn scene, for the beams
+          uPixel: { value: new T.Vector2() },
+          uEye: { value: new T.Vector3() },           // camera forward
+          uNearFar: { value: new T.Vector2(0.1, 200) }
+        }
+      };
+    }
+
+    // Which lights can reach which cell of the room: a surface then only adds
+    // up the lights of its own cell, not the whole rig. Cells are about 1 m;
+    // each lists up to STAGE3D_CELL_LIGHTS light numbers (255 ends the list).
+    function stage3dCellGrid(box) {
+      const axis = (a, b, want, most) => { const n = Math.max(1, Math.min(most, Math.ceil((b - a) / want))); return { n, size: (b - a) / n }; };
+      const x = axis(box.x0, box.x1, 1, 40);
+      const y = axis(box.y0, box.y1, 1.5, 8);
+      const z = axis(box.z0, box.z1, 1, 48);
+      return { nx: x.n, ny: y.n, nz: z.n, sx: x.size, sy: y.size, sz: z.size, x0: box.x0, y0: box.y0, z0: box.z0 };
+    }
+
+    // Cells a cone touches (a cell counts as the ball around it, so the list
+    // is a little generous, never short).
+    function stage3dLightCells(grid, l) {
+      const out = [];
+      const ball = Math.hypot(grid.sx, grid.sy, grid.sz) / 2 + 0.05;
+      const reach = ball * Math.sqrt(1 + l.k * l.k);
+      for (let iy = 0; iy < grid.ny; iy++) for (let iz = 0; iz < grid.nz; iz++) for (let ix = 0; ix < grid.nx; ix++) {
+        const x = grid.x0 + (ix + 0.5) * grid.sx - l.o.x;
+        const y = grid.y0 + (iy + 0.5) * grid.sy - l.o.y;
+        const z = grid.z0 + (iz + 0.5) * grid.sz - l.o.z;
+        const along = x * l.d.x + y * l.d.y + z * l.d.z;
+        if (along < -ball) continue;
+        const rim = l.r0 + l.k * Math.max(0, along) + reach;
+        if (x * x + y * y + z * z - along * along <= rim * rim) out.push(ix + iz * grid.nx + iy * grid.nx * grid.nz);
+      }
+      return out;
+    }
+
+    // Refresh the lists: only lights that moved are worked out again.
+    function stage3dUpdateCells(lights) {
+      const T = stage3d.T;
+      const sh = stage3d.shared;
+      const n = Math.min(STAGE3D_MAX_LIGHTS, lights.length);
+      const gridKey = JSON.stringify(stage3d.box);
+      if (sh.gridKey !== gridKey) {
+        const g = stage3dCellGrid(stage3d.box);
+        sh.gridKey = gridKey;
+        sh.grid = g;
+        sh.cellCache = new Map();
+        if (sh.cellTex) sh.cellTex.dispose();
+        sh.cellData = new Uint8Array(g.nx * g.nz * g.ny * STAGE3D_CELL_LIGHTS);
+        sh.cellTex = new T.DataTexture(sh.cellData, g.nx * g.nz, g.ny * (STAGE3D_CELL_LIGHTS / 4), T.RGBAFormat, T.UnsignedByteType);
+        sh.u.uCells.value = sh.cellTex;
+        sh.u.uCellMin.value.set(g.x0, g.y0, g.z0);
+        sh.u.uCellSize.value.set(g.sx, g.sy, g.sz);
+        sh.u.uCellN.value.set(g.nx, g.ny, g.nz);
+      }
+      let moved = sh.cellIds === undefined;
+      const ids = [];
+      for (let i = 0; i < n; i++) {
+        const l = lights[i];
+        const key = [l.o.x, l.o.y, l.o.z, l.d.x, l.d.y, l.d.z, l.k].map((v) => v.toFixed(3)).join(",");
+        const had = sh.cellCache.get(l.id);
+        if (!had || had.key !== key) { sh.cellCache.set(l.id, { key, cells: stage3dLightCells(sh.grid, l) }); moved = true; }
+        ids.push(l.id);
+      }
+      const order = ids.join("|");
+      if (!moved && order === sh.cellIds) return;
+      sh.cellIds = order;
+      const { grid, cellData } = sh;
+      const per = grid.nx * grid.nz;
+      const count = new Uint8Array(per * grid.ny);
+      cellData.fill(255);
+      for (let i = 0; i < n; i++) {
+        for (const c of sh.cellCache.get(ids[i]).cells) {
+          const k = count[c];
+          if (k >= STAGE3D_CELL_LIGHTS) continue;
+          count[c] = k + 1;
+          const row = Math.floor(c / per) * (STAGE3D_CELL_LIGHTS / 4) + (k >> 2);
+          cellData[(row * per + (c % per)) * 4 + (k & 3)] = i;
+        }
+      }
+      sh.cellTex.needsUpdate = true;
+    }
+
+    // Shader code used by both surfaces and beams.
+    const STAGE3D_GLSL = `
+      uniform sampler2D uGobo;
+      uniform vec4 uDeck;
+      float lcProfile(float rho, float soft) { return 1.0 - smoothstep(1.0 - soft, 1.0, rho); }
+      float lcGobo(vec2 p, float cell) {
+        vec2 c = vec2(mod(cell, 4.0), floor(cell / 4.0));
+        return textureLod(uGobo, (c + 0.5 + clamp(p, -1.0, 1.0) * 0.48) * 0.25, 0.0).r;
+      }
+      // Is p (below the deck) in the shadow the deck throws for a light at o?
+      bool lcUnderDeck(vec3 o, vec3 p) {
+        if (p.y > -0.02 || o.y <= 0.0) return false;
+        vec2 q = o.xz + (p.xz - o.xz) * (o.y / (o.y - p.y));
+        return q.x > uDeck.x && q.x < uDeck.y && q.y > uDeck.z && q.y < uDeck.w;
+      }`;
+
+    // Make a three.js material take light from every fixture in the rig, one
+    // by one: the cone's exact shape on whatever it hits (floor, deck edge,
+    // chairs, people, walls), gobo and shadow included. This replaces both a
+    // dozen stand-in spot lights and the painted-on floor pools, compiles
+    // fast and costs one short loop per pixel.
+    // catches: the podium and people throw shadows on it. gloss: 0..1 sheen.
+    function stage3dRigLit(mat, catches, gloss = 0) {
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, stage3d.shared.u, { uGloss: { value: gloss } });
+        shader.vertexShader = "varying vec3 vLcW;\n" + shader.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+          vec4 lcW = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            lcW = instanceMatrix * lcW;
+          #endif
+          vLcW = (modelMatrix * lcW).xyz;`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("void main() {", `
+          varying vec3 vLcW;
+          uniform sampler2D uRigTex;
+          uniform sampler2D uCells;
+          uniform vec3 uCellMin;
+          uniform vec3 uCellSize;
+          uniform vec3 uCellN;
+          uniform vec4 uCyl[${STAGE3D_MAX_BLOCKERS}];
+          uniform int uCylN;
+          uniform float uMeter;
+          uniform float uGloss;
+          ${STAGE3D_GLSL}
+          vec3 lcRig(vec3 P, vec3 N, vec3 V, out vec3 sheen) {
+            vec3 sum = vec3(0.0);
+            sheen = vec3(0.0);
+            vec3 R = reflect(-V, N);
+            ivec3 at = ivec3(clamp((P + N * 0.02 - uCellMin) / uCellSize, vec3(0.0), uCellN - 1.0));
+            ivec2 cell = ivec2(at.x + at.z * int(uCellN.x), at.y * ${STAGE3D_CELL_LIGHTS / 4});
+            for (int n = 0; n < ${STAGE3D_CELL_LIGHTS}; n++) {
+              int i = int(texelFetch(uCells, cell + ivec2(0, n / 4), 0)[n % 4] * 255.0 + 0.5);
+              if (i == 255) break;
+              vec4 a = texelFetch(uRigTex, ivec2(0, i), 0); // lens, slope
+              vec3 v = P - a.xyz;
+              vec4 b = texelFetch(uRigTex, ivec2(1, i), 0); // direction, lens radius
+              float along = dot(v, b.xyz);
+              if (along <= 0.0) continue;
+              float d2 = dot(v, v);
+              float rim = b.w + a.w * along;
+              float off2 = d2 - along * along;
+              if (off2 >= rim * rim) continue;
+              vec3 l = -v * inversesqrt(d2);
+              float nl = dot(N, l);
+              if (nl <= 0.0) continue;
+              if (lcUnderDeck(a.xyz, P)) continue;
+              vec4 c = texelFetch(uRigTex, ivec2(2, i), 0); // colour x candela, softness
+              float lit = lcProfile(sqrt(max(0.0, off2)) / rim, c.w);
+              vec4 g = texelFetch(uRigTex, ivec2(3, i), 0); // gobo x axis, cell
+              if (g.w > -0.5) {
+                vec3 off = v - along * b.xyz;
+                lit *= lcGobo(vec2(dot(off, g.xyz), dot(off, cross(g.xyz, b.xyz))) / rim, g.w);
+              }
+              ${catches ? `
+              // Shadows of upright things (podium, people) as soft cylinders.
+              float flat_ = length(l.xz);
+              if (flat_ > 0.02) {
+                vec2 e = l.xz / flat_;
+                for (int j = 0; j < ${STAGE3D_MAX_BLOCKERS}; j++) {
+                  if (j >= uCylN) break;
+                  vec2 m = uCyl[j].xy - P.xz;
+                  float s = dot(m, e);
+                  if (s <= 0.0) continue;
+                  float y = P.y + l.y / flat_ * max(0.0, s - uCyl[j].z);
+                  float soft = 0.04 + s * 0.05;
+                  lit *= 1.0 - (1.0 - smoothstep(uCyl[j].z - soft, uCyl[j].z + soft, length(m - e * s)))
+                    * (1.0 - smoothstep(uCyl[j].w - soft, uCyl[j].w + soft, y));
+                }
+              }` : ""}
+              vec3 e3 = c.rgb * (lit / max(0.25, d2));
+              sum += e3 * nl;
+              if (uGloss > 0.0) sheen += e3 * pow(max(0.0, dot(R, l)), 24.0);
+            }
+            sheen *= uGloss;
+            return sum;
+          }
+          vec3 lcHeat(float t) {
+            // Dark blue, blue, teal, yellow, white: brighter is always lighter.
+            t = clamp(t, 0.0, 1.0);
+            vec3 c = mix(vec3(0.03, 0.03, 0.12), vec3(0.16, 0.22, 0.62), smoothstep(0.0, 0.25, t));
+            c = mix(c, vec3(0.10, 0.60, 0.58), smoothstep(0.25, 0.5, t));
+            c = mix(c, vec3(0.98, 0.80, 0.25), smoothstep(0.5, 0.8, t));
+            return mix(c, vec3(1.0, 0.97, 0.88), smoothstep(0.8, 1.0, t));
+          }
+          void main() {`)
+          .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+          vec3 lcSheen;
+          vec3 lcE = lcRig(vLcW, inverseTransformDirection(normal, viewMatrix), normalize(cameraPosition - vLcW), lcSheen);
+          reflectedLight.directDiffuse += lcE * diffuseColor.rgb * RECIPROCAL_PI;
+          totalEmissiveRadiance += lcSheen * RECIPROCAL_PI;`)
+          .replace("#include <opaque_fragment>", `
+          if (uMeter > 0.0) {
+            vec3 heat = lcHeat(dot(lcE, vec3(0.2126, 0.7152, 0.0722)) / uMeter);
+            outgoingLight = heat * heat * (0.75 + 0.25 * abs(normal.z));
+          }
+          #include <opaque_fragment>`);
+      };
+      mat.customProgramCacheKey = () => `lc-rig-${catches ? 1 : 0}`;
+      return mat;
+    }
+
+    // A beam in haze, worked out per pixel instead of painted on a cone
+    // shell: where the line of sight enters and leaves the cone (cut at the
+    // walls, ceiling, floor and deck), then the light scattered along that
+    // stretch. It is bright and dense at the lens, thins out as it widens,
+    // shows the gobo's shafts, looks right from any angle, also with the
+    // camera inside it, and draws one layer where the shell drew two.
+    // Drawn at half size into its own picture (stage3dRender) against the
+    // depth of the finished scene, so people, chairs and the podium cut it
+    // where they stand. The mesh only marks which pixels to work on.
+    function stage3dBeamMaterial(T) {
+      const u = {
+        uColor: { value: new T.Color(1, 1, 1) },
+        uAlpha: { value: 0 },
+        uK: { value: 0.1 },
+        uR0: { value: 0.1 },
+        uLen: { value: 1 },
+        uSoft: { value: 0.8 },
+        uCell: { value: -1 },
+        uRot: { value: 0 },
+        uSteps: { value: 6 },
+        uCamL: { value: new T.Vector3() }
+      };
+      const mat = new T.ShaderMaterial({
+        uniforms: Object.assign(u, stage3d.shared.u),
         vertexShader: `
-          varying float vAlong;
-          varying vec3 vN;
-          varying vec3 vV;
-          varying vec3 vW;
+          uniform float uK;
+          uniform float uR0;
+          uniform float uLen;
+          varying vec3 vL;
+          varying vec3 vLcW;
           void main() {
-            vAlong = 1.0 - uv.y;
-            vN = normalize(normalMatrix * normal);
-            vec4 mv = modelViewMatrix * vec4(position, 1.0);
-            vV = -mv.xyz;
-            vW = (modelMatrix * vec4(position, 1.0)).xyz;
-            gl_Position = projectionMatrix * mv;
+            float h = -position.y * uLen;
+            // A little wider than the cone: a 24-sided tube cuts its corners.
+            float r = (uR0 + uK * h) * 1.02 + 0.005;
+            vL = vec3(position.x * r, -h, position.z * r);
+            vec4 w = modelMatrix * vec4(vL, 1.0);
+            vLcW = w.xyz;
+            gl_Position = projectionMatrix * viewMatrix * w;
           }`,
         fragmentShader: `
           uniform vec3 uColor;
           uniform float uAlpha;
-          uniform float uTime;
-          uniform float uReal;
-          uniform float uFallK;
-          varying float vAlong;
-          varying vec3 vN;
-          varying vec3 vV;
-          varying vec3 vW;
-          // Drifting haze (Realistic): two lookups in a small tiling noise
-          // texture. Much cheaper per pixel than hashed 3D noise, which
-          // mattered with many overlapping beams on a laptop GPU.
-          uniform sampler2D uNoise;
-          // The room: haze behind a wall is not there.
+          uniform float uK;
+          uniform float uR0;
+          uniform float uLen;
+          uniform float uSoft;
+          uniform float uCell;
+          uniform float uRot;
+          uniform int uSteps;
+          uniform vec3 uCamL;
           uniform vec3 uBoxMin;
           uniform vec3 uBoxMax;
+          uniform sampler2D uDepth;
+          uniform vec2 uPixel;
+          uniform vec3 uEye;
+          uniform vec2 uNearFar;
+          uniform float uTime;
+          uniform float uGrain;
+          uniform sampler2D uNoise;
+          uniform mat4 modelMatrix;
+          varying vec3 vL;
+          varying vec3 vLcW;
+          ${STAGE3D_GLSL}
+          // Stretch of the ray p + t d inside a box.
+          vec2 slab(vec3 p, vec3 d, vec3 lo, vec3 hi) {
+            vec3 inv = 1.0 / (d + vec3(equal(d, vec3(0.0))) * 1e-6);
+            vec3 a = (lo - p) * inv;
+            vec3 b = (hi - p) * inv;
+            vec3 n = min(a, b);
+            vec3 f = max(a, b);
+            return vec2(max(n.x, max(n.y, n.z)), min(f.x, min(f.y, f.z)));
+          }
           void main() {
-            if (any(lessThan(vW, uBoxMin)) || any(greaterThan(vW, uBoxMax))) discard;
-            float facing = abs(dot(normalize(vN), normalize(vV)));
-            float edge = pow(facing, 1.6);
-            // Still there where it lands, so the beam meets its pool.
-            // uFallK: cone length / landing length, so a cone that carries on
-            // past a deck edge fades the same way as one that stops there.
-            float fall = mix(0.28, 1.0, pow(1.0 - clamp(vAlong * uFallK, 0.0, 1.0), 1.3));
-            float a = uAlpha * edge * fall;
-            if (uReal > 0.5) {
-              vec3 q = vW * 0.55 + vec3(uTime * 0.03, uTime * 0.05, -uTime * 0.02);
-              float haze = 0.6 * texture2D(uNoise, (q.xz + q.y * 0.37) * 0.18).r
-                + 0.4 * texture2D(uNoise, (q.zy - q.x * 0.29) * 0.41).r;
-              a *= 0.35 + 1.3 * haze;
-              // Hot core near the lens, like a real beam in haze.
-              a += uAlpha * pow(facing, 8.0) * pow(1.0 - vAlong, 6.0) * 0.4;
+            float dist = length(vL - uCamL);
+            vec3 D = (vL - uCamL) / dist;            // line of sight, beam space
+            vec3 W = normalize(vLcW - cameraPosition); // the same, world space
+            // Cone: |xz| = R(h), h = -y, R = r0 + k h.
+            float R = uR0 - uK * vL.y;
+            float dR = -uK * D.y;
+            float a = dot(D.xz, D.xz) - dR * dR;
+            float b = dot(vL.xz, D.xz) - R * dR;
+            float c = dot(vL.xz, vL.xz) - R * R;
+            float disc = b * b - a * c;
+            if (disc <= 0.0) discard;
+            a = abs(a) < 1e-5 ? (a < 0.0 ? -1e-5 : 1e-5) : a;
+            float s = sqrt(disc);
+            float r1 = (-b - s) / a;
+            float r2 = (-b + s) / a;
+            float t0 = min(r1, r2);
+            float t1 = max(r1, r2);
+            if (a < 0.0) {
+              // Looking along the beam: one end is open.
+              if (dR > 0.0) { t0 = t1; t1 = 1e4; } else { t1 = t0; t0 = -1e4; }
             }
-            gl_FragColor = vec4(uColor, a);
+            // From the lens to the end of the cone.
+            float ih = 1.0 / (abs(D.y) < 1e-6 ? 1e-6 : D.y);
+            float e0 = -vL.y * ih;
+            float e1 = (-uLen - vL.y) * ih;
+            t0 = max(t0, max(min(e0, e1), -dist));
+            t1 = min(t1, max(e0, e1));
+            vec2 room = slab(vLcW, W, uBoxMin, uBoxMax);
+            t0 = max(t0, room.x);
+            t1 = min(t1, room.y);
+            // Stop at whatever stands in the way.
+            float z = textureLod(uDepth, gl_FragCoord.xy * uPixel, 0.0).r;
+            float away = uNearFar.x * uNearFar.y / (uNearFar.y - z * (uNearFar.y - uNearFar.x));
+            t1 = min(t1, away / max(1e-3, dot(W, uEye)) - dist);
+            if (t1 <= t0) discard;
+            float n = float(uSteps);
+            float dt = (t1 - t0) / n;
+            // Noise in the start point hides the steps.
+            float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            vec3 O = modelMatrix[3].xyz;
+            float cr = cos(uRot);
+            float sr = sin(uRot);
+            float sum = 0.0;
+            float mid = 0.0;
+            for (int i = 0; i < 18; i++) {
+              if (i >= uSteps) break;
+              float t = t0 + dt * (float(i) + j);
+              vec3 p = vL + D * t;
+              vec3 w = vLcW + W * t;
+              float r = max(uR0, uR0 - uK * p.y);
+              float q = uR0 / r;
+              float g = lcProfile(length(p.xz) / r, uSoft) * q * sqrt(sqrt(q * q * q));
+              if (uCell > -0.5) g *= lcGobo(mat2(cr, sr, -sr, cr) * (p.xz / r), uCell) * 1.6;
+              if (lcUnderDeck(O, w)) g = 0.0;
+              sum += g;
+              mid += g * t;
+            }
+            // Drifting haze, read once where this pixel's light mostly is.
+            if (uGrain > 0.0 && sum > 1e-4) {
+              vec3 w = vLcW + W * (mid / sum);
+              vec2 m = (w.xz + vec2(w.y * 0.83, -w.y * 0.61)) * 0.13 + vec2(uTime * 0.011, -uTime * 0.007);
+              sum *= mix(1.0, 0.25 + 1.5 * textureLod(uNoise, m, 0.0).r, uGrain);
+            }
+            // Haze throws light mostly forwards: a beam coming at you is
+            // brighter than one going away.
+            float fwd = max(0.0, D.y);
+            sum *= uAlpha * dt / uR0 * (0.8 + 1.2 * fwd * fwd * fwd * fwd);
+            gl_FragColor = vec4(uColor * sum, 1.0);
           }`,
         transparent: true,
+        depthTest: false,
         depthWrite: false,
+        toneMapped: false,
         blending: T.AdditiveBlending,
-        side: T.DoubleSide
+        side: T.BackSide // one layer, also with the camera inside the beam
       });
+      return mat;
     }
 
-    // Cut a beam cone to the room: at the walls when the hall is on, else
-    // only at the back wall. A light hung outside the room is left whole.
-    function stage3dSetBeamClip(u, o) {
-      const box = stage3d.box;
-      const inside = o.x > box.x0 && o.x < box.x1 && o.z > box.z0 && o.z < box.z1;
-      const big = 1e4;
-      const side = inside && box.walls;
-      Object.assign(u.uBoxMin.value, { x: side ? box.x0 : -big, z: inside ? box.z0 : -big });
-      Object.assign(u.uBoxMax.value, { x: side ? box.x1 : big, z: side ? box.z1 : big });
+    // How far along its axis a beam can still light air inside the room: the
+    // farthest exit of its rim. Keeps the drawn cone (and its cost) short.
+    function stage3dBeamReach(l, box) {
+      const up = Math.abs(l.d.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+      const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+      let a = cross(l.d, up);
+      const n = Math.hypot(a.x, a.y, a.z) || 1;
+      a = { x: a.x / n, y: a.y / n, z: a.z / n };
+      const b = cross(l.d, a);
+      const wide = box.walls;
+      let far = 0;
+      for (let i = 0; i <= 12; i++) {
+        const k = i === 12 ? 0 : l.k * 1.05;
+        const c = Math.cos((i * Math.PI) / 6) * k;
+        const s = Math.sin((i * Math.PI) / 6) * k;
+        // Steps of 1 along the axis, so t is the length along the axis.
+        const q = { x: l.d.x + a.x * c + b.x * s, y: l.d.y + a.y * c + b.y * s, z: l.d.z + a.z * c + b.z * s };
+        let t = STAGE3D_BEAM_REACH;
+        const stop = (o, v, lo, hi) => { if (v < -1e-6) t = Math.min(t, (lo - o) / v); else if (v > 1e-6) t = Math.min(t, (hi - o) / v); };
+        stop(l.o.x, q.x, wide ? box.x0 : -1e3, wide ? box.x1 : 1e3);
+        stop(l.o.y, q.y, box.y0, wide ? box.y1 : 1e3);
+        stop(l.o.z, q.z, box.z0, wide ? box.z1 : 1e3);
+        far = Math.max(far, t);
+      }
+      return aimClamp(far + 0.3, 0.5, STAGE3D_BEAM_REACH);
     }
 
     function stage3dLoad() {
@@ -8858,12 +9177,12 @@
       if (!T || !canvas || stage3d.renderer) return !!stage3d.renderer;
       let renderer;
       try {
-        renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+        renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
       } catch (err) {
         stage3dFail("3D view needs WebGL, which this browser or GPU driver does not offer.");
         return false;
       }
-      renderer.setClearColor(0x050508, 1);
+      renderer.setClearColor(STAGE3D_CLEAR, 1);
       const scene = new T.Scene();
       const hemi = new T.HemisphereLight(0xaab3c8, 0x101018, 1.6);
       scene.add(hemi);
@@ -8872,17 +9191,23 @@
       const controls = new T.OrbitControls(camera, canvas);
       controls.enableDamping = false;
       controls.screenSpacePanning = true;
-      controls.maxPolarAngle = Math.PI * 0.495;
+      controls.maxPolarAngle = Math.PI * 0.62; // look up a little, e.g. from a seat
       controls.minDistance = 1.5;
       controls.maxDistance = 90;
       // Left drag orbits, middle or Shift+left drag pans, wheel zooms.
       // Right click stays free for the light menu.
       controls.mouseButtons = { LEFT: T.MOUSE.ROTATE, MIDDLE: T.MOUSE.PAN, RIGHT: null };
-      controls.addEventListener("change", () => requestStageDraw());
-      controls.addEventListener("start", () => { stage3d.orbiting = true; });
+      controls.addEventListener("change", () => {
+        // Stay above the floor.
+        const low = stage3dHallFloorY() + 0.25;
+        if (camera.position.y < low) { camera.position.y = low; camera.lookAt(controls.target); }
+        requestStageDraw();
+      });
+      controls.addEventListener("start", () => { stage3d.orbiting = true; stage3d.fly = null; });
       controls.addEventListener("end", () => {
         stage3d.orbiting = false;
         canvas.style.cursor = "";
+        stage3dSaveCam();
       });
       canvas.addEventListener("webglcontextlost", (e) => {
         e.preventDefault();
@@ -8890,39 +9215,14 @@
       });
       stage3d.renderer = renderer;
       stage3d.scene = scene;
+      stage3d.beamScene = new T.Scene();
       stage3d.camera = camera;
       stage3d.controls = controls;
       stage3d.poolTex = stage3dPoolTexture(T);
       stage3d.glowTex = stage3d.poolTex;
-      stage3d.noiseTex = stage3dNoiseTexture(T);
+      stage3d.shared = stage3dShared(T);
       stage3dInitPointer(canvas);
       return true;
-    }
-
-    // Camera presets. front: from the back of the seats; top: plan; side.
-    function stage3dSetView(name) {
-      if (!stage3d.camera) return;
-      const room = seRoom();
-      const hallY = stage3dHallFloorY();
-      const zMid = room.zMax / 2;
-      let pos;
-      let target;
-      if (name === "top") {
-        pos = [0, Math.max(14, room.zMax * 1.15), zMid + 0.01];
-        target = [0, 0, zMid];
-      } else if (name === "side") {
-        pos = [room.xHalf + Math.max(6, room.D), 5, room.D * 0.9];
-        target = [0, 1.2, room.D * 0.8];
-      } else {
-        const back = room.on ? room.D + room.hall.front_m + room.hall.audience_m - 0.5 : room.D + Math.max(8, room.W);
-        pos = [0, hallY + 6.5, back];
-        target = [0, 0.8, room.D * 0.6];
-      }
-      stage3d.camera.position.set(pos[0], pos[1], pos[2]);
-      stage3d.controls.target.set(target[0], target[1], target[2]);
-      stage3d.controls.update();
-      stage3d.viewSet = true;
-      requestStageDraw();
     }
 
     function stage3dDispose(group) {
@@ -8937,6 +9237,96 @@
       if (group.parent) group.parent.remove(group);
     }
 
+    // Join parts into one shape: each part { geo, at:[x,y,z], rot:[x,y,z],
+    // scale:[x,y,z], color }. Colours go in the vertices.
+    function stage3dJoin(T, parts) {
+      const o = new T.Object3D();
+      const col = new T.Color();
+      const list = parts.map((p) => {
+        const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
+        o.position.set(...(p.at || [0, 0, 0]));
+        o.rotation.set(...(p.rot || [0, 0, 0]));
+        o.scale.set(...(p.scale || [1, 1, 1]));
+        o.updateMatrix();
+        g.applyMatrix4(o.matrix);
+        col.setHex(p.color === undefined ? 0xffffff : p.color);
+        const n = g.getAttribute("position").count;
+        const c = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+        g.setAttribute("color", new T.Float32BufferAttribute(c, 3));
+        p.geo.dispose();
+        return g;
+      });
+      const out = T.mergeGeometries(list);
+      for (const g of list) g.dispose();
+      return out;
+    }
+
+    // Surface material: every fixture lights it (stage3dRigLit).
+    function stage3dMat(T, opts, catches, gloss) {
+      const real = stage3dReal();
+      const { roughness, metalness, ...plain } = opts;
+      const m = real ? new T.MeshStandardMaterial(opts) : new T.MeshLambertMaterial(plain);
+      return stage3dRigLit(m, catches, gloss);
+    }
+
+    // A person about 1.75 m tall, feet at y 0, facing +z (the audience).
+    // White clothes take the per-person colour; seated ones sit on y 0.45.
+    function stage3dPersonGeo(T, seated) {
+      const skin = 0x9a6a4c;
+      const hair = 0x1c1512;
+      const legs = 0x3a3a42;
+      const cyl = (r0, r1, h) => new T.CylinderGeometry(r0, r1, h, 7);
+      const lift = seated ? -0.4 : 0;
+      const parts = [
+        { geo: new T.LatheGeometry([[0, 0], [0.16, 0], [0.15, 0.2], [0.2, 0.45], [0.17, 0.53], [0.06, 0.58], [0, 0.58]].map(([x, y]) => new T.Vector2(x, y)), 10), at: [0, 0.88 + lift, 0], scale: [1, 1, 0.62] },
+        { geo: cyl(0.05, 0.055, 0.1), at: [0, 1.48 + lift, 0], color: skin },
+        { geo: new T.SphereGeometry(0.1, 10, 8), at: [0, 1.61 + lift, 0.01], scale: [0.88, 1.18, 1], color: skin },
+        { geo: new T.SphereGeometry(0.106, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), at: [0, 1.63 + lift, -0.012], scale: [0.9, 1.12, 1], color: hair }
+      ];
+      for (const s of [-1, 1]) {
+        if (seated) {
+          parts.push({ geo: cyl(0.075, 0.065, 0.42), at: [s * 0.09, 0.52, 0.2], rot: [Math.PI / 2, 0, 0], color: legs });
+          parts.push({ geo: cyl(0.06, 0.05, 0.45), at: [s * 0.09, 0.24, 0.4], color: legs });
+          parts.push({ geo: cyl(0.05, 0.04, 0.42), at: [s * 0.2, 0.8, 0.12], rot: [-0.7, 0, s * 0.1] });
+          parts.push({ geo: new T.SphereGeometry(0.06, 7, 5), at: [s * 0.18, 0.96, 0] });
+        } else {
+          parts.push({ geo: cyl(0.08, 0.055, 0.88), at: [s * 0.09, 0.46, 0], color: legs });
+          parts.push({ geo: new T.BoxGeometry(0.09, 0.06, 0.24), at: [s * 0.09, 0.03, 0.05], color: hair });
+          parts.push({ geo: cyl(0.048, 0.04, 0.56), at: [s * 0.225, 1.12, 0.03], rot: [-0.12, 0, s * 0.12] });
+          parts.push({ geo: new T.SphereGeometry(0.062, 7, 5), at: [s * 0.185, 1.37, 0] });
+          parts.push({ geo: new T.SphereGeometry(0.045, 6, 5), at: [s * 0.262, 0.82, 0.07], color: skin });
+        }
+      }
+      return stage3dJoin(T, parts);
+    }
+
+    // Who stands where: three on the deck, one behind the podium.
+    function stage3dPeopleSpots() {
+      if (stage3d.people === "none") return [];
+      const { W, D } = aimStageDims();
+      const pod = stage3dPodium();
+      const out = [
+        { x: 0, y: 0, z: D * 0.72, turn: 0, color: 0xd8d2c8 },
+        { x: -W * 0.22, y: 0, z: D * 0.5, turn: 0.3, color: 0x7f8fa8 },
+        { x: W * 0.24, y: 0, z: D * 0.55, turn: -0.35, color: 0xa87a6a }
+      ];
+      if (pod) out.push({ x: pod.x, y: stage3dHallFloorY(), z: pod.z - pod.rBase - 0.35, turn: 0, color: 0xc9c9cf });
+      return out;
+    }
+
+    // Seats in rows with an aisle down the middle, world metres.
+    function stage3dSeats() {
+      const box = stage3dRoomBox();
+      const out = [];
+      if (!box.walls) return out;
+      const z0 = stage3dDeckRect().z1 + aimHallCfg().front_m + 0.6;
+      for (let z = z0; z < box.z1 - 0.4; z += 1.0) {
+        for (let x = box.x0 + 0.9; x < box.x1 - 0.9; x += 0.55) if (Math.abs(x) > 0.7) out.push({ x, z });
+      }
+      return out;
+    }
+
     function stage3dBuildRoom() {
       const T = stage3d.T;
       stage3dDispose(stage3d.room);
@@ -8946,94 +9336,172 @@
       const deckH = -floorY;
       const box = stage3dRoomBox();
       stage3d.box = box;
-      Object.assign(stage3d.roomRect, { x: box.x0, y: box.x1, z: box.z0, w: box.z1 });
+      const u = stage3d.shared.u;
+      const deckR = stage3dDeckRect();
+      u.uDeck.value.set(deckR.x0, deckR.x1, deckR.z0, deckR.z1);
       const halfW = box.x1;
       const depth = box.z1;
-      const real = stage3d.real;
-      // Realistic: physically based surfaces, lighter so the real spot
-      // lights read on them; walls stay dark.
-      const mat = (hex, rough = 0.85) => real
-        ? new T.MeshStandardMaterial({ color: stage3dRealTone(hex), roughness: rough, metalness: 0 })
-        : new T.MeshLambertMaterial({ color: hex });
+      const albedo = STAGE3D_ALBEDO;
+      const mat = (color, roughness, gloss = 0) => stage3dMat(T, { color, roughness, metalness: 0 }, true, gloss);
 
-      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(0x14151b, 0.55));
-      floor.receiveShadow = true;
+      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.floor, 0.55, 0.05));
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, floorY - 0.001, depth / 2);
       g.add(floor);
 
-      // Stage deck.
-      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(0x1c1d24, 0.6));
-      deck.receiveShadow = true;
-      deck.castShadow = true;
+      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(albedo.deck, 0.6, 0.09));
       deck.position.set(0, -Math.max(0.04, deckH) / 2, room.D / 2);
       g.add(deck);
       const edge = new T.LineSegments(
-        new T.EdgesGeometry(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D)),
+        new T.EdgesGeometry(new T.BoxGeometry(room.W + 0.01, Math.max(0.04, deckH) + 0.01, room.D + 0.01)),
         new T.LineBasicMaterial({ color: 0x3a3d4a })
       );
       edge.position.copy(deck.position);
       g.add(edge);
 
-      // Back wall and side walls (dark, so beams stay the brightest thing).
+      // Walls and ceiling are one-sided: from outside you look right in.
       const wallH = STAGE3D_WALL_H;
-      const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(0x0b0c11));
+      const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(albedo.back, 0.9));
       back.position.set(0, floorY + wallH / 2, 0);
-      back.receiveShadow = true;
       g.add(back);
       if (room.on) {
+        const sideMat = mat(albedo.side, 0.9);
         for (const side of [-1, 1]) {
-          const wall = new T.Mesh(new T.PlaneGeometry(depth, wallH), mat(0x0a0b0f));
+          const wall = new T.Mesh(new T.PlaneGeometry(depth, wallH), sideMat);
           wall.rotation.y = -side * Math.PI / 2;
           wall.position.set(side * halfW, floorY + wallH / 2, depth / 2);
-          wall.receiveShadow = true;
           g.add(wall);
         }
-        // Seats: instanced chairs, aisle down the middle.
-        const rows = [];
-        const z0 = room.D + room.hall.front_m + 0.6;
-        for (let z = z0; z < room.D + room.hall.front_m + room.hall.audience_m - 0.4; z += 1.0) rows.push(z);
-        const xs = [];
-        for (let x = -halfW + 0.9; x < halfW - 0.9; x += 0.55) if (Math.abs(x) > 0.7) xs.push(x);
-        const chairs = new T.InstancedMesh(new T.BoxGeometry(0.44, 0.45, 0.44), mat(0x1a1b22), rows.length * xs.length);
+        const ceiling = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.ceiling, 0.95));
+        ceiling.rotation.x = Math.PI / 2;
+        ceiling.position.set(0, box.y1, depth / 2);
+        g.add(ceiling);
+        const seats = stage3dSeats();
+        const chairs = new T.InstancedMesh(stage3dJoin(T, [
+          { geo: new T.BoxGeometry(0.44, 0.07, 0.44), at: [0, 0.42, 0] },
+          { geo: new T.BoxGeometry(0.44, 0.48, 0.06), at: [0, 0.68, 0.2], rot: [0.12, 0, 0] },
+          { geo: new T.BoxGeometry(0.38, 0.4, 0.36), at: [0, 0.2, 0], color: 0x2a2a2a }
+        ]), stage3dMat(T, { color: albedo.seats, roughness: 0.9, metalness: 0, vertexColors: true }, false), Math.max(1, seats.length));
         const o = new T.Object3D();
-        let n = 0;
-        for (const z of rows) for (const x of xs) {
-          o.position.set(x, floorY + 0.225, z);
+        seats.forEach((s, i) => {
+          o.position.set(s.x, floorY, s.z);
           o.updateMatrix();
-          chairs.setMatrixAt(n++, o.matrix);
-        }
-        chairs.castShadow = true;
-        chairs.receiveShadow = true;
+          chairs.setMatrixAt(i, o.matrix);
+        });
+        chairs.count = seats.length;
+        chairs.frustumCulled = false;
         g.add(chairs);
-        // Podium.
-        const pod = aimPodiumUv();
-        const pp = stage3dPoint(pod.u, pod.v, 0);
-        const ph = Math.max(0.2, room.hall.podium_height_m);
-        const podium = new T.Mesh(
-          new T.CylinderGeometry(room.hall.podium_radius_m * 0.75, room.hall.podium_radius_m, ph, 24),
-          mat(0x2a2b33)
-        );
-        podium.position.set(pp.x, floorY + ph / 2, pp.z);
-        podium.castShadow = true;
-        podium.receiveShadow = true;
+        const pod = stage3dPodium();
+        const ph = pod.top - floorY;
+        // The podium is a shadow blocker itself: it must not catch its own.
+        const podium = new T.Mesh(new T.CylinderGeometry(pod.rTop, pod.rBase, ph, 32),
+          stage3dMat(T, { color: albedo.podium, roughness: 0.7, metalness: 0 }, false));
+        podium.position.set(pod.x, floorY + ph / 2, pod.z);
         g.add(podium);
       }
       stage3d.scene.add(g);
       stage3d.room = g;
     }
 
+    // People for scale (and to see light on faces). Not part of the bounce
+    // bake, so switching them is instant.
+    function stage3dBuildPeople() {
+      const T = stage3d.T;
+      stage3dDispose(stage3d.crowd);
+      const g = new T.Group();
+      const spots = stage3dPeopleSpots();
+      const o = new T.Object3D();
+      const col = new T.Color();
+      const add = (geo, list) => {
+        const mesh = new T.InstancedMesh(geo, stage3dMat(T, { color: 0xffffff, roughness: 0.85, metalness: 0, vertexColors: true }, false), list.length);
+        list.forEach((p, i) => {
+          o.position.set(p.x, p.y, p.z);
+          o.rotation.set(0, p.turn, 0);
+          o.scale.setScalar(p.size || 1);
+          o.updateMatrix();
+          mesh.setMatrixAt(i, o.matrix);
+          mesh.setColorAt(i, col.setHex(p.color));
+        });
+        mesh.frustumCulled = false;
+        g.add(mesh);
+      };
+      if (spots.length) add(stage3dPersonGeo(T, false), spots);
+      if (stage3d.people === "full") {
+        const wear = [0x8c8c96, 0x5b6a86, 0x86604f, 0xb8b2a4, 0x4f6b58, 0x7a4550, 0xc9c4ba, 0x3f4450];
+        const y = stage3dHallFloorY();
+        // Most seats taken, the same ones every time; they face the stage.
+        const sat = stage3dSeats().map((s, i) => ({ s, h: Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1 }))
+          .filter(({ h }) => h < 0.86)
+          .map(({ s, h }) => ({ x: s.x, y, z: s.z, turn: Math.PI + (h - 0.43) * 0.5, size: 0.93 + h * 0.14, color: wear[Math.floor(h * 97) % wear.length] }));
+        if (sat.length) add(stage3dPersonGeo(T, true), sat);
+      }
+      stage3d.scene.add(g);
+      stage3d.crowd = g;
+    }
+
+    // Upright things that throw shadows on floors and walls.
+    function stage3dBlockers() {
+      const pod = stage3dPodium();
+      const list = [];
+      if (pod) list.push({ x: pod.x, z: pod.z, r: (pod.rTop + pod.rBase) / 2, top: pod.top });
+      for (const p of stage3dPeopleSpots()) list.push({ x: p.x, z: p.z, r: 0.2, top: p.y + 1.72 });
+      return list.slice(0, STAGE3D_MAX_BLOCKERS);
+    }
+
+    // Fixture bodies. par: a short LED can; can: a long halogen barrel;
+    // head + yoke: a moving head. Beam axis is -y with the lens at y = 0
+    // (a moving head tilts round its middle, STAGE3D_HEAD_LENS up from it).
+    function stage3dBodies(T) {
+      const lathe = (pts, n = 20) => new T.LatheGeometry(pts.map(([x, y]) => new T.Vector2(x, y)), n);
+      const dark = 0xffffff;
+      const fins = (n, r, y, h) => Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2;
+        return { geo: new T.BoxGeometry(0.01, h, 0.02), at: [Math.sin(a) * r, y, Math.cos(a) * r], rot: [0, a, 0], color: dark };
+      });
+      const bracket = (w) => stage3dJoin(T, [
+        { geo: new T.BoxGeometry(0.02, 0.24, 0.035), at: [-w, 0.2, 0] },
+        { geo: new T.BoxGeometry(0.02, 0.24, 0.035), at: [w, 0.2, 0] },
+        { geo: new T.BoxGeometry(w * 2 + 0.02, 0.02, 0.035), at: [0, 0.32, 0] },
+        { geo: new T.BoxGeometry(0.07, 0.1, 0.05), at: [0, 0.36, 0] }
+      ]);
+      const L = STAGE3D_HEAD_LENS;
+      return {
+        par: stage3dJoin(T, [
+          { geo: lathe([[0.1, 0.012], [0.11, 0], [0.125, 0], [0.125, 0.06], [0.112, 0.07], [0.112, 0.19], [0.07, 0.23], [0, 0.23]]) },
+          ...fins(12, 0.114, 0.13, 0.1)
+        ]),
+        can: stage3dJoin(T, [
+          { geo: lathe([[0.082, 0.02], [0.09, 0], [0.1, 0], [0.1, 0.3], [0.085, 0.32], [0.085, 0.4], [0.05, 0.43], [0, 0.43]]) },
+          { geo: new T.CylinderGeometry(0.108, 0.108, 0.02, 20), at: [0, 0.1, 0] }
+        ]),
+        head: stage3dJoin(T, [
+          { geo: lathe([[0.085, 0.015 - L], [0.095, -L], [0.115, -L], [0.135, 0.06 - L], [0.135, 0.08], [0.105, 0.16], [0, 0.17]], 24) },
+          ...fins(10, 0.126, 0.06, 0.12)
+        ]),
+        yoke: stage3dJoin(T, [
+          { geo: new T.BoxGeometry(0.05, 0.36, 0.13), at: [-0.175, 0.1, 0] },
+          { geo: new T.BoxGeometry(0.05, 0.36, 0.13), at: [0.175, 0.1, 0] },
+          { geo: new T.BoxGeometry(0.4, 0.05, 0.15), at: [0, 0.27, 0] }
+        ]),
+        base: new T.BoxGeometry(0.36, 0.09, 0.28),
+        parBracket: bracket(0.14),
+        canBracket: bracket(0.115)
+      };
+    }
+
     function stage3dBuildRig() {
       const T = stage3d.T;
       stage3dDispose(stage3d.rig);
+      stage3dDispose(stage3d.beams);
+      const beams = new T.Group();
       stage3d.items.clear();
       stage3d.targets = [];
       const g = new T.Group();
       const room = seRoom();
-      const real = stage3d.real;
-      const barMat = real
-        ? new T.MeshStandardMaterial({ color: 0x9a9da6, roughness: 0.35, metalness: 0.85 })
-        : new T.MeshLambertMaterial({ color: 0x3b3e4a });
+      const real = stage3dReal();
+      const metal = (color) => stage3dMat(T, { color, roughness: 0.5, metalness: 0.2 }, false);
+      const barMat = metal(0x6d7078);
+      const top = stage3dRoomBox().y1;
       for (const t of state.trusses || []) {
         const on = (state.fixtures || []).filter((f) => f.truss_id === t.id);
         let u0 = 0;
@@ -9042,54 +9510,58 @@
         const h = on.length ? Math.max(...on.map((f) => aimHeadHeight(f))) : aimInheritedHeight({ truss_id: t.id });
         const z = aimTrussPlanV(t) * room.D;
         const len = (u1 - u0) * room.W + 0.6;
-        const bar = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, len, 8), barMat);
+        const mid = ((u0 + u1) / 2 - 0.5) * room.W;
+        const y = h + 0.4;
+        const bar = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, len, 10), barMat);
         bar.rotation.z = Math.PI / 2;
-        bar.position.set(((u0 + u1) / 2 - 0.5) * room.W, h + 0.32, z);
-        bar.castShadow = real;
+        bar.position.set(mid, y, z);
         g.add(bar);
+        // Steel wires up to the ceiling.
+        const drop = room.on ? top - y : 0;
+        if (drop > 0.2) {
+          for (const k of [-0.42, 0, 0.42]) {
+            const wire = new T.Mesh(new T.CylinderGeometry(0.008, 0.008, drop, 5), barMat);
+            wire.position.set(mid + len * k, y + drop / 2, z);
+            g.add(wire);
+          }
+        }
       }
 
-      const bodyMat = real
-        ? new T.MeshStandardMaterial({ color: 0x2a2c33, roughness: 0.45, metalness: 0.6 })
-        : new T.MeshLambertMaterial({ color: 0x2c2f3a });
-      const selMat = real
-        ? new T.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.3 })
-        : new T.MeshLambertMaterial({ color: 0x0ea5e9 });
-      const parGeo = new T.CylinderGeometry(0.13, 0.11, 0.24, 16);
-      const canGeo = new T.CylinderGeometry(0.1, 0.1, 0.42, 16);
-      const headGeo = new T.BoxGeometry(0.26, 0.3, 0.26);
-      const yokeGeo = new T.BoxGeometry(0.34, 0.08, 0.2);
-      const lensGeo = new T.CircleGeometry(1, 20);
-      const coneGeo = new T.ConeGeometry(1, 1, 40, 1, true);
-      coneGeo.translate(0, -0.5, 0); // apex at the origin, opening down -y
-      const poolGeo = new T.PlaneGeometry(1, 1);
+      const bodyMat = metal(0x34363e);
+      // The chosen light stands out in a dark room too.
+      const selMat = new T.MeshBasicMaterial({ color: 0x0b6a99 });
+      const shapes = stage3dBodies(T);
+      const lensGeo = new T.CircleGeometry(1, 24);
+      const coneGeo = new T.CylinderGeometry(1, 1, 1, 24, 1); // closed: a view down the beam leaves by its end
+      coneGeo.translate(0, -0.5, 0); // lens end at the origin, going down -y
       const hitGeo = new T.SphereGeometry(0.3, 8, 6);
       const hitMat = new T.MeshBasicMaterial({ visible: false });
       for (const fx of state.fixtures || []) {
         const head = aimPlanFor(fx);
         const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
         const mover = isMoverMode(fx.mode);
+        const can = isDimmerMode(fx.mode);
         const root = new T.Group();
         root.position.set(o.x, o.y, o.z);
+        const part = (geo) => { const m = new T.Mesh(geo, bodyMat); m.userData.sharedMat = true; return m; };
+        // turn: swings round the vertical with the beam.
+        const turn = part(mover ? shapes.yoke : can ? shapes.canBracket : shapes.parBracket);
+        root.add(turn);
         if (mover) {
-          const yoke = new T.Mesh(yokeGeo, bodyMat);
-          yoke.position.y = 0.26;
-          yoke.userData.sharedMat = true;
-          root.add(yoke);
+          const base = part(shapes.base);
+          base.position.y = 0.34;
+          root.add(base);
         }
         // aim group: its -y axis points along the beam.
         const aim = new T.Group();
-        const body = new T.Mesh(mover ? headGeo : isDimmerMode(fx.mode) ? canGeo : parGeo, bodyMat);
-        body.userData.sharedMat = true;
-        body.castShadow = real;
-        const bodyLen = mover ? 0.3 : isDimmerMode(fx.mode) ? 0.42 : 0.24;
-        body.position.y = bodyLen / 2;
+        const body = part(mover ? shapes.head : can ? shapes.can : shapes.par);
         aim.add(body);
-        const lensR = mover ? 0.09 : isDimmerMode(fx.mode) ? 0.085 : 0.11;
+        const lensR = mover ? 0.085 : can ? 0.082 : 0.1;
+        const lensAt = mover ? STAGE3D_HEAD_LENS : 0;
         const lens = new T.Mesh(lensGeo, new T.MeshBasicMaterial({ color: 0x14141a }));
         lens.scale.set(lensR, lensR, lensR);
         lens.rotation.x = Math.PI / 2;
-        lens.position.y = -0.002;
+        lens.position.y = -lensAt - 0.002;
         aim.add(lens);
         root.add(aim);
         const hit = new T.Mesh(hitGeo, hitMat);
@@ -9099,32 +9571,6 @@
 
         const beam = new T.Mesh(coneGeo, stage3dBeamMaterial(T));
         beam.frustumCulled = false;
-        beam.renderOrder = 2;
-        const poolRoot = new T.Group();
-        const pool = new T.Mesh(poolGeo, stage3dPoolMaterial(T));
-        pool.rotation.x = -Math.PI / 2;
-        pool.renderOrder = 1;
-        poolRoot.add(pool);
-        // Second pool for the part of the cone that falls past a deck or
-        // podium edge onto the hall floor.
-        const spillRoot = new T.Group();
-        const spillPool = new T.Mesh(poolGeo, stage3dPoolMaterial(T));
-        spillPool.rotation.x = -Math.PI / 2;
-        spillPool.renderOrder = 1;
-        spillRoot.add(spillPool);
-        spillRoot.visible = false;
-        // Where the cone meets the walls. One-sided like the walls, so
-        // nothing shows from outside the room.
-        const wallMat = stage3dWallPoolMaterial(T);
-        const wallPools = {};
-        for (const [name, turn] of [["back", 0], ["left", Math.PI / 2], ["right", -Math.PI / 2]]) {
-          const m = new T.Mesh(poolGeo, wallMat);
-          m.rotation.y = turn;
-          m.renderOrder = 1;
-          m.visible = false;
-          wallPools[name] = m;
-          g.add(m);
-        }
         // Lens glow (Realistic): a soft sprite that the bloom pass spreads.
         let glow = null;
         if (real) {
@@ -9135,29 +9581,24 @@
           glow.renderOrder = 3;
           g.add(glow);
         }
-        g.add(root, beam, poolRoot, spillRoot);
-        stage3d.items.set(fx.id, { root, aim, body, lens, beam, poolRoot, pool, spillRoot, spillPool, wallPools, glow, bodyMat, selMat });
+        g.add(root);
+        beams.add(beam);
+        stage3d.items.set(fx.id, { root, turn, aim, body, lens, lensR, lensAt, beam, glow, bodyMat, selMat });
       }
-      // Real spot lights, reused every frame (a fixed count keeps the
-      // shaders from recompiling while lights change).
-      stage3d.spots = [];
-      stage3dDisposeProbes();
-      if (real) {
-        for (let i = 0; i < STAGE3D_REAL_SPOTS; i++) {
-          const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
-          if (i < STAGE3D_SHADOW_SPOTS && stage3d.cfg.shadows) {
-            spot.castShadow = true;
-            spot.shadow.mapSize.set(512, 512);
-            spot.shadow.bias = -0.0005;
-            spot.shadow.camera.near = 0.3;
-            spot.shadow.camera.far = 40;
-          }
-          g.add(spot, spot.target);
-          stage3d.spots.push(spot);
-        }
-      }
+      // Ring where the selected light lands.
+      const ring = new T.Mesh(new T.RingGeometry(0.16, 0.2, 32), new T.MeshBasicMaterial({
+        color: 0x38bdf8, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide
+      }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 4;
+      ring.visible = false;
+      g.add(ring);
+      stage3d.ring = ring;
       stage3d.scene.add(g);
       stage3d.rig = g;
+      stage3d.beamScene.add(beams);
+      stage3d.beams = beams;
+      stage3dDisposeProbes();
       if (real) stage3dBuildProbes();
     }
 
@@ -9206,12 +9647,11 @@
         if (o.isMesh && o.material) {
           o.material = o.material.clone();
           o.userData.bakeCopy = true;
-          o.castShadow = false;
         }
         if (o.isLineSegments) o.visible = false;
       });
       bake.add(copy);
-      stage3d.bakeSpots = stage3d.spots.map(() => {
+      stage3d.bakeSpots = Array.from({ length: STAGE3D_REAL_SPOTS }, () => {
         const spot = new T.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 2);
         bake.add(spot, spot.target);
         return spot;
@@ -9227,8 +9667,6 @@
       }
     }
 
-    // Copy the lamps into the probe scene (scaled by Bounce) and refresh
-    // the next few probes.
     // What the bounce probes saw: lamp places, colours and power, rounded.
     function stage3dProbeKey(spots) {
       const q = (v, step) => Math.round(v / step);
@@ -9243,19 +9681,6 @@
     function stage3dUpdateProbes() {
       const grid = stage3d.probes;
       if (!grid || !stage3d.bakeScene || !stage3d.bakeReady) return;
-      const k = stage3d.cfg.bounce;
-      stage3d.bakeSpots.forEach((b, i) => {
-        const s = stage3d.spots[i];
-        if (!s) return;
-        b.position.copy(s.position);
-        b.target.position.copy(s.target.position);
-        b.color.copy(s.color);
-        b.angle = s.angle;
-        b.penumbra = s.penumbra;
-        b.intensity = s.intensity * k;
-        b.updateMatrixWorld();
-        b.target.updateMatrixWorld();
-      });
       const r = STAGE3D_PROBES;
       const total = r.x * r.y * r.z;
       // Re-bake only when the light changed (rounded, so audio flicker does
@@ -9297,66 +9722,41 @@
         stage3d.camera.aspect = w / h;
         stage3d.camera.updateProjectionMatrix();
       }
-      if (stage3d.composer) {
-        const key = `${w}x${h}@${dpr}`;
-        if (stage3d.composerKey !== key) {
-          stage3d.composer.setPixelRatio(dpr);
-          stage3d.composer.setSize(w, h);
-          stage3d.composerKey = key;
-        }
-      }
+      stage3dSizeTargets(w, h, dpr);
     }
 
-    // Realistic surfaces: real-world colours (albedo) for the hall, so light
-    // that lands on them can bounce. Plain mode keeps its dark-theme tones.
-    const STAGE3D_REAL_ALBEDO = {
-      0x14151b: 0x8a7a66, // hall floor: light wood / vinyl
-      0x1c1d24: 0x3a3836, // stage deck: worn dark paint
-      0x0b0c11: 0x8c867c, // back wall: painted plaster
-      0x0a0b0f: 0x7d776e, // side walls
-      0x1a1b22: 0x5a3c3c, // seats: red-brown fabric
-      0x2a2b33: 0x7a5a3c  // podium: wood
+    // Real-world surface colours (albedo), so light lands and bounces right.
+    const STAGE3D_ALBEDO = {
+      floor: 0x8a7a66,   // light wood / vinyl
+      deck: 0x3a3836,    // worn dark paint
+      back: 0x8c867c,    // painted plaster
+      side: 0x7d776e,
+      ceiling: 0x5c5a56,
+      seats: 0x5a3c3c,   // red-brown fabric
+      podium: 0x7a5a3c   // wood
     };
-    function stage3dRealTone(hex) {
-      if (hex in STAGE3D_REAL_ALBEDO) return STAGE3D_REAL_ALBEDO[hex];
-      const r = Math.min(255, ((hex >> 16) & 255) * 2.4);
-      const g = Math.min(255, ((hex >> 8) & 255) * 2.4);
-      const b = Math.min(255, (hex & 255) * 2.4);
-      return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
-    }
-
-    // Renderer settings for the current mode: ACES tone mapping, soft
-    // shadows and a bloom pass only while Realistic is on.
+    // Renderer settings for the current mode: ACES tone mapping and a bloom
+    // pass only while Realistic is on.
     function stage3dApplyReal() {
       const T = stage3d.T;
       const r = stage3d.renderer;
-      const real = stage3d.real;
+      const real = stage3dReal();
       const cfg = stage3d.cfg;
-      const shadows = real && cfg.shadows;
-      if (r.shadowMap.enabled !== shadows) {
-        r.shadowMap.enabled = shadows;
-        r.shadowMap.type = T.PCFShadowMap;
-        r.shadowMap.needsUpdate = true;
-      }
       r.toneMapping = real ? T.ACESFilmicToneMapping : T.NoToneMapping;
       r.toneMappingExposure = cfg.exposure;
-      // The Realistic passes brighten the near-black clear colour to grey.
-      r.setClearColor(real ? 0x000000 : 0x050508, 1);
-      // Realistic: no house light, only the rig and its bounce (probes).
-      if (stage3d.hemi && !real) {
-        stage3d.hemi.color.setHex(0xaab3c8);
-        stage3d.hemi.groundColor.setHex(0x101018);
-        stage3d.hemi.intensity = 1.6;
-      }
       if (real && !stage3d.composer) {
         const size = r.getSize(new T.Vector2());
         const composer = new T.EffectComposer(r);
-        composer.addPass(new T.RenderPass(stage3d.scene, stage3d.camera));
+        // First pass: the scene and beams stage3dRender just drew.
+        composer.addPass({
+          enabled: true, needsSwap: true, clear: false, renderToScreen: false, setSize() {}, dispose() {},
+          render(rr, out) { rr.setRenderTarget(out); stage3d.mix.render(rr); }
+        });
         stage3d.bloom = new T.UnrealBloomPass(new T.Vector2(size.x, size.y), cfg.bloom, 0.3, 0.95);
         composer.addPass(stage3d.bloom);
         composer.addPass(new T.OutputPass());
         stage3d.composer = composer;
-        stage3d.composerKey = "";
+        stage3d.targetKey = "";
       }
       if (stage3d.bloom) {
         stage3d.bloom.strength = cfg.bloom;
@@ -9409,9 +9809,45 @@
       return clusters;
     }
 
-    const STAGE3D_SPOT_CD = 16;
+    // Write the lit fixtures into the shared texture the surfaces read.
+    function stage3dUploadLights(lights) {
+      const { data, tex } = stage3d.shared;
+      const n = Math.min(STAGE3D_MAX_LIGHTS, lights.length);
+      const k = stage3d.cfg.lamp * (stage3dReal() ? STAGE3D_FILM_GAIN : 1);
+      for (let i = 0; i < n; i++) {
+        const l = lights[i];
+        data.set([
+          l.o.x, l.o.y, l.o.z, l.k,
+          l.d.x, l.d.y, l.d.z, l.r0,
+          l.r * l.cd * k, l.g * l.cd * k, l.b * l.cd * k, l.soft,
+          l.ax.x, l.ax.y, l.ax.z, l.cell
+        ], i * 16);
+      }
+      tex.needsUpdate = true;
+      stage3dUpdateCells(lights);
+    }
 
-    const stage3dDown = { x: 0, y: -1, z: 0 };
+    // The bounce probes see at most STAGE3D_REAL_SPOTS lamps: the rig's
+    // light gathered into its brightest places.
+    function stage3dSetBakeLamps(litBeams) {
+      const T = stage3d.T;
+      const clusters = stage3dClusterSpots(litBeams, stage3d.bakeSpots.length);
+      stage3d.bakeSpots.forEach((spot, i) => {
+        const c = clusters[i];
+        if (!c) { spot.intensity = 0; return; }
+        const s = c.seed;
+        spot.position.set(s.o.x, s.o.y, s.o.z);
+        spot.target.position.set(s.end.x, s.end.y, s.end.z);
+        const half = (s.half * Math.PI) / 180;
+        spot.angle = aimClamp(Math.max(half * 1.25, Math.atan2(c.reach + Math.tan(half) * s.len, s.len)), 0.03, 1.2);
+        spot.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
+        const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
+        spot.intensity = STAGE3D_SPOT_CD * STAGE3D_FILM_GAIN * 0.6 * stage3d.cfg.lamp * stage3d.cfg.bounce * c.total * Math.max(1, narrow);
+        spot.updateMatrixWorld();
+        spot.target.updateMatrixWorld();
+      });
+    }
+
     function stage3dDraw(now) {
       const canvas = document.getElementById("stage3dCanvas");
       if (!canvas) return;
@@ -9431,24 +9867,45 @@
       }
       const rigKey = stage3dRigKey();
       if (rigKey !== stage3d.rigKey) { stage3dBuildRig(); stage3d.rigKey = rigKey; }
-      if (!stage3d.viewSet) stage3dSetView("front");
+      const crowdKey = `${roomKey}|${stage3d.people}`;
+      if (crowdKey !== stage3d.crowdKey) { stage3dBuildPeople(); stage3d.crowdKey = crowdKey; }
+      if (!stage3d.viewSet && !stage3dRestoreCam()) stage3dSetView("front", true);
+      stage3dFlyStep(now);
 
-      const real = stage3d.real;
+      const real = stage3dReal();
+      const meter = stage3d.meter;
+      const u = stage3d.shared.u;
       const dt = stage3d.lastAt > 0 ? Math.min(100, now - stage3d.lastAt) : 16;
       stage3d.lastAt = now;
       const fixtures = state.fixtures || [];
       // Additive beams from a big rig burn out: scale down as it grows.
       const crowd = Math.min(1, Math.sqrt(12 / Math.max(1, fixtures.length)));
+      const box = stage3d.box;
+      const steps = effectiveStageQuality() === "low" ? 4 : 6;
+      const cam = stage3d.camera.position;
       const dir = new T.Vector3();
-      const down = new T.Vector3(stage3dDown.x, stage3dDown.y, stage3dDown.z);
+      const ax = new T.Vector3();
+      const down = new T.Vector3(0, -1, 0);
       const litBeams = [];
+      const lights = [];
+      u.uTime.value = (now / 1000) % 1000;
+      u.uGrain.value = real ? 1 : 0;
+      // Beams stop at the walls and ceiling (hall on), the back wall and floor.
+      const far = 1e3;
+      u.uBoxMin.value.set(box.walls ? box.x0 : -far, box.y0, box.z0);
+      u.uBoxMax.value.set(box.walls ? box.x1 : far, box.walls ? box.y1 : far, box.walls ? box.z1 : far);
+      const blockers = stage3d.cfg.shade ? stage3dBlockers() : [];
+      blockers.forEach((b, i) => u.uCyl.value[i].set(b.x, b.z, b.r, b.top));
+      u.uCylN.value = blockers.length;
+      if (stage3d.ring) stage3d.ring.visible = false;
       for (const fx of fixtures) {
         const it = stage3d.items.get(fx.id);
         if (!it) continue;
         const live = getFixtureTelemetry(fx);
+        const mover = isMoverMode(fx.mode);
         let pan = live.pan;
         let tilt = live.tilt;
-        if (isMoverMode(fx.mode)) {
+        if (mover) {
           const eased = stageSmoothedPanTilt(fx, pan, tilt, dt);
           pan = eased.pan;
           tilt = eased.tilt;
@@ -9456,8 +9913,21 @@
         const b = stage3dBeam(fx, pan, tilt);
         dir.set(b.d.x, b.d.y, b.d.z);
         it.aim.quaternion.setFromUnitVectors(down, dir);
-        it.body.material = fx.id === selectedFixtureId ? it.selMat : it.bodyMat;
-        const on = live.intensity > 0.01;
+        if (Math.hypot(b.d.x, b.d.z) > 0.01) it.turn.rotation.y = Math.atan2(b.d.x, b.d.z);
+        const picked = fx.id === selectedFixtureId || stageEdit.multi.has(fx.id);
+        const mat = picked ? it.selMat : it.bodyMat;
+        for (const m of [it.body, it.turn]) m.material = mat;
+        if (fx.id === selectedFixtureId && stage3d.ring && b.floor) {
+          stage3d.ring.visible = true;
+          stage3d.ring.position.set(b.end.x, b.end.y + 0.02, b.end.z);
+        }
+        let extra = { soft: isDimmerMode(fx.mode) ? 0.5 : 0.85 };
+        if (mover) {
+          const profile = fixtureProfile(fx.mode);
+          const base = (fx.universe - 1) * 512 + fx.start_addr;
+          extra = stage3dBeamExtras(profile.channels || [], profile.holds, (i) => state.channels[String(base + i)]);
+        }
+        const on = live.intensity > 0.01 && !extra.closed;
         if (on) {
           it.lens.material.color.setRGB(
             Math.min(1, (live.r + 50) / 255), Math.min(1, (live.g + 50) / 255), Math.min(1, (live.b + 50) / 255), T.SRGBColorSpace);
@@ -9466,96 +9936,58 @@
         } else {
           it.lens.material.color.setHex(0x14141a);
         }
-
-        it.beam.visible = on;
-        it.poolRoot.visible = on && !!b.land;
-        it.spillRoot.visible = on && !!b.spill;
+        it.beam.visible = on && !meter;
         if (it.glow) it.glow.visible = on;
-        if (!on) {
-          for (const m of Object.values(it.wallPools)) m.visible = false;
-          continue;
-        }
-        const radius = Math.tan((b.half * Math.PI) / 180) * b.len;
-        // Past a deck or podium edge the cone carries on to the hall floor;
-        // the deck and podium hide the part inside them.
-        const coneLen = b.coneLen;
-        const coneR = Math.tan((b.half * Math.PI) / 180) * coneLen;
-        it.beam.position.set(b.o.x, b.o.y, b.o.z);
-        it.beam.quaternion.setFromUnitVectors(down, dir);
-        it.beam.scale.set(coneR, coneLen, coneR);
-        const u = it.beam.material.uniforms;
-        u.uColor.value.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-        u.uAlpha.value = Math.min(1, live.intensity * stage3d.haze * crowd * (real ? 0.4 : 0.55) / Math.max(1, radius * 0.7));
-        u.uReal.value = real ? 1 : 0;
-        u.uFallK.value = coneLen / Math.max(0.2, b.len);
-        u.uTime.value = now / 1000;
-        stage3dSetBeamClip(u, b.o);
+        if (!on) continue;
+        // The light starts at the lens, not at the pivot.
+        const lensO = { x: b.o.x + b.d.x * it.lensAt, y: b.o.y + b.d.y * it.lensAt, z: b.o.z + b.d.z * it.lensAt };
+        const l = stage3dLight({ ...b, o: lensO }, live, { ...extra, r0: it.lensR });
+        l.id = fx.id;
+        l.ax = ax.set(Math.cos(l.rot), 0, Math.sin(l.rot)).applyQuaternion(it.aim.quaternion).clone();
+        lights.push(l);
+        const bu = it.beam.material.uniforms;
+        const len = stage3dBeamReach(l, box);
+        it.beam.position.set(lensO.x, lensO.y, lensO.z);
+        it.beam.quaternion.copy(it.aim.quaternion);
+        bu.uColor.value.setRGB(l.r, l.g, l.b);
+        bu.uAlpha.value = stage3d.haze * crowd * STAGE3D_HAZE_GAIN * (real ? STAGE3D_FILM_GAIN : 0.8) * (mover ? 1.6 : 1);
+        bu.uK.value = l.k;
+        bu.uR0.value = l.r0;
+        bu.uLen.value = len;
+        bu.uSoft.value = Math.max(0.5, l.soft);
+        bu.uCell.value = l.cell;
+        bu.uRot.value = l.rot;
+        bu.uSteps.value = l.cell >= 0 ? steps * 3 : steps;
+        bu.uCamL.value.set(cam.x - lensO.x, cam.y - lensO.y, cam.z - lensO.z)
+          .applyQuaternion(it.beam.quaternion.clone().invert());
         if (it.glow) {
-          it.glow.position.set(b.o.x + b.d.x * 0.03, b.o.y + b.d.y * 0.03, b.o.z + b.d.z * 0.03);
-          const sz = (isMoverMode(fx.mode) ? 0.3 : 0.4) * (0.5 + live.intensity);
+          it.glow.position.set(lensO.x + b.d.x * 0.03, lensO.y + b.d.y * 0.03, lensO.z + b.d.z * 0.03);
+          // A lens pointing at you dazzles; seen from the side it only glows.
+          const to = Math.hypot(cam.x - lensO.x, cam.y - lensO.y, cam.z - lensO.z) || 1;
+          const at = Math.max(0, ((cam.x - lensO.x) * b.d.x + (cam.y - lensO.y) * b.d.y + (cam.z - lensO.z) * b.d.z) / to);
+          const sz = (mover ? 0.3 : 0.36) * (0.5 + live.intensity) * (0.7 + 2.2 * at ** 6);
           it.glow.scale.set(sz, sz, sz);
           it.glow.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-          it.glow.material.opacity = Math.min(1, live.intensity * stage3d.cfg.glow);
+          it.glow.material.opacity = Math.min(1, live.intensity * stage3d.cfg.glow * (0.7 + 2 * at ** 6));
         }
-        const poolColor = it.pool.material.color.setRGB(live.r / 255, live.g / 255, live.b / 255, T.SRGBColorSpace);
-        // Realistic: the lamps light the room too, the pool only marks
-        // each beam's own landing.
-        const poolOpacity = Math.min(1, live.intensity * crowd * (real ? 0.35 * stage3d.cfg.lamp : 0.6));
-        // Same light spread over a bigger spot: dimmer per square metre.
-        const thin = (len) => Math.min(1, (b.len / Math.max(1e-3, len)) ** 2 * 1.5);
-        stage3dSetWallPools(it, b, poolColor, poolOpacity);
-        if (b.land) {
-          const land = b.land;
-          const stretch = Math.min(3, 1 / Math.max(0.33, -b.d.y));
-          const lr = Math.tan((b.half * Math.PI) / 180) * land.len;
-          it.poolRoot.position.set(land.end.x, land.end.y + 0.01, land.end.z);
-          it.poolRoot.rotation.y = Math.atan2(b.d.x, b.d.z);
-          it.poolRoot.scale.set(lr * 2.4, 1, lr * 2.4 * stretch);
-          it.pool.material.opacity = poolOpacity * thin(land.len);
-          stage3dSetPoolClip(it.pool.material, land.surface, null);
-          if (b.spill) {
-            const sr = Math.tan((b.half * Math.PI) / 180) * b.spill.len;
-            it.spillRoot.position.set(b.spill.end.x, b.spill.end.y + 0.01, b.spill.end.z);
-            it.spillRoot.rotation.y = it.poolRoot.rotation.y;
-            it.spillRoot.scale.set(sr * 2.4, 1, sr * 2.4 * stretch);
-            it.spillPool.material.color.copy(poolColor);
-            it.spillPool.material.opacity = poolOpacity * thin(b.spill.len);
-            stage3dSetPoolClip(it.spillPool.material, "floor", b.surface);
-          }
-        }
-        if (real) litBeams.push({ ...b, intensity: live.intensity, r: live.r, g: live.g, b: live.b });
+        litBeams.push({ ...b, intensity: live.intensity, r: live.r, g: live.g, b: live.b });
       }
+      stage3dUploadLights(lights);
+      if (meter) stage3dShowMeter(lights, now);
+      else u.uMeter.value = 0;
+      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0 : meter ? 0 : STAGE3D_PLAIN_AMBIENT;
       if (real) {
-        const clusters = stage3dClusterSpots(litBeams, stage3d.spots.length);
-        stage3d.spots.forEach((spot, i) => {
-          const c = clusters[i];
-          // Unused spots stay in the scene at zero, so the light count (and
-          // the compiled shaders) never change.
-          if (!c) { spot.intensity = 0; return; }
-          const s = c.seed;
-          spot.position.set(s.o.x, s.o.y, s.o.z);
-          spot.target.position.set(s.end.x, s.end.y, s.end.z);
-          spot.target.updateMatrixWorld();
-          const half = (s.half * Math.PI) / 180;
-          spot.angle = aimClamp(Math.max(half * 1.25, Math.atan2(c.reach + Math.tan(half) * s.len, s.len)), 0.03, 1.2);
-          spot.penumbra = 0.55;
-          spot.color.setRGB(c.r / 255, c.g / 255, c.b / 255, T.SRGBColorSpace);
-          // Narrow beams pack their light into a smaller cone: brighter.
-          const narrow = Math.min(6, 0.35 / Math.max(0.05, spot.angle));
-          spot.intensity = STAGE3D_SPOT_CD * stage3d.cfg.lamp * c.total * Math.max(1, narrow);
-        });
-        if (stage3d.hemi) stage3d.hemi.intensity = 0;
+        stage3dSetBakeLamps(litBeams);
         stage3dUpdateProbes();
       }
-      // First Realistic frame: shaders with 12 lamps and shadows can take
-      // seconds to compile (Windows / ANGLE), which used to hang the page.
-      // Compile them in the background and keep the last picture until done.
-      const compileKey = `${stage3d.rigKey}|${stage3d.roomKey}`;
+      // First frame after a rebuild: compile the shaders in the background
+      // and keep the last picture until done (Windows / ANGLE can be slow).
+      const compileKey = `${stage3d.rigKey}|${stage3d.crowdKey}`;
       if (real && stage3d.compiledKey !== compileKey) {
         if (!stage3d.compiling && typeof stage3d.renderer.compileAsync === "function") {
           stage3d.compiling = true;
           stage3dHint("Preparing realistic lighting...");
-          stage3d.renderer.compileAsync(stage3d.scene, stage3d.camera)
+          Promise.all([stage3d.scene, stage3d.beamScene].map((one) => stage3d.renderer.compileAsync(one, stage3d.camera)))
             .catch(() => {})
             .then(() => {
               stage3d.compiling = false;
@@ -9568,16 +10000,327 @@
         stage3d.compiledKey = compileKey;
       }
       const t0 = performance.now();
-      if (real && stage3d.composer) stage3d.composer.render();
-      else stage3d.renderer.render(stage3d.scene, stage3d.camera);
+      stage3dRender();
       const ms = performance.now() - t0;
       stageDrawMs = ms;
       // Slow GPU: render fewer pixels instead of freezing; recover when fast.
       const want = stage3d.wantInterval || 33;
       const gap = stage3d.prevDrawAt > 0 ? now - stage3d.prevDrawAt : 0;
       stage3d.prevDrawAt = now;
+      // A size change would break a video that is being recorded.
+      if (stage3d.rec) return;
       stage3dAdaptScale(stage3d.adapt, now, ms, gap, want);
       stage3d.renderScale = stage3d.adapt.scale;
+    }
+
+    // Picture sizes: the scene at full size with its depth kept, the beams
+    // at half size (they are soft, and most of the work).
+    function stage3dSizeTargets(w, h, dpr) {
+      const T = stage3d.T;
+      const quality = effectiveStageQuality();
+      const share = quality === "high" ? 1 : 0.5;
+      // Smooth edges cost memory bandwidth: only while the GPU keeps up.
+      const samples = quality === "high" || (quality !== "low" && dpr >= 0.9 && !stage3dReal()) ? 4 : 0;
+      const key = `${w}x${h}@${dpr}/${share}/${samples}`;
+      if (stage3d.targetKey === key) return;
+      stage3d.targetKey = key;
+      const pw = Math.max(1, Math.floor(w * dpr));
+      const ph = Math.max(1, Math.floor(h * dpr));
+      const bw = Math.max(1, Math.ceil(pw * share));
+      const bh = Math.max(1, Math.ceil(ph * share));
+      if (stage3d.sceneRT) { stage3d.sceneRT.depthTexture.dispose(); stage3d.sceneRT.dispose(); }
+      if (stage3d.beamRT) stage3d.beamRT.dispose();
+      stage3d.sceneRT = new T.WebGLRenderTarget(pw, ph, { type: T.HalfFloatType, samples });
+      stage3d.sceneRT.depthTexture = new T.DepthTexture(pw, ph);
+      stage3d.beamRT = new T.WebGLRenderTarget(bw, bh, { type: T.HalfFloatType, depthBuffer: false });
+      const u = stage3d.shared.u;
+      u.uDepth.value = stage3d.sceneRT.depthTexture;
+      u.uPixel.value.set(1 / bw, 1 / bh);
+      if (!stage3d.mix) {
+        stage3d.mix = new T.FullScreenQuad(new T.ShaderMaterial({
+          uniforms: { uScene: { value: null }, uBeams: { value: null } },
+          vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+          fragmentShader: `
+            uniform sampler2D uScene;
+            uniform sampler2D uBeams;
+            varying vec2 vUv;
+            void main() {
+              gl_FragColor = vec4(texture2D(uScene, vUv).rgb + texture2D(uBeams, vUv).rgb, 1.0);
+              #include <colorspace_fragment>
+            }`,
+          depthTest: false, depthWrite: false, toneMapped: false, blending: T.NoBlending
+        }));
+      }
+      stage3d.mix.material.uniforms.uScene.value = stage3d.sceneRT.texture;
+      stage3d.mix.material.uniforms.uBeams.value = stage3d.beamRT.texture;
+      if (stage3d.composer) { stage3d.composer.setPixelRatio(dpr); stage3d.composer.setSize(w, h); }
+    }
+
+    // Scene, then beams against its depth, then both together (Realistic:
+    // through bloom and the film curve).
+    function stage3dRender() {
+      const r = stage3d.renderer;
+      const cam = stage3d.camera;
+      const u = stage3d.shared.u;
+      cam.updateMatrixWorld();
+      cam.getWorldDirection(u.uEye.value);
+      u.uNearFar.value.set(cam.near, cam.far);
+      r.setRenderTarget(stage3d.sceneRT);
+      r.render(stage3d.scene, cam);
+      r.setRenderTarget(stage3d.beamRT);
+      r.setClearColor(0x000000, 0);
+      r.render(stage3d.beamScene, cam);
+      r.setClearColor(STAGE3D_CLEAR, 1);
+      r.setRenderTarget(null);
+      if (stage3dReal() && stage3d.composer) stage3d.composer.render();
+      else stage3d.mix.render(r);
+    }
+
+    // ----- Camera: presets, saved views, smooth moves -----
+    const STAGE3D_CAM_KEY = "lc.stage3dCam";
+    const STAGE3D_VIEWS_KEY = "lc.stage3dViews";
+    const STAGE3D_FLY_MS = 550;
+
+    // Camera presets. front: from the back of the seats; seat: a guest in the
+    // third row; stage: a performer looking out; podium: the speaker close up;
+    // top: plan; side: through the side wall.
+    function stage3dViewSpec(name) {
+      const room = seRoom();
+      const hallY = stage3dHallFloorY();
+      const zMid = room.zMax / 2;
+      const pod = stage3dPodium();
+      if (name === "top") return { pos: [0, Math.max(14, room.zMax * 1.15), zMid + 0.01], target: [0, 0, zMid] };
+      if (name === "side") return { pos: [room.xHalf + Math.max(6, room.D), 5, room.D * 0.9], target: [0, 1.2, room.D * 0.8] };
+      if (name === "stage") return { pos: [room.W * 0.12, 1.7, room.D * 0.2], target: [0, 1.4, room.D + 4] };
+      if (name === "seat") {
+        const z = room.D + (room.on ? room.hall.front_m + 3.1 : 4);
+        return { pos: [Math.min(2, room.W * 0.2), hallY + 1.35, z], target: [0, 1.4, room.D * 0.5] };
+      }
+      if (name === "podium" && pod) {
+        const side = pod.x < 0 ? 1 : -1;
+        return { pos: [pod.x + side * 2.6, pod.top + 1.1, pod.z + 4.2], target: [pod.x, pod.top, pod.z - 0.3] };
+      }
+      const back = room.on ? room.D + room.hall.front_m + room.hall.audience_m - 0.5 : room.D + Math.max(8, room.W);
+      return { pos: [0, hallY + 6.5, back], target: [0, 0.8, room.D * 0.6] };
+    }
+
+    function stage3dSetView(name, jump = false) {
+      if (stage3d.camera) stage3dFlyTo(stage3dViewSpec(name), jump);
+    }
+
+    function stage3dFlyTo(to, jump = false) {
+      const cam = stage3d.camera.position;
+      const tgt = stage3d.controls.target;
+      const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (jump || still || !stage3d.viewSet) {
+        stage3d.fly = null;
+        cam.set(...to.pos);
+        tgt.set(...to.target);
+        stage3d.controls.update();
+        stage3dSaveCam();
+      } else {
+        stage3d.fly = { from: { pos: cam.toArray(), target: tgt.toArray() }, to, t0: 0 };
+      }
+      stage3d.viewSet = true;
+      requestStageDraw();
+    }
+
+    // Camera on its way: ease between the two places. Returns 0..1.
+    function stage3dFlyMix(from, to, p) {
+      const e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
+      return from.map((v, i) => v + (to[i] - v) * e);
+    }
+
+    function stage3dFlyStep(now) {
+      const f = stage3d.fly;
+      if (!f) return;
+      if (!f.t0) f.t0 = now;
+      const p = Math.min(1, (now - f.t0) / STAGE3D_FLY_MS);
+      stage3d.camera.position.set(...stage3dFlyMix(f.from.pos, f.to.pos, p));
+      stage3d.controls.target.set(...stage3dFlyMix(f.from.target, f.to.target, p));
+      if (p >= 1) stage3d.fly = null;
+      stage3d.controls.update();
+      if (p >= 1) stage3dSaveCam();
+      else requestStageDraw();
+    }
+
+    function stage3dCamNow() {
+      const r = (v) => Number(v.toFixed(3));
+      return { pos: stage3d.camera.position.toArray().map(r), target: stage3d.controls.target.toArray().map(r) };
+    }
+
+    function stage3dSaveCam() {
+      try { localStorage.setItem(STAGE3D_CAM_KEY, JSON.stringify(stage3dCamNow())); } catch (err) {}
+    }
+
+    function stage3dGoodView(v) {
+      const ok = (a) => Array.isArray(a) && a.length === 3 && a.every((n) => Number.isFinite(n) && Math.abs(n) < 500);
+      return !!v && ok(v.pos) && ok(v.target);
+    }
+
+    function stage3dRestoreCam() {
+      try {
+        const v = JSON.parse(localStorage.getItem(STAGE3D_CAM_KEY) || "null");
+        if (!stage3dGoodView(v)) return false;
+        stage3dFlyTo(v, true);
+        return true;
+      } catch (err) { return false; }
+    }
+
+    function stage3dViews() {
+      try {
+        const list = JSON.parse(localStorage.getItem(STAGE3D_VIEWS_KEY) || "[]");
+        return Array.isArray(list) ? list.filter(stage3dGoodView) : [];
+      } catch (err) { return []; }
+    }
+
+    // The View menu: presets, my saved views, save and delete.
+    function stage3dPickView(value) {
+      const views = stage3dViews();
+      const store = () => { try { localStorage.setItem(STAGE3D_VIEWS_KEY, JSON.stringify(views)); } catch (err) {} };
+      if (value === "save") {
+        if (!stage3d.camera) return;
+        if (views.length >= 9) { seToast("9 views saved already: delete one first"); stage3dSyncUi(); return; }
+        const used = new Set(views.map((v) => v.name));
+        let n = 1;
+        while (used.has(`My view ${n}`)) n++;
+        views.push({ name: `My view ${n}`, ...stage3dCamNow() });
+        store();
+        stage3d.myView = views.length - 1;
+        seToast(`Saved as My view ${n}`);
+      } else if (value === "delete") {
+        const gone = views.splice(stage3d.myView, 1)[0];
+        store();
+        stage3d.myView = -1;
+        if (gone) seToast(`${gone.name} deleted`);
+      } else if (value.startsWith("my:")) {
+        const i = Number(value.slice(3));
+        if (views[i]) { stage3d.myView = i; stage3dFlyTo(views[i]); }
+      } else {
+        stage3d.myView = -1;
+        stage3dSetView(value);
+      }
+      stage3dSyncUi();
+    }
+
+    // Double-click a light: move in close on it, keeping the side you are on.
+    function stage3dFrame(fx) {
+      const head = aimPlanFor(fx);
+      const o = stage3dPoint(head.u, head.v, aimHeadHeight(fx));
+      const c = stage3d.camera.position;
+      const n = Math.hypot(c.x - o.x, c.y - o.y, c.z - o.z) || 1;
+      const k = Math.min(n, 3) / n;
+      stage3dFlyTo({ pos: [o.x + (c.x - o.x) * k, o.y + (c.y - o.y) * k, o.z + (c.z - o.z) * k], target: [o.x, o.y, o.z] });
+    }
+
+    // ----- Point a light by hand -----
+    // Floor or deck spot under the pointer, as a plan point (null: none).
+    function stage3dFloorUv(e, canvas) {
+      const T = stage3d.T;
+      const ray = stage3dRay(e, canvas);
+      const o = ray.ray.origin;
+      const d = ray.ray.direction;
+      if (d.y > -0.005) return null;
+      const hit = stage3dHit({ x: o.x, y: o.y, z: o.z }, { x: d.x, y: d.y, z: d.z });
+      const land = hit.land;
+      if (!land) return null;
+      const uv = seMToUv(land.end.x, land.end.z);
+      return seClampLand(uv.u, uv.v);
+    }
+
+    function stage3dSetPoint(on) {
+      stage3d.point = !!on;
+      stage3dSyncUi();
+      if (stage3d.point) seToast(selectedFixtureId ? "Drag on the floor to point the selected light" : "Click a light, then drag on the floor to point it");
+    }
+
+    // ----- Light meter -----
+    function stage3dSetMeter(on) {
+      stage3d.meter = !!on;
+      stage3dSyncUi();
+      requestStageDraw();
+    }
+
+    function stage3dShowMeter(lights, now) {
+      const u = stage3d.shared.u;
+      if (!stage3d.meterAt || now - stage3d.meterAt > 200 || !u.uMeter.value) {
+        stage3d.meterAt = now;
+        const m = stage3dMeter(lights);
+        u.uMeter.value = m.top * stage3d.cfg.lamp;
+        const el = document.getElementById("stage3dMeterText");
+        const pct = (v) => `${Math.round(v * 100)}%`;
+        const text = m.avg < 1e-3 ? "No light on the stage"
+          : `Stage floor: evenness ${pct(m.even)} · Against the floor average: faces ${pct(m.faces)}` + (m.podium === null ? "" : `, podium ${pct(m.podium)}`);
+        if (el && el.textContent !== text) el.textContent = text;
+      }
+    }
+
+    // ----- Photo and video -----
+    function stage3dSaveBlob(blob, ext) {
+      const d = new Date();
+      const two = (n) => String(n).padStart(2, "0");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `stage-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+
+    // A PNG of this view, at least 2560 pixels wide, without the buttons.
+    function stage3dPhoto() {
+      const r = stage3d.renderer;
+      const canvas = document.getElementById("stage3dCanvas");
+      if (!r || !canvas || stage3d.rec) return;
+      const size = r.getSize(new stage3d.T.Vector2());
+      const was = r.getPixelRatio();
+      const ratio = Math.min(4, Math.max(was, Math.ceil(256000 / size.x) / 100));
+      const set = (v) => {
+        r.setPixelRatio(v);
+        stage3dSizeTargets(size.x, size.y, v);
+      };
+      set(ratio);
+      stage3dRender();
+      canvas.toBlob((blob) => { if (blob) { stage3dSaveBlob(blob, "png"); seToast("Photo saved to your downloads"); } }, "image/png");
+      set(was);
+      stage3dRender();
+    }
+
+    function stage3dRecord() {
+      if (stage3d.rec) { stage3d.rec.stop(); return; }
+      const canvas = document.getElementById("stage3dCanvas");
+      const type = typeof MediaRecorder === "undefined" ? "" : ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
+      if (!canvas || !canvas.captureStream || !type) { seToast("This browser cannot record video"); return; }
+      let rec;
+      const stream = canvas.captureStream(30);
+      const done = () => {
+        clearInterval(stage3d.recTimer);
+        stage3d.rec = null;
+        for (const t of stream.getTracks()) t.stop();
+        stage3dSyncUi();
+      };
+      const parts = [];
+      try {
+        rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 });
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+        rec.onerror = () => { done(); seToast("Recording failed"); };
+        rec.onstop = () => {
+          done();
+          if (parts.length) { stage3dSaveBlob(new Blob(parts, { type }), type.includes("mp4") ? "mp4" : "webm"); seToast("Video saved to your downloads"); }
+        };
+        rec.start(1000);
+      } catch (err) { done(); seToast("This browser cannot record video"); return; }
+      stage3d.rec = rec;
+      stage3d.recAt = performance.now();
+      stage3d.recTimer = setInterval(stage3dSyncUi, 1000);
+      stage3dSyncUi();
+      requestStageDraw();
+    }
+
+    function stage3dSetPeople(value) {
+      stage3d.people = ["none", "stage", "full"].includes(value) ? value : "stage";
+      try { localStorage.setItem(STAGE3D_PEOPLE_KEY, stage3d.people); } catch (err) {}
+      stage3dSyncUi();
+      requestStageDraw();
     }
 
     // Render scale from frame timing. The GPU works after render() returns,
@@ -9626,8 +10369,22 @@
       else if (stage3d.hintShown) { hint.hidden = true; stage3d.hintShown = false; }
     }
 
-    function stage3dFixtureAt(e, canvas) {
-      if (!stage3d.camera || !stage3d.targets.length) return null;
+    // Name, address and level of the light under the pointer.
+    function stage3dShowTag(fx, e, canvas) {
+      const tag = document.getElementById("stage3dTag");
+      if (!tag) return;
+      tag.hidden = !fx;
+      if (!fx) return;
+      const span = fixtureDeskSpan(fx);
+      const end = span.start + span.width - 1;
+      const level = Math.round(getFixtureTelemetry(fx).intensity * 100);
+      tag.textContent = `${span.label} · U${span.universe} CH ${span.width > 1 ? `${span.start}-${end}` : span.start} · ${level}%`;
+      const rect = canvas.getBoundingClientRect();
+      tag.style.left = `${Math.max(4, Math.min(e.clientX - rect.left + 14, rect.width - tag.offsetWidth - 4))}px`;
+      tag.style.top = `${Math.max(4, Math.min(e.clientY - rect.top + 16, rect.height - tag.offsetHeight - 4))}px`;
+    }
+
+    function stage3dRay(e, canvas) {
       const T = stage3d.T;
       const rect = canvas.getBoundingClientRect();
       const p = new T.Vector2(
@@ -9636,38 +10393,94 @@
       );
       const ray = new T.Raycaster();
       ray.setFromCamera(p, stage3d.camera);
-      const hits = ray.intersectObjects(stage3d.targets, false);
+      return ray;
+    }
+
+    function stage3dFixtureAt(e, canvas) {
+      if (!stage3d.camera || !stage3d.targets.length) return null;
+      const hits = stage3dRay(e, canvas).intersectObjects(stage3d.targets, false);
       return hits.length ? seFixtureById(hits[0].object.userData.fxId) : null;
     }
 
     function stage3dInitPointer(canvas) {
+      const track = (e) => {
+        const pick = stageEdit.pick;
+        if (!pick) return;
+        pick.preview = stage3dFloorUv(e, canvas) || pick.preview;
+        pick.fine = e.shiftKey;
+        seSyncHint();
+        requestStageDraw();
+      };
+      // First in line (capture), so the camera stays still while pointing.
       canvas.addEventListener("pointerdown", (e) => {
+        stage3dShowTag(null);
+        if (e.button !== 0 || !stage3d.camera) return;
+        const fx = seFixtureById(selectedFixtureId);
+        // The Point tool, or Alt + drag: aim the selected light(s) by hand.
+        if (!stageEdit.pick && (stage3d.point || e.altKey) && fx && !stage3dFixtureAt(e, canvas)) {
+          const ids = seSelIds().filter((id) => { const one = seFixtureById(id); return one && !one.locked; });
+          if (!ids.length) { seToast(`${fx.label || "This light"} is locked`); return; }
+          stageEdit.pick = { kind: "land", fxId: ids[0], ids, preview: null, fine: false, drag: true };
+          canvas.setPointerCapture(e.pointerId);
+        }
+        if (stageEdit.pick) {
+          stage3d.controls.enabled = false;
+          stage3d.pointing = true;
+          track(e);
+        }
+      }, true);
+      canvas.addEventListener("pointerdown", (e) => {
+        if (stage3d.pointing) return;
         stage3d.down = { x: e.clientX, y: e.clientY, button: e.button };
         if (e.button === 0) canvas.style.cursor = "grabbing";
       });
       canvas.addEventListener("pointermove", (e) => {
+        if (stageEdit.pick) { track(e); canvas.style.cursor = "crosshair"; return; }
         if (stage3d.orbiting || e.buttons) return;
         const fx = stage3dFixtureAt(e, canvas);
-        canvas.style.cursor = fx ? "pointer" : "";
+        stage3dShowTag(fx, e, canvas);
+        canvas.style.cursor = fx ? "pointer" : stage3d.point && selectedFixtureId ? "crosshair" : "";
+      });
+      canvas.addEventListener("pointerleave", () => stage3dShowTag(null));
+      canvas.addEventListener("pointercancel", () => {
+        if (!stage3d.pointing) return;
+        stage3d.pointing = false;
+        stage3d.controls.enabled = true;
+        seCancelPick();
       });
       canvas.addEventListener("pointerup", (e) => {
+        if (stage3d.pointing) {
+          stage3d.pointing = false;
+          stage3d.controls.enabled = true;
+          canvas.style.cursor = "";
+          const pick = stageEdit.pick;
+          if (pick && pick.preview) seCommitPick(pick.preview, e.shiftKey);
+          else if (pick && pick.drag) seCancelPick();
+          return;
+        }
         const d = stage3d.down;
         stage3d.down = null;
         canvas.style.cursor = "";
         if (!d || d.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
         // A click (not a drag): pick a light, or clear the selection.
         const fx = stage3dFixtureAt(e, canvas);
-        if (fx) { selectFixture(fx); requestStageDraw(); } else deselectFixture();
+        if (fx) { selectFixture(fx); requestStageDraw(); } else if (!stage3d.point) deselectFixture();
       });
       canvas.addEventListener("contextmenu", (e) => {
         e.preventDefault();
+        stage3dShowTag(null);
         const fx = stage3dFixtureAt(e, canvas);
         if (!fx) { closeStageContextMenu(); return; }
         if (fx.id !== selectedFixtureId) selectFixture(fx);
         requestStageDraw();
         openStageContextMenu(fx, e.clientX, e.clientY);
       });
-      canvas.addEventListener("dblclick", () => stage3dSetView("front"));
+      canvas.addEventListener("dblclick", (e) => {
+        if (stage3d.point) return;
+        const fx = stage3dFixtureAt(e, canvas);
+        if (fx) stage3dFrame(fx);
+        else stage3dSetView("front");
+      });
     }
 
     function setStage3d(on) {
@@ -9689,7 +10502,7 @@
 
     function stage3dSetCfg(key, value) {
       const cfg = stage3d.cfg;
-      if (key === "shadows") cfg.shadows = !!value;
+      if (key === "shade") cfg.shade = !!value;
       else if (key in STAGE3D_REAL_DEFAULTS) cfg[key] = Math.max(0, Number(value) || 0);
       try { localStorage.setItem(STAGE3D_REAL_CFG_KEY, JSON.stringify(cfg)); } catch (err) {}
       requestStageDraw();
@@ -9706,6 +10519,19 @@
       stage3d.haze = aimClamp(Number(value) / 100, 0.05, 1);
       try { localStorage.setItem(STAGE3D_HAZE_KEY, String(stage3d.haze)); } catch (err) {}
       requestStageDraw();
+    }
+
+    function stage3dSyncViews() {
+      const el = document.getElementById("stage3dViews");
+      if (!el) return;
+      const views = stage3dViews();
+      const opt = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; };
+      const mine = views.map((v, i) => opt(`my:${i}`, String(v.name || `My view ${i + 1}`)));
+      const head = opt("", "My views");
+      const items = [head, ...mine, opt("save", "Save this view")];
+      if (views[stage3d.myView]) items.push(opt("delete", `Delete ${views[stage3d.myView].name || "this view"}`));
+      el.replaceChildren(...items);
+      el.value = views[stage3d.myView] ? `my:${stage3d.myView}` : "";
     }
 
     function stage3dSyncUi() {
@@ -9727,8 +10553,25 @@
         const el = document.getElementById(`stage3dCfg-${k}`);
         if (el) el.value = String(Math.round(cfg[k] * 100));
       }
-      const sh = document.getElementById("stage3dCfg-shadows");
-      if (sh) sh.checked = !!cfg.shadows;
+      const sh = document.getElementById("stage3dCfg-shade");
+      if (sh) sh.checked = !!cfg.shade;
+      const press = (id, on) => { const el = document.getElementById(id); if (el) el.setAttribute("aria-pressed", on ? "true" : "false"); };
+      press("stage3dPoint", stage3d.point);
+      press("stage3dMeter", stage3d.meter);
+      press("stage3dRec", !!stage3d.rec);
+      const recBtn = document.getElementById("stage3dRec");
+      if (recBtn) {
+        const sec = stage3d.rec ? Math.floor((performance.now() - stage3d.recAt) / 1000) : 0;
+        recBtn.textContent = stage3d.rec ? `Stop ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : "Record";
+      }
+      const people = document.getElementById("stage3dPeople");
+      if (people) people.value = stage3d.people;
+      const legend = document.getElementById("stage3dMeterKey");
+      if (legend) legend.hidden = !active || !stage3d.meter;
+      const tag = document.getElementById("stage3dTag");
+      if (tag && !active) tag.hidden = true;
+      if (!active && stage3d.rec) stage3d.rec.stop();
+      stage3dSyncViews();
       const haze = document.getElementById("stage3dHaze");
       if (haze) haze.value = String(Math.round(stage3d.haze * 100));
     }
@@ -9741,7 +10584,7 @@
     function stageWantsFrames(now) {
       if (!stageAllowed()) return false;
       // Realistic 3D: the haze drifts, so keep drawing (FPS cap still applies).
-      if (stage3dActive() && stage3d.real) return true;
+      if (stage3dActive() && (stage3d.real || stage3d.rec || stage3d.fly)) return true;
       // Keep drawing while the classic <-> physical blend eases, so switching
       // Aim on or off never jumps.
       if (stagePhysBlend !== stagePhysicalTarget()) return true;
@@ -9781,7 +10624,7 @@
       } else {
         const targetFps = typeof previewTargetFps === "function" ? previewTargetFps() : 30;
         const interval = in3d
-          ? stage3dFrameInterval(targetFps, stageDirty || now < stageDemandUntil || !!state.audio_enabled)
+          ? stage3dFrameInterval(targetFps, stageDirty || now < stageDemandUntil || !!state.audio_enabled || !!stage3d.rec || !!stage3d.fly)
           : targetFps === "max" ? 0 : 1000 / Math.max(1, Number(targetFps) || 30);
         const gate = frameGate(now, stageLastDrawAt, interval, stageCarryMs);
         if (gate.draw) {
@@ -19572,7 +20415,13 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
-      stage3dReal: ["Realistic", "Real spot lights with soft shadows, glowing lenses, drifting haze and a film-style colour curve. Heavier on the graphics card: turn off if the preview stutters."],
+      stage3dReal: ["Realistic", "Glowing lenses, drifting haze, light that bounces round the room and a film-style colour curve. Heavier on the graphics card: turn off if the preview stutters."],
+      stage3dPoint: ["Point light", "Select a light, then drag on the floor, stage or podium: the beam follows and stays where you let go. Several selected lights move together. Ctrl+Z in Edit stage undoes it.", "Alt + drag does the same without this button"],
+      stage3dMeter: ["Light meter", "Colours every surface by how much light reaches it, from the levels playing now. Shows dark patches on the stage and faces with no light from the front. Compares places with each other; it does not read lux."],
+      stage3dViews: ["My views", "Save the camera where it is now and come back to it later. Double-click a light to move in close on it."],
+      stage3dPeople: ["People", "People for scale, and to see how light falls on faces."],
+      stage3dPhoto: ["Photo", "Saves this view as a large PNG picture, without the buttons."],
+      stage3dRec: ["Record", "Films the 3D view until you press Stop, then saves the video. No sound."],
       btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],

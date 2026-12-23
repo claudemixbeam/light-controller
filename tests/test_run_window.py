@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import sys
 import tempfile
 import types
@@ -50,6 +51,25 @@ class DashboardUrlTests(unittest.TestCase):
         self.assertEqual(self._url_with({"port": 8123}), "http://127.0.0.1:8123")
         self.assertEqual(self._url_with(None), "http://127.0.0.1:8000")
         self.assertEqual(self._url_with({"host": "0.0.0.0", "port": 9000}), "http://127.0.0.1:9000")
+
+
+class AlreadyRunningTests(unittest.TestCase):
+    """An old copy on our port must not be shown as if it were the new one."""
+
+    def test_busy_port_stops_the_start(self):
+        with socket.socket() as taken, socket.socket() as free:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            free.bind(("127.0.0.1", 0))  # bound, not listening: nothing answers
+            busy, idle = taken.getsockname()[1], free.getsockname()[1]
+            with mock.patch.object(run, "server_address", return_value=("127.0.0.1", busy, idle)):
+                self.assertEqual(run.ports_in_use(), [busy])
+                with mock.patch.object(run, "report_already_running") as report, mock.patch.object(
+                    run.subprocess, "Popen"
+                ) as popen, self.assertRaises(SystemExit):
+                    run.main([])
+        report.assert_called_once_with([busy])
+        popen.assert_not_called()
 
 
 class FallbackTests(unittest.TestCase):

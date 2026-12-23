@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -113,19 +114,59 @@ def split_window_flag(argv: list[str]) -> tuple[list[str], bool]:
     return rest, len(rest) != len(argv)
 
 
-def dashboard_url() -> str:
-    """http://host:port of the web UI, from config/config.json `server`."""
-    host, port = "127.0.0.1", 8000
+def server_address() -> tuple[str, int, int]:
+    """(host, web port, engine port) from config/config.json `server`."""
+    host, port, engine_port = "127.0.0.1", 8000, 8001
     try:
         raw = json.loads((BASE_DIR / "config" / "config.json").read_text(encoding="utf-8"))
         srv = raw.get("server") or {}
         host = str(srv.get("host") or host)
         port = int(srv.get("port") or port)
+        engine_port = int(srv.get("engine_port") or engine_port)
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     if host in ("0.0.0.0", "::", ""):
         host = "127.0.0.1"
+    return host, port, engine_port
+
+
+def dashboard_url() -> str:
+    """http://host:port of the web UI."""
+    host, port, _ = server_address()
     return f"http://{host}:{port}"
+
+
+def ports_in_use() -> list[int]:
+    """Our ports that something already answers on."""
+    host, port, engine_port = server_address()
+    busy = []
+    for where in ((host, port), ("127.0.0.1", engine_port)):
+        try:
+            with socket.create_connection(where, timeout=0.5):
+                busy.append(where[1])
+        except OSError:
+            pass
+    return busy
+
+
+def report_already_running(busy: list[int]) -> None:
+    """Say why nothing starts. Without this, the new window silently showed the
+    page of the copy that was already running, often an older version."""
+    ports = " and ".join(str(p) for p in busy)
+    text = (
+        f"Another program already uses port {ports}. It is probably a Light Controller "
+        "that is still running, maybe an older version.\n\n"
+        "Close it (also its console window in the taskbar), then start again."
+    )
+    print(f"[run] {text}", flush=True)
+    if sys.platform == "win32":
+        # The console is usually minimized, so show it on screen too.
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, text, WINDOW_TITLE, 0x30 | 0x10000)
+        except Exception as exc:  # noqa: BLE001 - the console text is enough
+            print(f"[run] no message box ({exc})", flush=True)
 
 
 def wait_for_web(url: str, timeout: float = 20.0) -> bool:
@@ -245,6 +286,10 @@ def show_window(webview, url: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args, window = split_window_flag(list(sys.argv[1:] if argv is None else argv))
+    busy = ports_in_use()
+    if busy:
+        report_already_running(busy)
+        raise SystemExit(1)
     children = build_children(args, window=window)
     for child in children:
         child.start()

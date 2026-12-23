@@ -7,6 +7,7 @@ its own) and ``web.py`` (the separate web server started by ``run.py``).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import time
 from pathlib import Path
@@ -76,14 +77,38 @@ def service_worker_response() -> Response:
     )
 
 
+def vendor_tag(name: str) -> str:
+    """Short content hash of a vendored file ("" when it is missing)."""
+    try:
+        return hashlib.sha256((STATIC_DIR / "vendor" / name).read_bytes()).hexdigest()[:10]
+    except OSError:
+        return ""
+
+
+def tag_vendor_urls(html: str) -> str:
+    """Point the page at ``/vendor/<hash>~<name>`` instead of ``/vendor/<name>``.
+
+    The page and its bundles must come from the same version. A browser (or the
+    service worker, which ignores ``?query``) keeps an old bundle under its old
+    URL, so after an update the new page ran with the old three.js and the 3D
+    view broke. New content gets a new path, which no cache has seen.
+    """
+    for name in VENDOR_FILES:
+        tag = vendor_tag(name)
+        if tag:
+            html = html.replace(f'"/vendor/{name}"', f'"/vendor/{tag}~{name}"')
+    return html
+
+
 def vendor_response(name: str) -> Response:
+    name = name.rpartition("~")[2]
     media_type = VENDOR_FILES.get(name)
     if media_type is None:
         return Response("", status_code=404)
     path = STATIC_DIR / "vendor" / name
     if not path.exists():
         return Response("", status_code=404)
-    return FileResponse(path, media_type=media_type)
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
 
 def dashboard_response() -> Response:
@@ -93,7 +118,10 @@ def dashboard_response() -> Response:
             html = index.read_text(encoding="utf-8")
         except OSError:
             return JSONResponse({"error": "index.html unavailable"}, status_code=500)
-        return HTMLResponse(html.replace("__APP_VERSION__", version.app_version()))
+        return HTMLResponse(
+            tag_vendor_urls(html).replace("__APP_VERSION__", version.app_version()),
+            headers={"Cache-Control": "no-cache"},
+        )
     return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
 
 

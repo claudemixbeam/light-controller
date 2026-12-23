@@ -2,20 +2,6 @@
   "version": 1,
   "nodes": [
     {
-      "id": 10,
-      "type": "input.audio",
-      "x": 40.0,
-      "y": 380.0,
-      "params": {}
-    },
-    {
-      "id": 1,
-      "type": "input.current_look",
-      "x": 40.0,
-      "y": 120.0,
-      "params": {}
-    },
-    {
       "id": 15,
       "type": "dmx.select",
       "x": 736.0,
@@ -74,15 +60,25 @@
       }
     },
     {
-      "id": 11,
-      "type": "shape.flash",
-      "x": 320.0,
+      "id": 10,
+      "type": "input.audio",
+      "x": 40.0,
       "y": 380.0,
-      "params": {
-        "peak": 1.0,
-        "decay": 0.15,
-        "curve": "linear"
-      }
+      "params": {}
+    },
+    {
+      "id": 1,
+      "type": "input.current_look",
+      "x": 40.0,
+      "y": 120.0,
+      "params": {}
+    },
+    {
+      "id": 18,
+      "type": "color.combine_rgb",
+      "x": 719.0,
+      "y": -99.0,
+      "params": {}
     },
     {
       "id": 2,
@@ -94,20 +90,14 @@
       }
     },
     {
-      "id": 18,
-      "type": "color.combine_rgb",
-      "x": 719.0,
-      "y": -99.0,
-      "params": {}
-    },
-    {
-      "id": 12,
-      "type": "math.math",
-      "x": 600.0,
+      "id": 11,
+      "type": "shape.flash",
+      "x": 320.0,
       "y": 380.0,
       "params": {
-        "op": "max",
-        "clamp": false
+        "peak": 1.0,
+        "decay": 0.15,
+        "curve": "linear"
       }
     },
     {
@@ -117,6 +107,16 @@
       "y": -26.0,
       "params": {
         "target": "all"
+      }
+    },
+    {
+      "id": 12,
+      "type": "math.math",
+      "x": 600.0,
+      "y": 380.0,
+      "params": {
+        "op": "max",
+        "clamp": false
       }
     },
     {
@@ -130,16 +130,6 @@
     }
   ],
   "links": [
-    {
-      "from": [
-        10,
-        5
-      ],
-      "to": [
-        11,
-        0
-      ]
-    },
     {
       "from": [
         1,
@@ -257,6 +247,26 @@
       ],
       "to": [
         13,
+        0
+      ]
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        13,
+        1
+      ]
+    },
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        11,
         0
       ]
     }

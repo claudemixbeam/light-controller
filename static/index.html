@@ -2804,7 +2804,7 @@
           </div>
           <div class="stage-toolbar-right">
             <button id="btnStageEdit" class="backdrop-toggle" aria-pressed="false" onclick="setStageEditor(!stageEdit.on)"
-              title="Top-down plan of the room in metres: drag the stage, hall, bars, podium and lights. Right-click for more.">
+              title="Top-down plan of the room in metres: drag the stage, hall, bars, podium and lights, drag empty floor to pan. Right-click for more.">
               <span class="toggle-dot" aria-hidden="true"></span><span>Edit stage</span>
             </button>
             <button id="btnStage3d" class="backdrop-toggle" aria-pressed="false" onclick="setStage3d(!stage3d.on)"
@@ -2887,7 +2887,8 @@
                 <dl>
                   <dt>Click</dt><dd>Select a light</dd>
                   <dt>Shift / Ctrl + click</dt><dd>Add or remove from the selection</dd>
-                  <dt>Drag empty floor</dt><dd>Box select (Shift adds)</dd>
+                  <dt>Drag empty floor</dt><dd>Grab and pan the plan</dd>
+                  <dt>Shift + drag empty floor</dt><dd>Box select (Ctrl adds)</dd>
                   <dt>Drag a light</dt><dd>Move it, or the whole selection</dd>
                   <dt>Shift + drag</dt><dd>Move straight across or along</dd>
                   <dt>Alt + drag</dt><dd>Snap off (or on, if Snap is off)</dd>
@@ -9765,7 +9766,7 @@
       multi: new Set(),   // ids selected together with selectedFixtureId (primary)
       clip: null,         // copied lights (Ctrl+C), pasted with Ctrl+V
       pasteCount: 0,
-      box: null,          // box select rectangle while dragging empty floor
+      box: null,          // box select rectangle while Shift + dragging empty floor
       guides: [],         // smart guide lines while dragging lights
       space: false,       // Space held: drag pans
       snap: (() => { try { return localStorage.getItem(STAGE_EDIT_SNAP_KEY) !== "0"; } catch (err) { return true; } })(),
@@ -10003,8 +10004,8 @@
         try { localStorage.setItem(STAGE3D_KEY, "0"); } catch (err) {}
       }
       stageEdit.drag = null;
-      const canvas = document.getElementById("stageCanvas");
-      if (canvas) canvas.style.cursor = "";
+      stageEdit.hover = null;
+      seCursor(null);
       seSyncBar();
       invalidateStageStatic();
       requestStageDraw();
@@ -10087,6 +10088,7 @@
     function seStartPick(fx, kind) {
       if (!fx || fx.locked) return;
       stageEdit.pick = { kind, fxId: fx.id, preview: null, fine: false };
+      seCursor(null);
       seSyncBar();
       requestStageDraw();
     }
@@ -10094,6 +10096,8 @@
     function seCancelPick() {
       if (!stageEdit.pick) return;
       stageEdit.pick = null;
+      stageEdit.hover = null;
+      seCursor(null);
       seSyncBar();
       requestStageDraw();
     }
@@ -10102,6 +10106,8 @@
       const pick = stageEdit.pick;
       const fx = pick ? seFixtureById(pick.fxId) : null;
       stageEdit.pick = null;
+      stageEdit.hover = null;
+      seCursor(null);
       if (!fx || !uv) {
         seSyncBar();
         return;
@@ -10600,6 +10606,7 @@
       const list = seUnlocked(seSelFixtures());
       if (!list.length) return;
       stageEdit.pick = { kind: "land", fxId: list[0].id, ids: list.map((fx) => fx.id), preview: null, fine: false };
+      seCursor(null);
       seSyncBar();
       requestStageDraw();
     }
@@ -11214,6 +11221,8 @@
         else if (hit.kind === "stageW" || hit.kind === "hallW") cursor = "ew-resize";
         else cursor = "ns-resize";
       }
+      // Empty floor: a plain drag grabs and pans the plan.
+      else if (stageEdit.on) cursor = "grab";
       canvas.style.cursor = cursor;
     }
 
@@ -11324,13 +11333,18 @@
       stageEdit.guides = [];
       if (drag && drag.kind === "box") {
         stageEdit.box = null;
-        // A click on empty floor (no box) clears the selection.
-        if (!drag.moved) { if (!drag.add) deselectFixture(); requestStageDraw(); return; }
+        // Shift/Ctrl + click on empty floor (no box) keeps the selection.
+        if (!drag.moved) { requestStageDraw(); return; }
         const ids = [...new Set([...drag.base, ...(drag.inside || [])])];
         seSetSelection(ids, ids.includes(selectedFixtureId) ? selectedFixtureId : ids[0]);
         return;
       }
-      if (drag && drag.kind === "pan") { if (drag.moved) seSaveView(); return; }
+      if (drag && drag.kind === "pan") {
+        if (drag.moved) seSaveView();
+        // A click on empty floor (no drag) clears the selection.
+        else if (drag.clear) { deselectFixture(); requestStageDraw(); }
+        return;
+      }
       // Click (no drag) on one light of a group: select just that one.
       if (drag && drag.kind === "fixture" && !drag.moved && drag.collapse) { seSetSelection([drag.collapse], drag.collapse); return; }
       if (!drag || !drag.moved) { requestStageDraw(); return; }
@@ -11472,8 +11486,17 @@
       const hit = seHitTest(p.x, p.y);
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
       if (!hit) {
-        // Empty floor: drag a box to select lights (Shift/Ctrl adds).
-        stageEdit.drag = { kind: "box", x0: p.x, y0: p.y, moved: false, add: additive, base: additive ? seSelIds() : [] };
+        if (!additive) {
+          // Empty floor: grab and pan the plan. A click without a drag
+          // clears the selection.
+          stageEdit.drag = { kind: "pan", x0: p.x, y0: p.y, px: stageEdit.panX, py: stageEdit.panY, moved: false, clear: true };
+          canvas.setPointerCapture(e.pointerId);
+          seCursor(null);
+          return true;
+        }
+        // Shift + drag: box select. Ctrl/Cmd adds to the selection.
+        const add = e.ctrlKey || e.metaKey;
+        stageEdit.drag = { kind: "box", x0: p.x, y0: p.y, moved: false, add, base: add ? seSelIds() : [] };
         canvas.setPointerCapture(e.pointerId);
         seCursor(null);
         return true;
@@ -19336,7 +19359,7 @@
     const HELP_TIPS = {
       stage3dReal: ["Realistic", "Real spot lights with soft shadows, glowing lenses, drifting haze and a film-style colour curve. Heavier on the graphics card: turn off if the preview stutters."],
       btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
-      btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
+      btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Drag empty floor to pan, Shift + drag to box select. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],
       stageEditRedo: ["Redo", "Puts back an edit you undid. Ctrl+Y or Ctrl+Shift+Z."],
       stageEditSnap: ["Snap", "While you drag, a light snaps to the stage centre line, to lights on other bars (a straight column) and to the mirror spot of a light on the other side. Pink lines show what it snapped to. Hold Alt to flip snap for one drag."],

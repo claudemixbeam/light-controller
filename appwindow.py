@@ -306,6 +306,65 @@ def allow_local_midi(window) -> bool:
     return _run_on_gui_thread(window, hook)
 
 
+class NativeSplash:
+    """The loading screen before WebView2 can show a page (Windows only).
+
+    WebView2 needs a moment to start, and the window is blank until then. This
+    panel covers it with the same layout as the ``BOOT-SPLASH`` block in
+    ``index.html``: change the sizes in both.
+    """
+
+    def __init__(self) -> None:
+        self._panel = None
+
+    def show(self, form) -> None:
+        """Cover ``form`` (GUI thread)."""
+        import System.Windows.Forms as WinForms
+        from System.Drawing import (
+            Bitmap, Color, ColorTranslator, Font, FontStyle, GraphicsUnit, Rectangle, SolidBrush,
+        )
+        from System.Drawing.Drawing2D import InterpolationMode
+
+        scale = float(getattr(form, "_scale", 1.0) or 1.0)
+        px = lambda value: int(round(value * scale))  # noqa: E731
+        color = ColorTranslator.FromHtml
+        icon = Bitmap(str(ICON_PNG))
+        name_font = Font("Segoe UI Semibold", 20.0 * scale, FontStyle.Regular, GraphicsUnit.Pixel)
+        status_font = Font("Segoe UI", 12.0 * scale, FontStyle.Regular, GraphicsUnit.Pixel)
+        bar_brush = SolidBrush(color("#27272f"))
+        centered = WinForms.TextFormatFlags.HorizontalCenter | WinForms.TextFormatFlags.VerticalCenter
+
+        def paint(sender, args) -> None:
+            width = sender.ClientSize.Width
+            top = sender.ClientSize.Height // 2 - px(86)
+            g = args.Graphics
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic
+            g.DrawImage(icon, Rectangle((width - px(72)) // 2, top, px(72), px(72)))
+            for text, font, y, height, tone in (
+                ("Light Controller", name_font, 90, 28, "#f4f4f5"),
+                ("Starting...", status_font, 155, 18, "#a1a1aa"),
+            ):
+                area = Rectangle(0, top + px(y), width, px(height))
+                WinForms.TextRenderer.DrawText(g, text, font, area, color(tone), Color.Transparent, centered)
+            g.FillRectangle(bar_brush, Rectangle((width - px(180)) // 2, top + px(138), px(180), px(3)))
+
+        panel = WinForms.Panel()
+        panel.Dock = WinForms.DockStyle.Fill
+        panel.BackColor = color("#0c0c10")
+        panel.Paint += paint
+        panel.Resize += lambda sender, _args: sender.Invalidate()
+        form.Controls.Add(panel)
+        panel.BringToFront()
+        self._panel = panel
+
+    def hide(self) -> None:
+        """Uncover the page (GUI thread)."""
+        panel, self._panel = self._panel, None
+        if panel is not None:
+            panel.Parent.Controls.Remove(panel)
+            panel.Dispose()
+
+
 def popout_url(url: str) -> str | None:
     """Return ``url`` when it is the local Stage page, otherwise ``None``.
 
@@ -597,15 +656,37 @@ class WindowApi(_FramelessWindow):
         self._popout_opening = False
         self._main_closed = False
         self._popout_lock = threading.Lock()
+        self._splash: NativeSplash | None = None
 
     def _attach(self, window) -> None:
         self._attach_window(window)
+        try:
+            window.events.before_show += self._show_splash
+        except Exception:
+            pass
         try:
             window.events.closed += self._on_main_closed
             # WebView2 is ready once the page loads: MIDI asks come after.
             window.events.loaded += self._on_main_loaded
         except Exception:
             pass
+
+    # -- loading screen --------------------------------------------------
+    def _show_splash(self) -> None:
+        """Runs on the GUI thread, just before the window appears."""
+        if sys.platform != "win32":
+            return
+        try:
+            splash = NativeSplash()
+            splash.show(self._window.native)
+            self._splash = splash
+        except Exception as exc:  # cosmetic only: the page has its own
+            print(f"[run] no loading screen before the page ({exc})", flush=True)
+
+    def _hide_splash(self) -> None:
+        splash, self._splash = self._splash, None
+        if splash is not None:
+            _run_on_gui_thread(self._window, splash.hide)
 
     # -- events ----------------------------------------------------------
     def _on_main_loaded(self) -> None:

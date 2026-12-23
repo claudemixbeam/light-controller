@@ -72,6 +72,53 @@ class AlreadyRunningTests(unittest.TestCase):
         popen.assert_not_called()
 
 
+class SplashTests(unittest.TestCase):
+    """The window opens on a loading screen, then moves on to the dashboard."""
+
+    def test_splash_is_cut_from_the_dashboard_and_stands_alone(self):
+        html = run.splash_html()
+        self.assertIn('id="bootSplash"', html)
+        self.assertIn("window.bootSplash", html)
+        self.assertIn("data-boot-only", html)
+        self.assertNotIn('class="app"', html)
+        # Shown before the web server runs: nothing may be fetched.
+        for needs_server in ("src=", "href=", "url(", "/vendor/"):
+            self.assertNotIn(needs_server, html)
+
+    def test_splash_is_the_first_thing_on_the_page(self):
+        page = (run.BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+        body = page[page.index("<body>") + len("<body>"):]
+        self.assertTrue(body.lstrip().startswith(run.SPLASH_MARKS[0]))
+
+    def test_splash_without_the_page_is_still_a_page(self):
+        with mock.patch.object(run, "BASE_DIR", Path("does-not-exist")):
+            self.assertIn("Starting...", run.splash_html())
+
+    def _open(self, answers, stop=None):
+        window, api = mock.MagicMock(), mock.MagicMock()
+        order = mock.Mock()
+        order.attach_mock(window.events.loaded.wait, "splash_loaded")
+        order.attach_mock(api._hide_splash, "hide_native")
+        order.attach_mock(window.load_url, "load_url")
+        order.attach_mock(window.evaluate_js, "status")
+        with mock.patch.object(run, "wait_for_web", side_effect=answers):
+            run.open_dashboard(window, api, "http://x", stop or run.threading.Event())
+        return [c[0] for c in order.mock_calls]
+
+    def test_dashboard_loads_only_after_the_splash_is_in(self):
+        self.assertEqual(self._open([True]), ["splash_loaded", "hide_native", "load_url"])
+
+    def test_slow_web_server_says_so_and_keeps_trying(self):
+        self.assertEqual(
+            self._open([False, True]), ["splash_loaded", "hide_native", "status", "load_url"]
+        )
+
+    def test_closed_window_loads_nothing(self):
+        stop = run.threading.Event()
+        stop.set()
+        self.assertEqual(self._open([], stop), ["splash_loaded", "hide_native"])
+
+
 class FallbackTests(unittest.TestCase):
     def test_fallback_uses_default_browser(self):
         with mock.patch.object(run.webbrowser, "open") as wb_open:

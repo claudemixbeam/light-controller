@@ -51,14 +51,14 @@ const names = [
   "stageToScale", "stageBarX", "stageBarU", "getTrussLeftMargin", "getTrussSpanX", "getFixtureScreenX",
   "stageFixedAim", "stageLensHalo", "stageFloorFade", "aimNearPodium", "hallPodium",
   "seFxM", "seIsFree", "seSnapX", "seNextFreeAddr", "seAddrClashes", "seNextLabel", "seOrderLR",
-  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "seRoom", "stage3dRoomBox", "stage3dHit", "stage3dConeLen", "stage3dWallAreas", "stage3dSpill", "stage3dBeam", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval", "stage3dAdaptScale"
+  "stage3dPoint", "stage3dHallFloorY", "stage3dMoverDir", "stage3dPodium", "stage3dDeckRect", "seRoom", "stage3dRoomBox", "stage3dHit", "stage3dBeam", "stage3dLight", "stage3dProfile", "stage3dLitAt", "stage3dMeter", "stage3dBeamExtras", "stage3dCellGrid", "stage3dLightCells", "stage3dBeamReach", "stage3dFlyMix", "stage3dGoodView", "stage3dClusterSpots", "stage3dProbeRange", "stage3dFrameInterval", "stage3dAdaptScale"
 ];
 const src = [
   extractConst("AIM_HALL_DEFAULTS"), extractConst("AIM_CONFIG_DEFAULTS"), extractConst("AIM_CAL_DEFAULTS"), extractConst("STAGE3D_ADAPT"),
   "const AIM_PLAN_U_MIN = -6; const AIM_PLAN_U_MAX = 7; const AIM_PLAN_V_MAX = 40;",
   "function isDimmerMode(mode) { return mode === 'DIMMER'; }",
   "function getChannelFootprint(mode) { return mode === 'LEDPAR' ? 8 : mode === 'MOVING' ? 7 : 1; }",
-  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5; const STAGE3D_MAX_FPS = 60; const STAGE3D_IDLE_FPS = 12; const STAGE3D_WALL_H = 9;",
+  "const STAGE_VH = 600; const stageFixedAngles = new Map(); const STAGE3D_BEAM_HALF_DEG = 2.5; const STAGE3D_MAX_FPS = 60; const STAGE3D_IDLE_FPS = 12; const STAGE3D_WALL_H = 9; const STAGE3D_SPOT_CD = 22; const STAGE3D_BEAM_REACH = 40;",
   ...names.map(extractFunction)
 ].join("\n");
 
@@ -199,7 +199,7 @@ test("3D beams land where the plan says", () => {
   assert.strictEqual(up.floor, false);
 });
 
-test("3D beams land on the podium and spill past the deck edge", () => {
+test("3D beams land on the podium, the deck and the hall floor", () => {
   // Default hall: deck 8 x 6 m, 1 m high; podium 1.4 m at x -5.5, z 7.5.
   const pod = env.stage3dPodium();
   near(pod.top, 0.4, 1e-9, "podium top 0.4 m above the deck");
@@ -213,18 +213,8 @@ test("3D beams land on the podium and spill past the deck edge", () => {
   const beam = env.stage3dBeam(fx, 0, 0);
   assert.strictEqual(beam.surface, "podium");
   near(beam.end.y, 0.4, 1e-6, "podium aim lands on top");
-  // Middle of the deck: whole cone fits, no spill.
   const mid = env.stage3dHit({ x: 0, y: 6, z: 3 }, { x: 0, y: -1, z: 0 });
   assert.strictEqual(mid.surface, "deck");
-  assert.strictEqual(env.stage3dSpill({ x: 0, y: 6, z: 3 }, { x: 0, y: -1, z: 0 }, mid, 0.5), null);
-  // At the front edge: the cone carries on to the hall floor.
-  const o = { x: 0, y: 6, z: 5.8 };
-  const edge = env.stage3dHit(o, { x: 0, y: -1, z: 0 });
-  assert.strictEqual(edge.surface, "deck");
-  const spill = env.stage3dSpill(o, { x: 0, y: -1, z: 0 }, edge, 0.5);
-  assert.ok(spill, "spills past the edge");
-  near(spill.end.y, -1, 1e-9, "spill lands on the hall floor");
-  near(spill.len, 7, 1e-9, "spill length to the floor");
   // Past the edge altogether: on the hall floor.
   const off = env.stage3dHit({ x: 0, y: 6, z: 7 }, { x: 0, y: -1, z: 0 });
   assert.strictEqual(off.surface, "floor");
@@ -248,22 +238,108 @@ test("3D beams stop at the side walls", () => {
     assert.strictEqual(hit.land.surface, "floor");
     near(hit.land.end.y, -1, 1e-9, "hall floor");
     near(hit.land.end.x, side * 10, 1e-9, "behind the wall");
-    assert.ok(env.stage3dConeLen(o, d, hit, 14) > hit.len, "cone drawn on to its far rim");
-    // Its light lands on that wall only, inside the wall.
-    const areas = env.stage3dWallAreas(o, d, 14);
-    const mine = side < 0 ? areas.left : areas.right;
-    assert.strictEqual(side < 0 ? areas.right : areas.left, null);
-    assert.ok(mine.a0 < 8 && mine.a1 > 8 && mine.y0 >= box.y0 && mine.y1 <= box.y1);
-    assert.ok(mine.y0 < 1 && mine.y1 > 1, "around the hit point");
   }
-  // Straight down mid-room: no wall gets light.
-  assert.deepStrictEqual(env.stage3dWallAreas({ x: 0, y: 5, z: 8 }, { x: 0, y: -1, z: 0 }, 14), { back: null, left: null, right: null });
+  // Aimed up: the ceiling stops it, 9 m above the hall floor.
+  const up = env.stage3dHit({ x: 0, y: 4, z: 3 }, { x: 0, y: 1, z: 0 });
+  assert.strictEqual(up.surface, "ceiling");
+  near(up.end.y, 8, 1e-9, "ceiling height");
   // Hall off: no side walls, the beam goes on to the floor.
   env.aimUi.cfg.hall.enabled = false;
   const open = env.stage3dHit({ x: 5, y: 9, z: 3 }, { x: s, y: -s, z: 0 });
   assert.strictEqual(open.surface, "deck");
   near(open.end.x, 14, 1e-9, "past where the wall was");
   env.aimUi.cfg.hall.enabled = true;
+});
+
+const white = { r: 255, g: 255, b: 255 };
+const lamp = (o, d, half = 14, extra) => env.stage3dLight({ o, d, half }, white, extra);
+const UP = { x: 0, y: 1, z: 0 };
+const DOWN = { x: 0, y: -1, z: 0 };
+
+test("3D light falls off, stays in its cone and is blocked by the deck", () => {
+  const deck = env.stage3dDeckRect();
+  const l = lamp({ x: 0, y: 4, z: 3 }, DOWN);
+  const at = (p, n = UP) => env.stage3dLitAt(p, n, [l], deck, null);
+  const centre = at({ x: 0, y: 0, z: 3 });
+  assert.ok(centre > 0);
+  near(at({ x: 0, y: 2, z: 3 }) / centre, 4, 1e-6, "half the distance, four times the light");
+  assert.strictEqual(at({ x: 3, y: 0, z: 3 }), 0, "outside the cone");
+  assert.strictEqual(at({ x: 0, y: 0, z: 3 }, DOWN), 0, "a face turned away");
+  assert.strictEqual(at({ x: 0, y: -1, z: 3 }), 0, "under the deck");
+  // Past the front edge (z 6) the same cone reaches the hall floor.
+  const edge = lamp({ x: 0, y: 4, z: 5.8 }, DOWN);
+  assert.ok(env.stage3dLitAt({ x: 0, y: -1, z: 6.6 }, UP, [edge], deck, null) > 0, "floor in front of the stage");
+  assert.strictEqual(env.stage3dLitAt({ x: 0, y: -1, z: 5.5 }, UP, [edge], deck, null), 0, "not the floor under it");
+});
+
+test("3D light meter tells an even stage from a patchy one", () => {
+  const grid = [];
+  for (let x = -3; x <= 3; x += 1.5) for (let z = 0.5; z <= 5.5; z += 1.25) grid.push(lamp({ x, y: 5, z }, DOWN, 25));
+  const even = env.stage3dMeter(grid);
+  const patchy = env.stage3dMeter([lamp({ x: 0, y: 5, z: 3 }, DOWN, 10)]);
+  assert.ok(even.even > 0.5, `even stage reads ${even.even}`);
+  assert.ok(patchy.even < 0.05, `one spot reads ${patchy.even}`);
+  assert.ok(even.faces < 0.25, `top light leaves faces dim: ${even.faces}`);
+  const s = Math.SQRT1_2;
+  const front = env.stage3dMeter([...grid, lamp({ x: 0, y: 6, z: 8 }, { x: 0, y: -s, z: -s }, 25)]);
+  assert.ok(front.faces > even.faces * 1.5, `a front light lifts them: ${front.faces}`);
+  const dark = env.stage3dMeter([]);
+  assert.strictEqual(dark.avg, 0);
+  assert.ok(dark.top > 0 && Number.isFinite(dark.faces));
+});
+
+test("3D light lists never miss a light that reaches a cell", () => {
+  const box = env.stage3dRoomBox();
+  const g = env.stage3dCellGrid(box);
+  near(g.nx * g.sx, box.x1 - box.x0, 1e-9, "covers the width");
+  const s = Math.SQRT1_2;
+  for (const l of [lamp({ x: 0, y: 5, z: 3 }, DOWN), lamp({ x: 3, y: 5, z: 9 }, { x: -s, y: -s, z: 0 }, 5), lamp({ x: -2, y: 4, z: 1 }, { x: 0, y: 0, z: 1 }, 2.5)]) {
+    const cells = new Set(env.stage3dLightCells(g, l));
+    assert.ok(cells.size < g.nx * g.ny * g.nz * 0.6, "not simply every cell");
+    let seen = 0;
+    for (let i = 0; i < 20000; i++) {
+      const f = (k) => ((i * k) % 1 + 1) % 1;
+      const p = { x: box.x0 + f(0.7548777) * (box.x1 - box.x0), y: box.y0 + f(0.5698403) * (box.y1 - box.y0), z: box.z0 + f(0.3819661) * (box.z1 - box.z0) };
+      const v = { x: p.x - l.o.x, y: p.y - l.o.y, z: p.z - l.o.z };
+      const along = v.x * l.d.x + v.y * l.d.y + v.z * l.d.z;
+      if (along <= 0) continue;
+      const off = Math.sqrt(Math.max(0, v.x ** 2 + v.y ** 2 + v.z ** 2 - along ** 2));
+      if (off >= l.r0 + l.k * along) continue;
+      seen++;
+      const cell = Math.floor((p.x - g.x0) / g.sx) + Math.floor((p.z - g.z0) / g.sz) * g.nx + Math.floor((p.y - g.y0) / g.sy) * g.nx * g.nz;
+      assert.ok(cells.has(cell), `cell ${cell} is on the list`);
+    }
+    assert.ok(seen > 5, "the check met the beam");
+  }
+});
+
+test("3D beams are drawn just past where they leave the room", () => {
+  const box = env.stage3dRoomBox();
+  const down = env.stage3dBeamReach(lamp({ x: 0, y: 5, z: 3 }, DOWN), box);
+  near(down, 6.3, 0.02, "5 m above the deck, floor 1 m lower");
+  const slant = lamp({ x: 0, y: 5, z: 3 }, { x: Math.SQRT1_2, y: -Math.SQRT1_2, z: 0 }, 14);
+  assert.ok(env.stage3dBeamReach(slant, box) > 6 * Math.SQRT2, "a slanted cone's far rim is covered");
+});
+
+test("3D gobo, prism, frost and shutter come from the live channels", () => {
+  const names = ["Colour", "Shutter", "Dimmer", "Gobo", "Prism1", "Prism Rot", "Effect", "Effect Rot", "Colour Macro", "Frost"];
+  const holds = [[0, 0], [1, 255]];
+  const read = (ch) => env.stage3dBeamExtras(names, holds, (i) => ch[i]);
+  assert.deepStrictEqual(read({}), { cell: -1, rot: 0, soft: 0.35, widen: 1, closed: false }, "nothing known: plain open beam");
+  assert.strictEqual(read({ 1: 0 }).closed, true, "shutter at 0");
+  assert.strictEqual(read({ 1: 255, 3: 40 }).cell, 1, "gobo by value");
+  assert.strictEqual(read({ 3: 40, 4: 200 }).cell, 9, "the same gobo through the prism");
+  assert.ok(read({ 9: 255 }).soft > 0.9 && read({ 9: 255, 3: 40 }).cell === -1, "frost softens and hides the gobo");
+  // A par whose shutter is open at 0 never reads as closed.
+  assert.strictEqual(env.stage3dBeamExtras(["Dimmer", "Shutter"], [[1, 0]], () => 0).closed, false);
+});
+
+test("3D camera eases between views and rejects a broken saved one", () => {
+  assert.deepStrictEqual(env.stage3dFlyMix([0, 0, 0], [2, 4, 6], 0), [0, 0, 0]);
+  assert.deepStrictEqual(env.stage3dFlyMix([0, 0, 0], [2, 4, 6], 0.5), [1, 2, 3]);
+  assert.deepStrictEqual(env.stage3dFlyMix([0, 0, 0], [2, 4, 6], 1), [2, 4, 6]);
+  assert.ok(env.stage3dGoodView({ pos: [1, 2, 3], target: [0, 0, 0] }));
+  for (const bad of [null, {}, { pos: [1, 2], target: [0, 0, 0] }, { pos: [1, null, 3], target: [0, 0, 0] }]) assert.ok(!env.stage3dGoodView(bad));
 });
 
 test("3D frame rate stays inside the GPU budget", () => {
@@ -302,7 +378,7 @@ test("3D render scale settles instead of flickering", () => {
   }
 });
 
-test("Realistic spots carry the whole rig's light", () => {
+test("Bounce lamps carry the whole rig's light", () => {
   const beam = (x, z, intensity, r = 255) => ({ end: { x, y: 0, z }, intensity, r, g: 0, b: 0 });
   const beams = [];
   for (let i = 0; i < 40; i++) beams.push(beam((i % 10) - 5, Math.floor(i / 10) * 2, 0.5 + (i % 3) * 0.2));

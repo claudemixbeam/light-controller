@@ -33,6 +33,7 @@ import beatwave
 import dmx_output
 import universe_io
 import showfiles
+import show_state
 import show_validation
 import fixture_profiles
 import looks
@@ -1718,6 +1719,36 @@ class RigState:
 state = RigState()
 # Worker threads start in lifespan; until then (and in tests) it is inert.
 music = audio_ml.MusicAnalyzer(state.ml_config)
+# Off (no path) unless run.py started the engine.
+show_memory = show_state.Memory(os.environ.get(show_state.PATH_ENV))
+SHOW_SAVE_SEC = 0.1
+# How long the page is told that the show came back after a restart.
+RESTORED_NOTE_SEC = 30.0
+_restored_note: tuple[str, float] = ("", 0.0)
+
+
+def restore_show() -> None:
+    """After a crash or restart: the show as the last engine left it."""
+    global _restored_note
+    now = time.monotonic()
+    text = show_memory.restore(state, now, chaser_wave_map)
+    if text:
+        print(f"[Show] Restored after an engine restart: {text}")
+        _restored_note = (text, now)
+
+
+async def show_memory_loop() -> None:
+    while True:
+        try:
+            picture = show_memory.picture(state, time.monotonic())
+            if picture is not None:
+                await asyncio.to_thread(show_memory.write, *picture)
+        except OSError as exc:
+            show_memory.failed(exc)
+            await asyncio.sleep(1.0)
+        except Exception as exc:  # noqa: BLE001 - keep trying; never stop the show
+            note_loop_error("show state", exc)
+        await asyncio.sleep(SHOW_SAVE_SEC)
 
 
 class QlcBridge:
@@ -4273,6 +4304,7 @@ def get_full_snapshot() -> dict[str, Any]:
         # Saved output settings (take effect when the engine restarts).
         "output_cfg": public_output_config(),
         "supervised": SUPERVISED,
+        "restored": _restored_note[0] if time.monotonic() - _restored_note[1] < RESTORED_NOTE_SEC else "",
         "config_version": state.config_version,
         "config_source": state.config_source,
         "config_error": state.config_error,
@@ -4497,6 +4529,8 @@ def start_audio_capture(stop_event: threading.Event) -> threading.Thread | None:
 async def lifespan(app: FastAPI):
     # Windows logs a traceback each time a browser drops its socket.
     webstatic.quiet_connection_resets()
+    # Before audio and output start, so a blackout is never lit in between.
+    restore_show()
     stop_event = threading.Event()
     if start_audio_capture(stop_event) is not None:
         # ML workers only make sense with captured audio; each one loads its
@@ -4537,6 +4571,7 @@ async def lifespan(app: FastAPI):
     telemetry_task = asyncio.create_task(telemetry_loop())
     stats_task = asyncio.create_task(phase0_stats_loop())
     scene_task = asyncio.create_task(ml_scene_loop())
+    show_task = asyncio.create_task(show_memory_loop())
 
     srv = state.config["server"]
     if srv.get("open_browser", True) and not ENGINE_MODE:
@@ -4544,6 +4579,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    show_task.cancel()
+    show_memory.save(state, time.monotonic())
     state.nodes.flush()
     stop_event.set()
     music.stop()
@@ -5241,8 +5278,12 @@ async def blackout_universe(target: int) -> None:
         state.flash.clear()
         for key in [key for key in state.manual_channels if key[0] == target]:
             del state.manual_channels[key]
+            if key[1] > count:
+                # A fader past the last fixture: nothing else turns it off.
+                zeros.append((offset + key[1], 0))
         state.clear_white_universe(target)
         await qlc.set_channels(zeros, force=True)
+    show_memory.save(state, time.monotonic())
     await ui_hub.broadcast(get_full_snapshot())
 
 
@@ -5631,26 +5672,6 @@ async def dashboard_ws(ws: WebSocket):
                             pass
 
                 elif mtype == "blackout":
-                    state.set_audio_enabled(False, blackout=True)
-                    univ = clamp_universe(int(msg.get("universe", 1)))
-                    count = blackout_channel_count(
-                        univ,
-                        state.fixtures,
-                        int(state.config["qlc"].get("blackout_channels", 64)),
-                    )
-                    offset = (univ - 1) * 512
-                    zeros = [(offset + i + 1, 0) for i in range(count)]
-                    async with qlc.frame_lock:
-                        zeros.extend(state.take_raw_dmx_release())
-                        state.look_player.cancel()
-                        state.chaser_player.stop()
-                        state.timeline_player.halt(time.monotonic())
-                        state.test_wave.start(0.0, {})
-                        state.flash.clear()
-                        state.manual_channels.clear()
-                        state.clear_white_universe(univ)
-                        await qlc.set_channels(zeros, force=True)
-                    await ui_hub.broadcast(get_full_snapshot())
                     await blackout_universe(clamp_universe(int(msg.get("universe", 1))))
 
                 elif mtype == "all_white":

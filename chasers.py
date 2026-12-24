@@ -454,6 +454,20 @@ class ChaserPlayer:
         self._from = {}
         self._last = None
 
+    def memory(self) -> dict[str, Any] | None:
+        """What a restarted engine needs to carry on (see resume)."""
+        if not self.chaser:
+            return None
+        return {"name": self.chaser["name"], "pos": round(self.pos, 3), "seed": self._seed}
+
+    def resume(self, chaser: dict[str, Any], kept: dict[str, Any], now: float) -> None:
+        pos = float(kept["pos"])
+        if not math.isfinite(pos):
+            pos = 0.0
+        self.go(chaser, {}, now)
+        self.pos, self._seed = max(0.0, pos), int(kept["seed"])
+        self._last = now  # None would start over from step 1
+
     def channels(self) -> set[int]:
         out: set[int] = set()
         for step in (self.chaser or {}).get("steps", []):

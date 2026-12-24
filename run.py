@@ -28,6 +28,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -346,6 +347,10 @@ def main(argv: list[str] | None = None) -> None:
         report_already_running(busy)
         raise SystemExit(1)
     children = build_children(args, window=window)
+    # Where the engine keeps the running show (show_state.py), so a restarted
+    # engine carries on with it. Gone when the app closes.
+    memory = Path(tempfile.gettempdir()) / f"light-controller-show-{os.getpid()}-{time.time_ns()}.json"
+    children[0].env["LC_SHOW_STATE"] = str(memory)
     for child in children:
         child.start()
     print("[run] Engine and web server started. Ctrl+C stops both.", flush=True)
@@ -360,6 +365,11 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         for child in children:
             child.stop()
+        for left in (memory, memory.with_name(memory.name + ".tmp")):
+            try:
+                left.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

@@ -312,6 +312,26 @@ class TimelinePlayer:
         self._pos = max(0.0, min(float(length_ms), pos_ms))
         self._anchor = now
 
+    def memory(self, now: float) -> dict[str, Any]:
+        """What a restarted engine needs to carry on (see resume)."""
+        return {"state": self.state, "mode": self.mode, "pos_ms": round(self.position(now))}
+
+    def resume(self, kept: dict[str, Any], now: float, away_sec: float, show: dict[str, Any]) -> None:
+        """Carry on as if the show had played while the engine was away."""
+        state, mode = kept["state"], kept["mode"]
+        if state not in ("stopped", "paused", "playing") or mode not in MODES:
+            return
+        pos, length = max(0.0, float(kept["pos_ms"])), show["length_ms"]
+        if state == "playing":
+            pos += away_sec * 1000.0
+            if pos >= length:
+                if show["loop"]:
+                    pos = math.fmod(pos, length)
+                else:
+                    state, pos = "stopped", 0.0
+        self.state, self.mode = state, mode
+        self.seek(pos, now, length)
+
     def advance(self, now: float, show: dict[str, Any]) -> float:
         """Playhead for this frame; loops or stops at the end marker."""
         pos = self.position(now)

@@ -187,6 +187,25 @@ class LookPlayer:
         if forget:
             self.name = None
 
+    def memory(self, now: float) -> dict[str, Any] | None:
+        """What a restarted engine needs to finish this Look (see resume)."""
+        if self.name is None:
+            return None
+        return {
+            "name": self.name,
+            "fading": self.fading,
+            "left_ms": round((1.0 - self.progress(now)) * self._duration * 1000.0),
+            "target": sorted(self._target.items()),
+        }
+
+    def resume(self, kept: dict[str, Any], manual: dict[int, int], now: float) -> None:
+        self.cancel()
+        name = str(kept["name"])
+        if kept["fading"]:
+            target = {int(ch): int(value) for ch, value in kept["target"]}
+            self.go({"name": name, "fade_ms": max(0, int(kept["left_ms"])), "channels": target}, manual, {}, now)
+        self.name = name
+
     def status(self, now: float) -> dict[str, Any] | None:
         if self.name is None:
             return None

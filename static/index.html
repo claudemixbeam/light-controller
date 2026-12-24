@@ -5279,6 +5279,7 @@
       syncSelectTitles();
     })();
 
+    let restoredBoot = null;  // engine start whose "restored" note was shown
     function showConfigBanner(ok, message) {
       const banner = document.getElementById("configBanner");
       const text = document.getElementById("configBannerText");
@@ -5625,6 +5626,10 @@
         } else if (msg.type === "snapshot") {
           const wasAudioEnabled = !!state.audio_enabled;
           state = { ...state, ...msg };
+          if (msg.restored && msg.timeline?.boot !== restoredBoot) {
+            restoredBoot = msg.timeline?.boot;
+            showConfigBanner(true, `The light engine restarted. Restored: ${msg.restored}.`);
+          }
           if (Array.isArray(msg.all_white)) syncAllWhiteUi(msg.all_white);
           if (typeof msg.master === "number") syncMasterUi(msg.master);
           if (Array.isArray(msg.protected_channels)

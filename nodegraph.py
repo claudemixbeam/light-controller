@@ -2505,6 +2505,7 @@ class NodeRuntime:
         rng: random.Random | None = None,
     ) -> None:
         self.path = Path(path) if path is not None else None
+        self.write = save_graph_file  # the engine saves in the background instead
         config = nodes_config if isinstance(nodes_config, dict) else {}
         self.enabled = config.get("enable_on_start", False) is True
         self.max_flash_hz = parse_max_flash_hz(config.get("max_flash_hz", 3.0))
@@ -2570,7 +2571,7 @@ class NodeRuntime:
         if self.path is None:
             self._pending_save = False
             return
-        save_graph_file(self.path, self.graph)
+        self.write(self.path, self.graph)
         self._pending_save = False
 
     def _maybe_save(self, now: float) -> None:

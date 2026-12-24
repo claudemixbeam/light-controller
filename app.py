@@ -39,6 +39,7 @@ import fixture_profiles
 import looks
 import ml_process
 import nodegraph
+import saver
 import spectrum
 import timeline
 import auto_dj
@@ -463,20 +464,46 @@ def mover_home_bytes(fx: dict[str, Any]) -> tuple[float, float] | None:
 
 
 def write_json_atomic(path: Path, data: Any) -> None:
-    """Write JSON so a crash or power cut never leaves a half-written file.
+    """Write JSON now (see write_text_atomic); used where the result matters."""
+    text = json.dumps(data, indent=2)
+    DISK.flush()  # an older save of this file must not land on top of this one
+    write_text_atomic(path, text)
+
+
+def save_json(path: Path, data: Any) -> None:
+    """Write JSON without holding up the show; a failure is shown on the page."""
+    DISK.save(path, json.dumps(data, indent=2))
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write a file so a crash or power cut never leaves a half-written file.
 
     The text goes to a temporary file first, is flushed to disk, then
     replaces the target in one step (the old file stays whole until then).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
-    text = json.dumps(data, indent=2)
     with open(temporary, "w", encoding="utf-8") as handle:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
     showfiles.backup(path)
     os.replace(temporary, path)
+
+
+SAVE_FAILED = "Could not save "
+
+
+def note_save(path: Path, error: OSError | None) -> None:
+    """Saver thread: show a failed save like any other settings problem."""
+    if error is not None:
+        state.config_error = f"{SAVE_FAILED}{path.name}: {error}"
+        print(f"[Config] {state.config_error}")
+    elif str(state.config_error or "").startswith(SAVE_FAILED + path.name):
+        state.config_error = None
+
+
+DISK = saver.Saver(write_text_atomic, note_save)
 
 
 def set_aside_unreadable(path: Path, exc: Exception) -> str:
@@ -1710,7 +1737,7 @@ class RigState:
         self.config["channel_copies"] = copy.deepcopy(self.channel_copies)
         if not write_to_disk:
             return
-        write_json_atomic(CONFIG_FILE, self.config)
+        save_json(CONFIG_FILE, self.config)
         self.config_mtime = CONFIG_FILE.stat().st_mtime
         # The startup notice (old file set aside) stays until the next start.
         if self.config_error != STARTUP_CONFIG_ERROR:
@@ -1719,6 +1746,7 @@ class RigState:
 
 state = RigState()
 # Worker threads start in lifespan; until then (and in tests) it is inert.
+state.nodes.write = save_json
 music = ml_process.create(state.ml_config)
 # Off (no path) unless run.py started the engine.
 show_memory = show_state.Memory(os.environ.get(show_state.PATH_ENV))
@@ -3211,6 +3239,7 @@ def library_stamp():
 
 
 async def save_recording(take, show, sources):
+    DISK.flush()  # the stamp looks at the files
     stamp = library_stamp()
     library = state.chasers + sources
     timelines = {"current": state.timeline_name, "shows": state.timelines + [show]}
@@ -3234,6 +3263,7 @@ async def save_recording(take, show, sources):
         if (state.take is not take or stamp != library_stamp()
                 or state.timeline_player.mode == "live" or state.timeline_player.state != "stopped"):
             raise ValueError("Library or playback changed during save. Check the take and retry.")
+        DISK.flush()
         # No await between the revision check and publication. Sources go first.
         os.replace(steps_file, CHASERS_FILE)
         try:
@@ -3853,7 +3883,7 @@ def timeline_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int
 
 def save_timelines() -> None:
     state.library_revision += 1
-    write_json_atomic(
+    save_json(
         TIMELINES_FILE, {"current": state.timeline_name, "shows": state.timelines}
     )
 
@@ -3871,11 +3901,11 @@ def timeline_payload() -> dict[str, Any]:
 
 def save_chasers() -> None:
     state.library_revision += 1
-    write_json_atomic(CHASERS_FILE, chasers.to_json(state.chasers))
+    save_json(CHASERS_FILE, chasers.to_json(state.chasers))
 
 
 def save_looks() -> None:
-    write_json_atomic(LOOKS_FILE, looks.to_json(state.looks))
+    save_json(LOOKS_FILE, looks.to_json(state.looks))
 
 
 def looks_payload() -> list[dict[str, Any]]:
@@ -4538,6 +4568,7 @@ async def lifespan(app: FastAPI):
     global DMX_TASK
     # Windows logs a traceback each time a browser drops its socket.
     webstatic.quiet_connection_resets()
+    DISK.start()
     # Before audio and output start, so a blackout is never lit in between.
     restore_show()
     stop_event = threading.Event()
@@ -4591,6 +4622,7 @@ async def lifespan(app: FastAPI):
     show_task.cancel()
     show_memory.save(state, time.monotonic())
     state.nodes.flush()
+    DISK.stop()
     stop_event.set()
     music.stop()
     scene_task.cancel()
@@ -5902,7 +5934,7 @@ async def dashboard_ws(ws: WebSocket):
                             "fixtures": copy.deepcopy(state.fixtures),
                         }
                         state.active_preset = name
-                        write_json_atomic(PRESETS_FILE, state.presets)
+                        save_json(PRESETS_FILE, state.presets)
                         await ui_hub.broadcast(get_full_snapshot())
 
                 elif mtype == "load_preset":
@@ -5966,7 +5998,7 @@ async def dashboard_ws(ws: WebSocket):
                         del state.presets[name]
                         if state.active_preset == name:
                             apply_preset(next(iter(state.presets.keys())))
-                        write_json_atomic(PRESETS_FILE, state.presets)
+                        save_json(PRESETS_FILE, state.presets)
                         await ui_hub.broadcast(get_full_snapshot())
             except (WebSocketDisconnect, asyncio.CancelledError):
                 raise
@@ -6005,6 +6037,28 @@ def parse_engine_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def ask_for_steady_timing() -> None:
+    """Windows: 1 ms timer steps, above normal priority and no power saving.
+
+    By default a sleep ends on a 15.6 ms grid, and Windows slows down programs
+    without a window in front, which is what the engine is.
+    """
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        me = ctypes.c_void_p(kernel32.GetCurrentProcess())
+        ctypes.WinDLL("winmm").timeBeginPeriod(1)
+        kernel32.SetPriorityClass(me, 0x8000)  # ABOVE_NORMAL_PRIORITY_CLASS
+        # PROCESS_POWER_THROTTLING_STATE: version 1; take control of speed and
+        # timer (1 | 4) and switch both kinds of throttling off (0).
+        throttling = (ctypes.c_ulong * 3)(1, 1 | 4, 0)
+        kernel32.SetProcessInformation(me, 4, ctypes.byref(throttling), ctypes.sizeof(throttling))
+    except (OSError, AttributeError) as exc:
+        print(f"[Engine] timing stays as it is ({exc})")
+
+
 def main() -> None:
     global ENGINE_MODE, ENGINE_SERVER
     configure_verbose_from_argv()
@@ -6036,6 +6090,7 @@ def main() -> None:
         ws_ping_timeout=None,
         timeout_graceful_shutdown=2,
     )
+    ask_for_steady_timing()
     ENGINE_SERVER = uvicorn.Server(config)
     ENGINE_SERVER.run()
 

@@ -44,6 +44,9 @@ ENGINE_RETRY_SEC = 0.5
 PENDING_MAX_AGE_SEC = 2.0
 PENDING_MAX = 200
 ENGINE_HTTP_TIMEOUT_SEC = 10.0
+# The engine sends telemetry 30 times a second. Silence this long means it
+# hangs, even though its socket is still open.
+ENGINE_QUIET_SEC = 2.0
 # The engine runs on this machine, so while it is listening a connection is
 # accepted at once. While it is down the connection is refused, but Windows
 # reports that only after about 2 s (Linux at once). Giving up on the connect
@@ -232,6 +235,28 @@ async def proxy_api(rest: str, request: Request):
     return Response(data, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
+async def relay_engine(upstream: Any, ws: Any, on_quiet: Any) -> None:
+    """Pass engine messages to the page, and say when the engine goes quiet."""
+    quiet = False
+    while True:
+        try:
+            message = await asyncio.wait_for(upstream.recv(), ENGINE_QUIET_SEC)
+        except asyncio.TimeoutError:
+            if not quiet:
+                quiet = True
+                on_quiet(True)
+                await ws.send_text(engine_status_message(False))
+            continue
+        if quiet:
+            quiet = False
+            on_quiet(False)
+            await ws.send_text(engine_status_message(True))
+        if isinstance(message, bytes):
+            await ws.send_bytes(message)
+        else:
+            await ws.send_text(message)
+
+
 @app.websocket("/ws")
 async def proxy_ws(ws: WebSocket) -> None:
     """Relay one dashboard socket to the engine, reconnecting the engine side.
@@ -244,6 +269,7 @@ async def proxy_ws(ws: WebSocket) -> None:
     await ws.accept()
     phone_key = ws.scope.get("phone_key")
     upstream: Any = None
+    quiet = False  # connected, but the engine hangs
     closed = asyncio.Event()
     pending: collections.deque[tuple[float, str]] = collections.deque(maxlen=PENDING_MAX)
 
@@ -251,7 +277,7 @@ async def proxy_ws(ws: WebSocket) -> None:
         try:
             while True:
                 text = await ws.receive_text()
-                target = upstream
+                target = None if quiet else upstream
                 if target is None:
                     # Never replay outputs or transport commands after an outage.
                     if not phone_key and len(text) <= 2048:
@@ -272,6 +298,10 @@ async def proxy_ws(ws: WebSocket) -> None:
             closed.set()
             if upstream is not None:
                 await upstream.close()
+
+    def on_quiet(value: bool) -> None:
+        nonlocal quiet
+        quiet = value
 
     reader = asyncio.create_task(browser_to_engine())
     announced: bool | None = None
@@ -309,15 +339,11 @@ async def proxy_ws(ws: WebSocket) -> None:
                     except websockets.ConnectionClosed:
                         break
             try:
-                async for message in upstream:
-                    if isinstance(message, bytes):
-                        await ws.send_bytes(message)
-                    else:
-                        await ws.send_text(message)
+                await relay_engine(upstream, ws, on_quiet)
             except websockets.ConnectionClosed:
                 pass
             finally:
-                upstream = None
+                upstream, quiet = None, False
             if not closed.is_set():
                 await ws.send_text(engine_status_message(False))
                 announced = False

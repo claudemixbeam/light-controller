@@ -37,6 +37,7 @@ import show_state
 import show_validation
 import fixture_profiles
 import looks
+import ml_process
 import nodegraph
 import spectrum
 import timeline
@@ -1718,7 +1719,7 @@ class RigState:
 
 state = RigState()
 # Worker threads start in lifespan; until then (and in tests) it is inert.
-music = audio_ml.MusicAnalyzer(state.ml_config)
+music = ml_process.create(state.ml_config)
 # Off (no path) unless run.py started the engine.
 show_memory = show_state.Memory(os.environ.get(show_state.PATH_ENV))
 SHOW_SAVE_SEC = 0.1
@@ -3918,8 +3919,15 @@ def frame_summary(samples: list[float], late: int) -> dict[str, Any]:
     }
 
 
+# For /api/alive: the running DMX task and when it last began a frame.
+DMX_TASK: asyncio.Task | None = None
+DMX_TICK_AT = 0.0
+DMX_STUCK_SEC = 2.0
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
+    global DMX_TICK_AT
     start_time = time.monotonic()
     next_frame = start_time
     sample_start, frames = start_time, 0
@@ -3933,7 +3941,7 @@ async def dmx_loop() -> None:
 
     while True:
         next_frame += DMX_FRAME_SEC
-        sample_now = time.monotonic()
+        sample_now = DMX_TICK_AT = time.monotonic()
         if sample_now - sample_start >= 1:
             state.loop_hz = round(frames / (sample_now - sample_start), 1)
             state.frame_stats = frame_summary(durations, state.late_frames - previous_late)
@@ -4527,6 +4535,7 @@ def start_audio_capture(stop_event: threading.Event) -> threading.Thread | None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global DMX_TASK
     # Windows logs a traceback each time a browser drops its socket.
     webstatic.quiet_connection_resets()
     # Before audio and output start, so a blackout is never lit in between.
@@ -4567,7 +4576,7 @@ async def lifespan(app: FastAPI):
         print(f"[DMX] Output backend: {direct_output.backend} (QLC+ bridge off)")
         qlc_task = asyncio.create_task(asyncio.Event().wait())
         poll_task = asyncio.create_task(asyncio.Event().wait())
-    dmx_task = asyncio.create_task(dmx_loop())
+    dmx_task = DMX_TASK = asyncio.create_task(dmx_loop())
     telemetry_task = asyncio.create_task(telemetry_loop())
     stats_task = asyncio.create_task(phase0_stats_loop())
     scene_task = asyncio.create_task(ml_scene_loop())
@@ -4693,6 +4702,18 @@ async def api_remote_qr(i: int = 0, origin: str = ""):
     return webstatic.qr_response(info, i, origin)
 
 
+
+
+@app.get("/api/alive")
+async def api_alive():
+    """Sign of life for run.py's watchdog: 200 while frames are made.
+
+    A DMX loop that waits for QLC+ is not frozen: a new engine would wait for
+    the same QLC+, so it must not be replaced for that.
+    """
+    running = DMX_TASK is not None and not DMX_TASK.done()
+    stuck = time.monotonic() - DMX_TICK_AT > DMX_STUCK_SEC and not direct_output.uses_qlc
+    return JSONResponse({"ok": running and not stuck}, status_code=200 if running and not stuck else 503)
 
 
 @app.get("/api/state")

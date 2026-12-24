@@ -1172,6 +1172,14 @@ class MusicAnalyzer:
         if not self.config["scenes"]["enabled"]:
             self.scenes.reset()
 
+    # ml_process.MusicProcess runs the workers elsewhere; it replaces these two.
+
+    def _make_worker(self, name: str, *args: Any) -> Any:
+        return _Worker(name, self._run_beat if name == "ml-beat" else self._run_tags, *args)
+
+    def _take_audio(self, x: np.ndarray, rate: float, now: float) -> None:
+        self.tap.write(x, rate, now)
+
     def _restart_beat(self) -> None:
         if self._beat_worker is not None:
             self._beat_worker.halt()
@@ -1187,7 +1195,7 @@ class MusicAnalyzer:
             self._last_beat = -math.inf
         if self.config["beat_tracker"] == "off":
             return
-        worker = _Worker("ml-beat", self._run_beat, self.config["beat_tracker"], dict(self.config))
+        worker = self._make_worker("ml-beat", self.config["beat_tracker"], dict(self.config))
         self._beat_worker = worker
         worker.start()
 
@@ -1201,7 +1209,7 @@ class MusicAnalyzer:
             self._top_labels = []
         if self.config["classifier"] == "off":
             return
-        worker = _Worker("ml-tags", self._run_tags, self.config["classifier"], dict(self.config))
+        worker = self._make_worker("ml-tags", self.config["classifier"], dict(self.config))
         self._tag_worker = worker
         worker.start()
 
@@ -1212,7 +1220,7 @@ class MusicAnalyzer:
         x = np.asarray(mono, dtype=np.float32).reshape(-1)
         if x.size == 0 or rate <= 0:
             return
-        self.tap.write(x, rate, now)
+        self._take_audio(x, rate, now)
         rms = float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
         dt = x.size / float(rate)
         self._energy_fast += (rms - self._energy_fast) * (1.0 - math.exp(-dt / 1.5))
@@ -1354,6 +1362,21 @@ class MusicAnalyzer:
             if self._clock.update(times, None if None in positions else positions, time.monotonic()):
                 self._clock_active = True
 
+    def _note_grid(self, stop: threading.Event, times: Any, positions: Any) -> None:
+        """A windowed tracker (madmom) found these beats at once."""
+        if stop.is_set():
+            return
+        with self._lock:
+            if self._clock.update(times, positions, time.monotonic()):
+                self._clock_active = True
+
+    def _clear_grid(self, stop: threading.Event) -> None:
+        if stop.is_set():
+            return
+        with self._lock:
+            self._clock.reset()
+            self._clock_active = False
+
     def _run_beat(self, stop: threading.Event, status: _Status, choice: str, cfg: dict[str, Any]) -> None:
         candidates = ["beatnet", "madmom"] if choice == "auto" else [choice]
         reasons: list[str] = []
@@ -1435,19 +1458,14 @@ class MusicAnalyzer:
             if rate <= 0 or samples.size < int(3.0 * rate):
                 continue
             if float(np.sqrt(np.mean(np.square(samples, dtype=np.float64)))) < SILENCE_RMS:
-                with self._lock:
-                    self._clock.reset()
-                    self._clock_active = False
+                self._clear_grid(stop)
                 continue
             audio = resample(samples, rate, backend.rate)
             duration = samples.size / float(rate)
             times, positions = backend.analyze(audio)
             if times.size == 0 or stop.is_set():
                 continue
-            absolute = t_end - duration + times
-            with self._lock:
-                if self._clock.update(absolute, positions, time.monotonic()):
-                    self._clock_active = True
+            self._note_grid(stop, t_end - duration + times, positions)
 
     # -- tag worker
 

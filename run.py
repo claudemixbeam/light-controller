@@ -9,7 +9,8 @@
 * ``web.py`` serves the dashboard on ``server.port`` and relays to the engine.
 
 If either process exits (crash, or a restart from Settings), only that one is
-started again; the other keeps running. Lights keep going while the web
+started again; the other keeps running. An engine that hangs for about 3 s
+is replaced too, and a new engine carries on with the show. Lights keep going while the web
 server restarts, and the page stays loaded while the engine restarts.
 Ctrl+C stops both.
 
@@ -23,6 +24,7 @@ browser instead; then close the console or press Ctrl+C to stop.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -43,6 +45,13 @@ QUICK_EXIT_SEC = 5.0
 MIN_RESTART_DELAY_SEC = 0.5
 MAX_RESTART_DELAY_SEC = 10.0
 POLL_SEC = 0.2
+# The engine is asked for a sign of life this often; without a good answer for
+# FROZEN_SEC (and FROZEN_MISSES tries, so a laptop waking up does not count)
+# it is replaced.
+WATCH_SEC = 0.5
+WATCH_TIMEOUT_SEC = 1.0
+FROZEN_SEC = 3.0
+FROZEN_MISSES = 3
 WINDOW_FLAGS = ("--window", "-w")
 WINDOW_TITLE = "Light Controller"
 
@@ -100,6 +109,62 @@ class Child:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+
+
+def engine_alive(port: int, timeout: float = WATCH_TIMEOUT_SEC) -> bool:
+    """True when the engine answers that its lights are running."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request("GET", "/api/alive")
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+class Watchdog:
+    """Kills an engine that hangs; the supervisor then starts a new one.
+
+    An exit code only shows a crash. A hung engine keeps its process and its
+    port while the lights stand still.
+    """
+
+    def __init__(self, child: Child, alive=None) -> None:
+        self.child = child
+        self.alive = alive
+        self._proc: subprocess.Popen | None = None
+        self._good_at: float | None = None  # None: has not answered yet
+        self._misses = 0
+        self._port = 0
+
+    def tick(self, now: float) -> None:
+        proc = self.child.proc
+        if proc is not self._proc:
+            self._proc, self._good_at, self._misses = proc, None, 0
+            self._port = server_address()[2]
+        if proc is None or proc.poll() is not None:
+            return
+        if self.alive() if self.alive else engine_alive(self._port):
+            self._good_at, self._misses = now, 0
+            return
+        if self._good_at is None:
+            return  # still starting
+        self._misses += 1
+        if self._misses >= FROZEN_MISSES and now - self._good_at >= FROZEN_SEC:
+            print(f"[run] {self.child.name} hangs (no answer for {now - self._good_at:.1f} s); replacing it", flush=True)
+            self._good_at = None
+            try:
+                proc.kill()
+            except OSError as exc:
+                print(f"[run] could not stop it ({exc})", flush=True)
+
+    def run(self, stop: threading.Event) -> None:
+        while not stop.wait(WATCH_SEC):
+            try:
+                self.tick(time.monotonic())
+            except Exception as exc:  # noqa: BLE001 - the watch must go on
+                print(f"[run] watchdog: {exc}", flush=True)
 
 
 def build_children(argv: list[str], window: bool = False) -> list[Child]:
@@ -225,8 +290,14 @@ def supervise(children: list[Child], stop: threading.Event) -> None:
         stop.wait(POLL_SEC)
         now = time.monotonic()
         for child in children:
-            if not stop.is_set():
+            if stop.is_set():
+                break
+            try:
                 child.check(now)
+            except OSError as exc:
+                # E.g. out of memory: try again later, never stop supervising.
+                child.restart_at = now + child.delay
+                print(f"[run] {child.name} did not start ({exc}); trying again", flush=True)
 
 
 SPLASH_MARKS = ("<!-- BOOT-SPLASH-START", "<!-- BOOT-SPLASH-END -->")
@@ -354,6 +425,8 @@ def main(argv: list[str] | None = None) -> None:
     for child in children:
         child.start()
     print("[run] Engine and web server started. Ctrl+C stops both.", flush=True)
+    closing = threading.Event()
+    threading.Thread(target=Watchdog(children[0]).run, args=(closing,), name="watchdog", daemon=True).start()
     try:
         if window:
             run_window(children, dashboard_url(), webview, reason)
@@ -363,6 +436,7 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         print("[run] Stopping...", flush=True)
     finally:
+        closing.set()
         for child in children:
             child.stop()
         for left in (memory, memory.with_name(memory.name + ".tmp")):

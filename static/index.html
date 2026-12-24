@@ -1742,7 +1742,14 @@
     #tab-scenes .looks-panel { flex: 1 1 60%; }
     #tab-scenes #scenesSection { flex: 1 1 40%; }
     #tab-scenes .chasers-panel { flex: 0 0 auto; }
-    #tab-scenes .looks-panel { min-height: 170px; }
+    #tab-scenes .smart-panel { flex: 0 0 auto; min-height: 0; }
+    .smart-panel .looks-bar { margin: 0; }
+    .smart-panel h2 { margin: 0; }
+    #smartText { flex: 1 1 300px; min-width: 0; }
+    .smart-msg { margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .smart-msg:empty { display: none; }
+    .smart-msg.is-err, .smart-msg .is-note { color: var(--rose); }
+    #tab-scenes .looks-panel { min-height: 270px; }
     #tab-scenes #scenesSection { min-height: 120px; }
     .chase-maker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
     .chase-maker .cm-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
@@ -3668,6 +3675,7 @@
               <div class="dj-actions">
                 <label><input id="djAdaptive" type="checkbox" checked onchange="djSend('adaptive',this.checked)"> Adaptive sensitivity</label>
                 <label><input id="djSync" type="checkbox" checked onchange="djSend('sync',this.checked)"> Change on beat</label>
+                <label><input id="djVariety" type="checkbox" checked onchange="djSend('variety',this.checked)"> Varied colours and moves</label>
                 <button onclick="djRemember()">Remember settings</button>
                 <button onclick="djRecall()">Recall settings</button>
               </div>
@@ -3846,6 +3854,30 @@
       </section>
 
       <section id="tab-scenes" class="tab-panel" role="tabpanel" aria-labelledby="tabBtn-scenes" data-tab-panel="scenes" hidden>
+        <section id="smartSection" class="panel scenes-panel smart-panel">
+          <div class="looks-bar">
+            <h2>Describe a light</h2>
+            <input id="smartText" type="text" maxlength="300" autocomplete="off" aria-label="Describe the light"
+              placeholder="In English, for example: slow blue wave on the back, warm front, beams on the podium"
+              oninput="smartTyped()" onkeydown="if (event.key === 'Enter') smartMake(true)">
+            <button onclick="smartMake(false)">Save only</button>
+            <button id="smartGoBtn" onclick="smartMake(true)">Make and go</button>
+            <label>Matching set
+              <select id="smartMood">
+                <option value="party">Party</option>
+                <option value="club">Club</option>
+                <option value="sunset">Sunset</option>
+                <option value="ocean">Ocean</option>
+                <option value="fire">Fire</option>
+                <option value="romantic">Romantic</option>
+                <option value="elegant">Elegant</option>
+                <option value="night">Night</option>
+              </select>
+            </label>
+            <button id="smartSetBtn" onclick="smartSet()">Make set</button>
+          </div>
+          <div id="smartMsg" class="smart-msg" role="status" aria-live="polite"></div>
+        </section>
         <section id="looksSection" class="panel scenes-panel looks-panel">
           <div class="section-head">
             <div>
@@ -5591,6 +5623,10 @@
           document.getElementById("djFeedback").textContent = msg.error;
           return;
         }
+        if (msg.type === "smart_result") {
+          smartOnResult(msg);
+          return;
+        }
         if (msg.type === "chaser_result") {
           chasersOnResult(msg);
           return;
@@ -5912,6 +5948,7 @@
       el("Personality").value = dj.personality;
       el("Adaptive").checked = dj.adaptive;
       el("Sync").checked = dj.sync;
+      el("Variety").checked = dj.variety;
       if (take) {
         el("Record").disabled = dj.mode!=="live" || dj.blocked || take.active || !!take.samples;
         el("Stop").disabled = !take.active;
@@ -15783,6 +15820,57 @@
       });
     }
 
+    // --- Smart maker (smart.py on the engine): words -> a Look or Chaser ---
+    let smartTimer = 0;
+    function smartSay(lines, isErr = false) {
+      const el = document.getElementById("smartMsg");
+      if (!el) return;
+      el.classList.toggle("is-err", !!isErr);
+      el.innerHTML = lines.filter(Boolean).map((l) => `<div${l.note ? ' class="is-note"' : ""}>${looksEsc(l.note || l)}</div>`).join("");
+    }
+    function smartText() { return String((document.getElementById("smartText") || {}).value || "").trim(); }
+    function smartTyped() {
+      clearTimeout(smartTimer);
+      const text = smartText();
+      if (!text) { smartSay([]); return; }
+      // Shows what the words will do before anything is made.
+      smartTimer = setTimeout(() => sendMsg({ type: "smart_check", text }), 300);
+    }
+    function smartMake(go) {
+      clearTimeout(smartTimer);
+      const text = smartText();
+      if (!text) { smartSay(["Type what you want first."], true); return; }
+      if (!sendMsg({ type: "smart_make", text, go })) smartSay(["Not connected."], true);
+    }
+    function smartSet() {
+      const mood = (document.getElementById("smartMood") || {}).value;
+      if (!sendMsg({ type: "smart_set", mood })) smartSay(["Not connected."], true);
+    }
+    function smartOnResult(msg) {
+      const checking = msg.action === "smart_check";
+      if (checking && msg.text !== smartText()) return;  // typed on since
+      const unknown = (msg.unknown || []).length ? { note: `Not understood: ${msg.unknown.join(", ")}` } : "";
+      if (!msg.ok) { smartSay([msg.error || "Could not do that.", unknown], !checking); return; }
+      if (msg.action === "smart_set") {
+        smartSay([
+          msg.made.length ? `Made ${msg.made.length}: ${msg.made.join(", ")}.` : "",
+          msg.known ? `${msg.known} of this set were already there and stay as they are.` : "",
+          msg.full ? { note: `${msg.full} did not fit: the list is full.` } : "",
+        ]);
+        return;
+      }
+      const kind = msg.kind === "look" ? "Look" : "Chaser";
+      let head = `${kind}: `;
+      if (!checking) {
+        head = `${msg.started ? "Playing" : "Saved"} ${kind} "${msg.name}": `;
+        const input = document.getElementById("smartText");
+        if (input && smartText() === msg.text) input.value = "";
+      }
+      smartSay([head + msg.understood.join("; ") + ".",
+        ...(msg.notes || []).map((note) => ({ note })), unknown,
+        msg.moves ? { note: "Moving heads are not started by themselves. Check their travel, then press the chaser." } : ""]);
+    }
+
     // --- Built-in Looks (looks.py on the engine) ---
     let lookStatus = null;
     let looksRenderedJson = "";
@@ -22876,6 +22964,9 @@
     // and shows the same help. Plain title="" attributes are upgraded too.
     // [title, body, example] — example is optional and shown as code.
     const HELP_TIPS = {
+      smartText: ["Describe a light", "Colours, bars by name, front / back / left / right, percent, and moves: wave, chase, pulse, sparkle, strobe, beams circling, crossed or on the podium. The line below shows how it was understood.", "Enter makes it and plays it"],
+      smartSetBtn: ["Matching set", "Makes several Looks and Chasers in one style for the lights you have. Nothing starts, and ones you already have are kept."],
+      djVariety: ["Varied colours and moves", "Each part of the song gets two colours across the lights and its own moving-head shape: mirror, fan, circle, figure 8, cross. Off: one colour and one plain sweep."],
       stage3dReal: ["Realistic", "Glowing lenses, drifting haze, light that bounces round the room and a film-style colour curve. Heavier on the graphics card: turn off if the preview stutters."],
       stage3dPoint: ["Point light", "Select a light, then drag on the floor, stage or podium: the beam follows and stays where you let go. Several selected lights move together. Ctrl+Z in Edit stage undoes it.", "Alt + drag does the same without this button"],
       stage3dMeter: ["Light meter", "Colours every surface by how much light reaches it, from the levels playing now. Shows dark patches on the stage and faces with no light from the front. Compares places with each other; it does not read lux."],

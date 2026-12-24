@@ -300,6 +300,22 @@ on 2 and 4, `--pattern halftime` has snares alone on 2 and 4) and prints how
 far flashes land from the kicks, and how many land on snares. Direct output (Art-Net, sACN, USB) adds the least extra
 jitter; through QLC+ each frame also waits for QLC+'s own 50 Hz timer.
 
+## Describe a light
+
+At the top of **Scenes**, type what you want in English, for example
+`slow blue wave on the back, warm front, beams on the podium`. The line below
+shows how it was understood before anything is made.
+
+- Without movement it becomes a Look, with movement a Chaser. Both can be
+  edited, renamed and put on the Timeline like any other.
+- It knows colours and styles (red, warm white, sunset, party), your own bar
+  names, front / back / left / right, percent, speed and BPM, and wave, chase,
+  fill, sparkle, pulse, strobe, circle, figure 8 and sweep.
+- **Matching set** makes several Looks and Chasers in one style for your lights.
+- Chasers that move heads are saved but not started: check their travel first.
+
+It works offline with fixed rules, so the same words always give the same light.
+
 ## Auto DJ
 
 Open **Audio → Auto DJ**. Each engine session starts with Auto DJ off.
@@ -337,6 +353,9 @@ the normal audio layer. Use Blackout to stop output.
 * Remember settings saves a preference on this browser. Recall settings
   applies it to the shared engine. Neither action stores the playback
   mode or silence Look.
+
+**Varied colours and moves** gives each part of the song two colours across the
+lights and its own moving-head shape. Turn it off for one colour and a plain sweep.
 
 ### Record an Auto DJ take
 

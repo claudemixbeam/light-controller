@@ -59,7 +59,7 @@ class Sections(unittest.TestCase):
     def test_settings(self):
         self.dj.configure(dict(mode="live", delay=-10, sensitivity=500, limit=False, fallback="X"), set())
         self.assertEqual(self.dj.settings(), dict(mode="live", delay=1, sensitivity=100, limit=70, fallback="",
-                         adaptive=True, travel=80, personality="Balanced", sync=True, venue="", reactions={}))
+                         adaptive=True, travel=80, personality="Balanced", sync=True, variety=True, venue="", reactions={}))
         self.dj.suspend()
         self.assertEqual(self.dj.mode, "preview")
 

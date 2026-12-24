@@ -17,7 +17,7 @@ class Saver:
     def __init__(self, write: Callable[[Path, str], None], on_result: Callable[[Path, OSError | None], None]) -> None:
         self._write = write
         self._on_result = on_result
-        self._waiting: dict[Path, str] = {}
+        self._waiting: dict[Path, str | Callable[[], str]] = {}
         self._busy = False
         self._changed = threading.Condition()
         self._thread: threading.Thread | None = None
@@ -27,9 +27,10 @@ class Saver:
             self._thread = threading.Thread(target=self._run, name="saver", daemon=True)
             self._thread.start()
 
-    def save(self, path: Path, text: str) -> None:
+    def save(self, path: Path, text: str | Callable[[], str]) -> None:
+        """``text`` may be a function that makes it, for data that takes a while."""
         if self._thread is None:
-            self._write(path, text)
+            self._write(path, text() if callable(text) else text)
             return
         with self._changed:
             self._waiting[path] = text
@@ -58,7 +59,7 @@ class Saver:
                 self._busy = True
             error = None
             try:
-                self._write(path, text)
+                self._write(path, text() if callable(text) else text)
             except OSError as exc:
                 error = exc
             try:

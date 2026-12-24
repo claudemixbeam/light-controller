@@ -27,9 +27,10 @@ const {djRender,djSend,djRemember,djRecall,djRecord,djVenueAction} = new Functio
 const get = id=>document.getElementById("dj"+id);
 const dj = {mode:"preview", section:"Build", reason:"rising", energy:57, limit:60,
   sensitivity:70, delay:2, fallback:"<Warm>", personality:"Festival", travel:64, adaptive:true,
-  sync:true, genre:"EDM", confidence:"High", adjustment:4, grid:true};
+  sync:true, variety:false, genre:"EDM", confidence:"High", adjustment:4, grid:true};
 djRender(dj,[{name:"<Warm>"}]);
 assert.equal(get("Section").textContent,"Build (estimate)");
+assert.equal(get("Variety").checked,false);
 assert.equal(get("Preview")["aria-pressed"],"true");
 assert.equal(get("LimitText").textContent,"60%");
 assert.equal(get("DelayText").textContent,"2 s");

@@ -29,6 +29,44 @@ STYLES = {
     "Silence":   (0., 0., 0., 0., (0., 0., 0.)),
 }
 
+# Second colour of a section, blended across the rig, and how much of it.
+ACCENTS = {
+    "Intro":     ((.05, .75, .90), .8),
+    "Verse":     ((.10, .30, 1.), .8),
+    "Build":     ((1., .12, .10), .8),
+    "Drop":      ((.35, .10, 1.), 1.),
+    "Chorus":    ((1., .20, .60), 1.),
+    "Breakdown": ((.42, .16, .80), .7),
+    "Speech":    ((1., .82, .61), 0.),
+    "Silence":   ((0., 0., 0.), 0.),
+}
+# Moving-head shape of a section; the others keep the plain sweep.
+SHAPES = {"Verse": "mirror", "Build": "fan", "Drop": "circle", "Chorus": "figure8", "Breakdown": "cross"}
+
+
+def shape(section, phase, index, x=.5):
+    """(pan, tilt) in -1..1 for one head at ``x`` (0-1 across the stage)."""
+    name = SHAPES.get(section)
+    if name:  # the left and right half mirror each other
+        side = -1 if x < .5 else 1
+        angle = phase + abs(x - .5) * 2.6
+    else:
+        side = -1 if index % 2 else 1
+        angle = phase + (index // 2) * .65
+    if name == "mirror":
+        return side * math.sin(angle), .35 * math.cos(angle * 2)
+    if name == "fan":  # opens and rises, then closes
+        spread = .5 - .5 * math.cos(angle)
+        return side * spread, 1 - 2 * spread
+    if name == "circle":
+        return side * math.sin(angle), math.cos(angle)
+    if name == "figure8":
+        return side * math.sin(angle), .8 * math.sin(2 * angle)
+    if name == "cross":
+        return -side * (.6 + .4 * math.sin(angle)), .5 * math.cos(angle * .5)
+    angle += .16 * math.sin(phase * .23)
+    return side * math.sin(angle), math.cos(angle * .7)
+
 
 def unit(x):
     return min(1., max(0., x)) if math.isfinite(x) else 0.
@@ -48,6 +86,7 @@ class AutoDJ:
         self.personality = "Balanced"
         self.adaptive = True
         self.sync = True
+        self.variety = True
         self.travel = 80
         self.venue = ""
         self.reactions = {}
@@ -62,6 +101,7 @@ class AutoDJ:
         self.last_drop = self.last_build = -math.inf
         self.fast = self.slow = self.previous_bass = 0.
         self.style = STYLES["Silence"]
+        self.accent = ACCENTS["Silence"]
         self.mix = 0.
         self.phase = 0.
         self.rendering = False
@@ -77,7 +117,7 @@ class AutoDJ:
 
     def settings(self):
         return {k: getattr(self, k) for k in ("mode", "limit", "sensitivity", "delay", "fallback",
-                                            "personality", "adaptive", "sync", "travel", "venue", "reactions")}
+                                            "personality", "adaptive", "sync", "variety", "travel", "venue", "reactions")}
 
     def configure(self, msg, names):
         if isinstance(msg.get("venue"), str) and isinstance(msg.get("reactions"), dict):
@@ -90,7 +130,7 @@ class AutoDJ:
                 setattr(self, key, max(low, min(high, value)))
         if isinstance(msg.get("personality"), str) and msg["personality"] in PERSONALITIES:
             self.personality = msg["personality"]
-        for key in ("adaptive", "sync"):
+        for key in ("adaptive", "sync", "variety"):
             if type(msg.get(key)) is bool:
                 setattr(self, key, msg[key])
         name = msg.get("fallback")
@@ -120,6 +160,17 @@ class AutoDJ:
                 "effective": self.reactions.get(self.genre, self.personality),
                 "grid": self.next_beat is not None and self.sync,
                 "energy": round(self.fast * 100), "blocked": bool(self.blocked)}
+
+    def colour_at(self, place):
+        """The section's colours at 0-1 across the rig, drifting slowly."""
+        colour, (second, amount) = self.style[4], self.accent
+        if not self.variety:
+            return colour
+        part = amount * (.5 - .5 * math.cos(math.tau * place + self.phase * .4))
+        return tuple(a + (b - a) * part for a, b in zip(colour, second))
+
+    def move(self, index, x):
+        return shape(self.section if self.variety else "", self.phase, index, x)
 
     def position(self, key, pan, tilt):
         """Limit travel per second independently of rendering frame rate."""
@@ -216,6 +267,11 @@ class AutoDJ:
         self.style = (smooth(a, level, dt, tau), smooth(b, pulse, dt, tau),
                       smooth(c, width, dt, .7), smooth(d, speed, dt, .5),
                       tuple(smooth(x, y, dt, tau) for x, y in zip(rgb, colour)))
+        second, amount = ACCENTS[self.section]
+        if self.section != "Speech":
+            second = tuple(x * y for x, y in zip(second, tint))
+        self.accent = (tuple(smooth(x, y, dt, tau) for x, y in zip(self.accent[0], second)),
+                       smooth(self.accent[1], amount, dt, tau))
         self.mix = smooth(self.mix, float(self.section == "Silence" and self.armed), dt, .55)
         if audible:
             self.armed = True

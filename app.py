@@ -34,6 +34,7 @@ import dmx_output
 import universe_io
 import showfiles
 import show_state
+import smart
 import show_validation
 import fixture_profiles
 import looks
@@ -3359,7 +3360,9 @@ def update_auto_dj(now: float, dt: float) -> None:
 
 def dj_fixture_channels(fx: dict[str, Any], index: int) -> list[tuple[int, int]]:
     dj = state.dj
-    level, pulse, width, _speed, colour = dj.style
+    level, pulse, width, _speed, _colour = dj.style
+    place = float(fx.get("x", 0.5))
+    colour = dj.colour_at(place)
     beat, _bass = wave_beat_bass(fx)
     limit = min(dj.limit / 100, auto_dj.unit(state.max_brightness))
     dim = min(limit, level + pulse * auto_dj.unit(beat))
@@ -3369,9 +3372,9 @@ def dj_fixture_channels(fx: dict[str, Any], index: int) -> list[tuple[int, int]]
         if home:
             pan, tilt = home
             width *= .35
-        angle = dj.phase + (index // 2) * .65 + .16 * math.sin(dj.phase * .23)
-        pan += (-1 if index % 2 else 1) * width * state.mh_pan_range * math.sin(angle)
-        tilt += width * state.mh_tilt_range * math.cos(angle * .7)
+        across, up = dj.move(index, place)
+        pan += width * state.mh_pan_range * across
+        tilt += width * state.mh_tilt_range * up
         pan, tilt = dj.position(fixture_profiles.base_channel(fx), pan, tilt)
     profile = fixture_profiles.get(fx.get("mode"))
     if "dimmer" not in profile.roles and fx.get("mode") != "RGB":
@@ -3901,7 +3904,10 @@ def timeline_payload() -> dict[str, Any]:
 
 def save_chasers() -> None:
     state.library_revision += 1
-    save_json(CHASERS_FILE, chasers.to_json(state.chasers))
+    # Long chases take a while to turn into text, so the save thread does it,
+    # from its own list of steps (a step is never changed once it is made).
+    library = [{**chaser, "steps": list(chaser["steps"])} for chaser in state.chasers]
+    DISK.save(CHASERS_FILE, lambda: json.dumps(chasers.to_json(library), indent=2))
 
 
 def save_looks() -> None:
@@ -5158,6 +5164,97 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
     return {"ok": True, "name": chaser["name"], "steps": len(steps)}
 
 
+def smart_head(fx: dict[str, Any], target: str, index: int, count: int) -> tuple[float, float] | None:
+    """Pan/tilt bytes for a head of the smart maker, None when out of reach."""
+    if not target:
+        return mover_home_bytes(fx)
+    cfg = state.aim_config
+    side = index / (count - 1) * 2 - 1 if count > 1 else 0.0  # -1 left .. 1 right
+    if target == "podium":
+        u, v = aim.podium_uv(cfg)
+    elif target == "audience":
+        v_max = aim.target_bounds(cfg)[3]
+        if aim.normalize_config(cfg)["hall"]["guard_audience"] or v_max <= 1.0:
+            return None
+        u, v = 0.5 + side * 0.4, 1.0 + (v_max - 1.0) / 2
+    elif target == "fan":
+        u, v = 0.5 + side * 0.5, 0.8
+    elif target == "cross":
+        u, v = 0.5 - side * 0.4, 0.8
+    else:
+        u, v = 0.5, 0.5
+    u, v = aim.clamp_target(cfg, u, v)
+    raw = aim.aim_bytes_raw(
+        aim.plan_position(fx, state.trusses, cfg), (u, v), aim.fixture_calibration(fx), cfg,
+        aim.head_height_m(fx, state.trusses, cfg), aim.floor_z_m(cfg, u, v),
+    )
+    return raw if aim.in_reach(raw) else None
+
+
+async def handle_smart_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
+    """Smart maker (smart.py): words -> a Look or Chaser, or a matching set."""
+    async def make(text: Any) -> dict[str, Any]:
+        # A long chase takes a moment to work out: never hold up a light frame.
+        return await asyncio.to_thread(smart.make, text, list(state.fixtures), list(state.trusses), smart_head)
+
+    def keep(result: dict[str, Any]) -> dict[str, Any] | None:
+        """Add it to the Looks or Chasers; None when that list is full."""
+        is_look = result["kind"] == "look"
+        items, most = (state.looks, looks.MAX_LOOKS) if is_look else (state.chasers, chasers.MAX_CHASERS)
+        if len(items) >= most:
+            return None
+        entry = {**result["entry"], "name": chasers.unique_name(items, result["entry"]["name"])}
+        items.append(entry)
+        return entry
+
+    if not state.fixtures:
+        return {"ok": False, "error": "Patch some lights first."}
+    if mtype == "smart_set":
+        mood = chasers.pick(msg.get("mood"), smart.SETS, "")
+        if not mood:
+            return {"ok": False, "error": "Pick a style."}
+        made: list[str] = []
+        known = full = 0
+        for name, text in smart.set_recipes(mood, state.fixtures, state.trusses):
+            if looks.find(state.looks, name) or chasers.find(state.chasers, name):
+                known += 1
+                continue
+            result = await make(text)
+            if not result["ok"]:
+                continue
+            result["entry"]["name"] = name
+            entry = keep(result)
+            if entry is None:
+                full += 1
+            else:
+                made.append(entry["name"])
+        if made:
+            save_looks()
+            save_chasers()
+        return {"ok": True, "made": made, "known": known, "full": full}
+    result = await make(msg.get("text"))
+    if not result["ok"]:
+        return result
+    entry = result.pop("entry")
+    if mtype == "smart_check":
+        return result
+    kept = keep({**result, "entry": entry})
+    if kept is None:
+        return {"ok": False, "error": "The list is full. Delete a Look or Chaser first."}
+    result["name"] = kept["name"]
+    save_looks() if result["kind"] == "look" else save_chasers()
+    # Heads that move are never started by themselves (same as the chase maker).
+    result["started"] = msg.get("go") is True and not result["moves"]
+    if result["started"]:
+        if result["kind"] == "look":
+            await handle_look_message("go_look", {"name": kept["name"]})
+        else:
+            await start_chaser(kept)
+    return result
+
+
+SMART_MESSAGES = ("smart_check", "smart_make", "smart_set")
+
 TIMELINE_MESSAGES = (
     "timeline_transport", "timeline_edit", "timeline_track",
     "timeline_new", "timeline_open", "timeline_rename", "timeline_delete",
@@ -5946,6 +6043,14 @@ async def dashboard_ws(ws: WebSocket):
                     result = await handle_chaser_message(mtype, msg)
                     await ws.send_text(json.dumps({"type": "chaser_result", "action": mtype, **result}))
                     if result.get("ok"):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype in SMART_MESSAGES:
+                    result = await handle_smart_message(mtype, msg)
+                    await ws.send_text(json.dumps({
+                        "type": "smart_result", "action": mtype, "text": str(msg.get("text", ""))[:smart.MAX_TEXT], **result,
+                    }))
+                    if result.get("ok") and mtype != "smart_check":
                         await ui_hub.broadcast(get_full_snapshot())
 
                 elif mtype in TIMELINE_MESSAGES:

@@ -54,6 +54,15 @@ class SaverTests(unittest.TestCase):
         self.saver.flush()
         self.assertEqual(self.results, [("a", "disk full"), ("a", None)])
 
+    def test_text_can_be_made_on_the_save_thread(self):
+        self.saver.save(Path("a"), lambda: "1")
+        self.saver.start()
+        made_on = []
+        self.saver.save(Path("a"), lambda: made_on.append(threading.current_thread()) or "2")
+        self.saver.flush()
+        self.assertEqual(self.written, [("a", "1"), ("a", "2")])
+        self.assertIsNot(made_on[0], threading.current_thread())
+
     def test_stop_writes_the_rest(self):
         self.saver.start()
         for i in range(5):

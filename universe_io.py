@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import ipaddress
 import socket
 import time
 import uuid
@@ -132,6 +133,15 @@ def _clean_input(raw: Any, universe: int) -> dict[str, Any]:
         out["universe"] = _int_in(raw.get("universe", universe - 1), 0, 32767, f"{label}: Art-Net input universe")
     elif plugin == "sacn":
         out["universe"] = _int_in(raw.get("universe", universe), 1, 63999, f"{label}: sACN input universe")
+    if plugin != "none":
+        for field in ("sender", "interface"):
+            try:
+                address = ipaddress.IPv4Address(str(raw.get(field) or "127.0.0.1"))
+                if address.is_unspecified or address.is_multicast or str(address) == "255.255.255.255":
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"{label}: specify a unicast IPv4 {field}") from None
+            out[field] = str(address)
     return out
 
 
@@ -153,6 +163,9 @@ def clean_universes(raw_list: Any) -> list[dict[str, Any]]:
             "passthrough": bool(raw.get("passthrough", False)),
         }
     result = [by_id.get(u) or default_universe(u) for u in range(1, MAX_UNIVERSES + 1)]
+    for plugin in ("artnet", "sacn"):
+        if len({e["input"]["interface"] for e in result if e["input"]["plugin"] == plugin}) > 1:
+            raise ValueError(f"Use the same interface for all {plugin} inputs")
     check_patch(result)
     return result
 
@@ -471,7 +484,7 @@ class UniverseRouter:
         port_address, data = parsed
         for entry in self.universes:
             inp = entry["input"]
-            if inp["plugin"] == "artnet" and int(inp["universe"]) == port_address:
+            if inp["plugin"] == "artnet" and inp["sender"] == addr[0] and int(inp["universe"]) == port_address:
                 self.feed_input(entry["universe"], data, addr[0])
 
     def handle_sacn(self, packet: bytes, addr: tuple[str, int]) -> None:
@@ -483,11 +496,11 @@ class UniverseRouter:
             return
         for entry in self.universes:
             inp = entry["input"]
-            if inp["plugin"] == "sacn" and int(inp["universe"]) == universe:
+            if inp["plugin"] == "sacn" and inp["sender"] == addr[0] and int(inp["universe"]) == universe:
                 self.feed_input(entry["universe"], data, addr[0])
 
     # -- running -------------------------------------------------------
-    def _input_socket(self, port: int) -> socket.socket:
+    def _input_socket(self, port: int, interface: str) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if hasattr(socket, "SO_REUSEPORT"):
@@ -495,17 +508,21 @@ class UniverseRouter:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
             except OSError:
                 pass
-        sock.bind(("0.0.0.0", port))
+        try:
+            sock.bind((interface, port))
+        except OSError:
+            sock.close()
+            raise
         sock.setblocking(False)
         return sock
 
     async def start_inputs(self) -> None:
         loop = asyncio.get_running_loop()
-        kinds = {e["input"]["plugin"] for e in self.universes} - {"none"}
+        kinds = {e["input"]["plugin"]: e["input"]["interface"] for e in self.universes if e["input"]["plugin"] != "none"}
         self.input_errors = {}
         if "artnet" in kinds:
             try:
-                sock = self._input_socket(ARTNET_PORT)
+                sock = self._input_socket(ARTNET_PORT, kinds["artnet"])
                 transport, _ = await loop.create_datagram_endpoint(
                     lambda: _InputProtocol(self.handle_artnet), sock=sock
                 )
@@ -516,11 +533,11 @@ class UniverseRouter:
                 print(f"[IO] Art-Net input: {self.input_errors['artnet']}")
         if "sacn" in kinds:
             try:
-                sock = self._input_socket(SACN_PORT)
+                sock = self._input_socket(SACN_PORT, kinds["sacn"])
                 for entry in self.universes:
                     if entry["input"]["plugin"] == "sacn":
                         group = dmx_output.sacn_multicast_ip(int(entry["input"]["universe"]))
-                        mreq = socket.inet_aton(group) + socket.inet_aton("0.0.0.0")
+                        mreq = socket.inet_aton(group) + socket.inet_aton(kinds["sacn"])
                         try:
                             sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
                         except OSError as exc:

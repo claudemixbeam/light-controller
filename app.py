@@ -5,6 +5,7 @@ import ctypes
 import json
 import math
 import os
+import tempfile
 import secrets
 import threading
 import time
@@ -31,10 +32,17 @@ import beatclock
 import beatwave
 import dmx_output
 import universe_io
+import showfiles
+import show_validation
 import fixture_profiles
 import looks
 import nodegraph
 import spectrum
+import timeline
+import auto_dj
+import dj_recording
+import production
+import access
 import webstatic
 
 # `soundcard` is optional. It is missing on some installs and can raise more
@@ -64,6 +72,8 @@ PRESETS_FILE = CONFIG_DIR / "presets.json"
 LOOKS_FILE = CONFIG_DIR / "looks.json"
 # Built-in Chasers (chasers.py). Created on the first save.
 CHASERS_FILE = CONFIG_DIR / "chasers.json"
+# Timeline shows (timeline.py). Created on the first edit.
+TIMELINES_FILE = CONFIG_DIR / "timelines.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
 # Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
 FIXTURES_DIR = CONFIG_DIR / "fixtures"
@@ -76,6 +86,8 @@ DEBUG_KICK = os.environ.get("LIGHTCONTROLLER_DEBUG") == "1"
 APP_PERF = os.environ.get("APP_PERF") == "1"
 # Set by run.py: a restart request can simply exit, the launcher starts us again.
 SUPERVISED = os.environ.get("LC_SUPERVISED") == "1"
+# Tells the page a restarted engine from the one it was talking to.
+ENGINE_BOOT_ID = secrets.token_hex(4)
 # True when started as `app.py --engine` (behind web.py, no browser).
 ENGINE_MODE = False
 # The running uvicorn server, so a restart request can stop it cleanly.
@@ -461,6 +473,7 @@ def write_json_atomic(path: Path, data: Any) -> None:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
+    showfiles.backup(path)
     os.replace(temporary, path)
 
 
@@ -581,6 +594,17 @@ def load_chasers_from_disk() -> list[dict[str, Any]]:
         print(f"[Chasers] Failed to read {CHASERS_FILE}: {exc}")
         set_aside_unreadable(CHASERS_FILE, exc)
         return []
+
+
+def load_timelines_from_disk() -> tuple[list[dict[str, Any]], str]:
+    if not TIMELINES_FILE.exists():
+        return timeline.normalize_file(None)
+    try:
+        return timeline.normalize_file(json.loads(TIMELINES_FILE.read_text(encoding="utf-8")))
+    except Exception as exc:
+        print(f"[Timeline] Failed to read {TIMELINES_FILE}: {exc}")
+        set_aside_unreadable(TIMELINES_FILE, exc)
+        return timeline.normalize_file(None)
 
 
 def kick_onset_ratio(sensitivity: float) -> float:
@@ -1280,6 +1304,10 @@ class RigState:
         # Set when audio was ON (or asked to turn ON) while unavailable, so it
         # comes back by itself once a device works again.
         self.audio_resume_pending: bool = False
+        self.dj = auto_dj.AutoDJ()
+        self.take = dj_recording.Take()
+        self.library_revision = 0
+        self.sound_at = -math.inf
         # True only when the last audio OFF transition came from a blackout.
         self.audio_paused_by_blackout: bool = False
 
@@ -1334,6 +1362,13 @@ class RigState:
         self.look_player = looks.LookPlayer()
         self.chasers: list[dict[str, Any]] = load_chasers_from_disk()
         self.chaser_player = chasers.ChaserPlayer()
+        self.timelines, self.timeline_name = load_timelines_from_disk()
+        self.timeline_player = timeline.TimelinePlayer()
+        # Counts edits to the shows, so an editor working on an older copy is
+        # told instead of overwriting someone else's change.
+        self.timeline_rev = 1
+        self.audio_hop_at = 0.0
+        self.frame_stats = {}
         # Beat wave: recent kick/bass envelope, read back per light, and each
         # light's delay in seconds (rebuilt when the rig or setting changes).
         self.wave_history = beatwave.History()
@@ -1432,6 +1467,11 @@ class RigState:
         old_keys = fixture_channel_keys(getattr(self, "fixtures", []))
         new_keys = fixture_channel_keys(fixtures)
         self.fixtures = fixtures
+        settings = self.output_limits.settings if hasattr(self, "output_limits") else {}
+        self.output_limits = production.OutputLimits(settings, fixtures)
+        if hasattr(self, "dj"):
+            self.dj.positions.clear()
+            self.take.stop("Patch changed. Review addresses before playback.")
         manual = getattr(self, "manual_channels", {})
         channels = getattr(self, "channels", {})
         for universe, channel in old_keys - new_keys:
@@ -1481,6 +1521,9 @@ class RigState:
         if enabled and not self.audio_enabled:
             self.release_engine_manual_channels()
         self.audio_enabled = enabled
+        if not enabled:
+            self.dj.suspend()
+            self.take.stop()
 
     def mark_audio_unavailable(self, reason: str) -> None:
         """Hold audio-reactive output off until capture works again."""
@@ -1610,7 +1653,12 @@ class RigState:
             if not isinstance(parsed, dict):
                 return False, "Root JSON value must be an object { ... }"
 
+            show_validation.config(parsed)
             merged = deep_merge(DEFAULT_CONFIG, parsed)
+            # A rig import cannot change local pairing or listener settings.
+            merged["server"] = copy.deepcopy(self.config["server"])
+            if "universes" in merged.get("output", {}):
+                universe_io.clean_universes(merged["output"]["universes"])
             # The running nodes section survives uploads: enable_on_start and
             # max_flash_hz are startup-only, and the switch is never persisted.
             merged["nodes"] = copy.deepcopy(self.config.get("nodes", DEFAULT_CONFIG["nodes"]))
@@ -1874,9 +1922,13 @@ class QlcBridge:
             self._detector.reset()
             self._reported_holds.clear()
         protected = self.protected_map()
+        updates = state.output_limits.exclude(updates, state.channels)
         for ch, val in updates:
             clamped_ch = max(1, min(2048, int(ch)))
             clamped_val = max(0, min(255, int(val)))
+            if state.output_limits.settings["enabled"]:
+                clamped_val = state.output_limits.apply(clamped_ch, clamped_val, now,
+                                                        state.channels.get(clamped_ch, 0))
             # Protected channels win over every writer, including forced
             # frames: skip never reaches QLC+ (or state), hold replaces the
             # value that would have been sent.
@@ -2695,6 +2747,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         curve = state.decay_curve
                         now = time.monotonic()
                         last_audio_time = now
+                        state.audio_hop_at = now
                         if audio_clock is None or abs(now - audio_clock) > 0.25:
                             audio_clock = now
                         else:
@@ -2727,6 +2780,8 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 )
                         else:
                             last_sound_time = now
+                            if rms > 0:
+                                state.sound_at = now
                             presence = min(1.0, presence + 0.08 * dt / audio_bands.REF_STEP_SEC)
 
                             peak_bass = max(raw_bass, peak_bass * peak_fall)
@@ -3112,7 +3167,173 @@ def moving_head_motion_channels(fixtures: list[dict[str, Any]]) -> set[int]:
     return channels
 
 
+def library_stamp():
+    files = []
+    for path in (CHASERS_FILE, TIMELINES_FILE):
+        try:
+            info = path.stat()
+            files.append((info.st_ino, info.st_mtime_ns, info.st_size))
+        except FileNotFoundError:
+            files.append(None)
+    return state.library_revision, files
+
+
+async def save_recording(take, show, sources):
+    stamp = library_stamp()
+    library = state.chasers + sources
+    timelines = {"current": state.timeline_name, "shows": state.timelines + [show]}
+    with tempfile.TemporaryDirectory(dir=TIMELINES_FILE.parent) as folder:
+        steps_file = Path(folder) / "steps.json"
+        show_file = Path(folder) / "show.json"
+
+        def prepare():
+            write_json_atomic(steps_file, chasers.to_json(library))
+            write_json_atomic(show_file, timelines)
+            backup = showfiles.backup(CHASERS_FILE, required=True)
+            showfiles.backup(TIMELINES_FILE, required=True)
+            return backup
+
+        job = asyncio.create_task(asyncio.to_thread(prepare))
+        try:
+            backup = await asyncio.shield(job)
+        except asyncio.CancelledError:
+            await job  # keep the staging folder alive until its writer exits
+            raise
+        if (state.take is not take or stamp != library_stamp()
+                or state.timeline_player.mode == "live" or state.timeline_player.state != "stopped"):
+            raise ValueError("Library or playback changed during save. Check the take and retry.")
+        # No await between the revision check and publication. Sources go first.
+        os.replace(steps_file, CHASERS_FILE)
+        try:
+            os.replace(show_file, TIMELINES_FILE)
+        except OSError:
+            if backup:
+                os.replace(backup, CHASERS_FILE)
+            else:
+                os.replace(CHASERS_FILE, steps_file)
+            raise
+        state.library_revision += 1
+        state.chasers.extend(sources)
+        state.timelines.append(show)
+        state.take = dj_recording.Take()
+        state.take.notice = "Saved in Timeline: " + show["name"]
+
+
+async def recording_command(msg: dict[str, Any]) -> None:
+    take = state.take
+    if take.saving:
+        raise ValueError("A take is already being saved.")
+    action = msg.get("action")
+    if action == "start":
+        if take.active or take.frames:
+            raise ValueError("Save or discard the previous take first.")
+        if not state.dj.rendering or state.dj.blocked or state.dj.mode != "live":
+            raise ValueError("Go live with fresh audio first.")
+        slots = chasers.MAX_CHASERS - len(state.chasers)
+        if slots <= 0 or len(state.timelines) >= timeline.MAX_SHOWS:
+            raise ValueError("Free a timeline and a chaser slot first.")
+        take.maximum = min(dj_recording.MAX_SAMPLES, slots * chasers.MAX_STEPS)
+        take.active = True
+        take.notice = ""
+    elif action == "stop":
+        take.stop()
+    elif action == "discard" and not take.active:
+        state.take = dj_recording.Take()
+    elif action == "save":
+        if state.timeline_player.mode == "live" or state.timeline_player.state != "stopped":
+            raise ValueError("Stop the timeline and exit Live before saving.")
+        show, sources = take.build(msg.get("name"), state.timelines, state.chasers)
+        take.saving = True
+        try:
+            await save_recording(take, show, sources)
+        finally:
+            take.saving = False
+    else:
+        raise ValueError("Stop recording before discarding a take.")
+
+
+def configure_auto_dj(msg: dict[str, Any], now: float) -> None:
+    dj = state.dj
+    if msg.get("mode") == "live":
+        if not state.audio_enabled or not state.audio_available or state.audio_paused_by_blackout:
+            dj.suspend()
+            dj.blocked = "Enable audio before going live"
+            dj.mode = "preview"
+            return
+        if state.nodes.enabled or not state.audio_hop_at or now - state.audio_hop_at > 1:
+            dj.suspend()
+            dj.mode = "preview"
+            dj.blocked = "Disable Nodes and check audio capture before going live"
+            return
+    dj.configure(msg, {look["name"] for look in state.looks})
+
+
+def update_auto_dj(now: float, dt: float) -> None:
+    dj = state.dj
+    dj.rendering = False
+    if dj.mode == "off":
+        return
+    if not state.audio_enabled or not state.audio_available or state.audio_paused_by_blackout:
+        dj.blocked = "Waiting for fresh audio samples"
+        return
+    if state.nodes.enabled and dj.mode == "live":
+        dj.suspend()
+    stale = not state.audio_hop_at or now - state.audio_hop_at > 1
+    clock = active_beat_clock()
+    period = clock[1] if clock and clock[5] is None and .2 <= clock[1] <= 2 else None
+    boundary = clock_next_show_time(clock, now, beat_clock_offset()) if period else None
+    dj.step(now, state.bass, state.mid, state.high, not stale and now - state.sound_at < .12,
+            music.speech_dominant(now), period, boundary, music.dj_genre(now))
+    dj.phase += dt * dj.style[3] * state.mh_sweep_speed * (.5 / period if period else 1.)
+    dj.blocked = "Node graph controls the audio layer" if state.nodes.enabled else ""
+    dj.rendering = dj.mode == "live" and not dj.blocked
+    if stale:
+        dj.blocked = "Capture stalled. Fading to dark." if dj.rendering else "Waiting for fresh audio samples"
+    fallback = looks.find(state.looks, dj.fallback) if dj.fallback else None
+    dj.fallback_channels = fallback["channels"] if fallback and not stale else {}
+    if dj.fallback and not fallback:
+        dj.fallback = ""
+
+
+def dj_fixture_channels(fx: dict[str, Any], index: int) -> list[tuple[int, int]]:
+    dj = state.dj
+    level, pulse, width, _speed, colour = dj.style
+    beat, _bass = wave_beat_bass(fx)
+    limit = min(dj.limit / 100, auto_dj.unit(state.max_brightness))
+    dim = min(limit, level + pulse * auto_dj.unit(beat))
+    pan, tilt = 128., 140.
+    if fixture_profiles.is_moving(fx.get("mode")):
+        home = mover_home_bytes(fx)
+        if home:
+            pan, tilt = home
+            width *= .35
+        angle = dj.phase + (index // 2) * .65 + .16 * math.sin(dj.phase * .23)
+        pan += (-1 if index % 2 else 1) * width * state.mh_pan_range * math.sin(angle)
+        tilt += width * state.mh_tilt_range * math.cos(angle * .7)
+        pan, tilt = dj.position(fixture_profiles.base_channel(fx), pan, tilt)
+    profile = fixture_profiles.get(fx.get("mode"))
+    if "dimmer" not in profile.roles and fx.get("mode") != "RGB":
+        colour = tuple(component * dim for component in colour)
+    values = (dim, *colour, 0., auto_dj.unit(pan / 255), auto_dj.unit(tilt / 255))
+    frame = nodegraph.fixture_channels_from_values(fx, values)
+    # R20 RGB fixtures without a dimmer also need their colour bytes limited.
+    intensity = master_channels_for_fixture(fx)
+    light = all_white_channels_for_fixture(fx)
+    cap = round(limit * 255)
+    out = []
+    for ch, value in frame:
+        if ch in light:
+            saved = dj.fallback_channels.get(ch, 0)
+            if ch in intensity:
+                value, saved = min(value, cap), min(saved, cap)
+            value = round(value + (saved - value) * dj.mix)
+        out.append((ch, value))
+    return out
+
+
 def compute_fixture_channels(fx: dict[str, Any], index: int, phase: float) -> list[tuple[int, int]]:
+    if state.dj.rendering:
+        return dj_fixture_channels(fx, index)
     return nodegraph.fixture_channels_from_values(fx, current_look_values(fx, index, phase))
 
 
@@ -3521,6 +3742,8 @@ def chaser_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, 
     nothing else drives go back to 0 instead of keeping the last step.
     """
     player = state.chaser_player
+    if not player.chaser and not player.lit:
+        return updates
     values = player.frame(
         now, active_beat_clock(), beat_clock_offset(), tapped=state.tap.active
     ) if player.chaser else {}
@@ -3541,7 +3764,81 @@ def chaser_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, 
     return updates
 
 
+_kinds_cache: tuple[Any, dict[int, str]] = (None, {})
+
+
+def channel_kinds(fixtures: list[dict[str, Any]]) -> dict[int, str]:
+    """How each patched channel follows a timeline fade (see timeline.mix)."""
+    global _kinds_cache
+    key = tuple(
+        (fx.get("universe", 1), fx.get("start_addr", 1), fx.get("mode")) for fx in fixtures
+    )
+    if _kinds_cache[0] != key:
+        kinds: dict[int, str] = {}
+        for fx in fixtures:
+            base = fixture_profiles.base_channel(fx)
+            for ch in range(base, base + fixture_channel_width(fx.get("mode"))):
+                kinds[ch] = timeline.SNAP
+            for offset in fixture_profiles.get(fx.get("mode")).roles.values():
+                kinds[base + offset] = timeline.SOFT
+            for ch in master_channels_for_fixture(fx):
+                kinds[ch] = timeline.LEVEL
+        _kinds_cache = (key, kinds)
+    return _kinds_cache[1]
+
+
+def current_timeline() -> dict[str, Any]:
+    return timeline.find(state.timelines, state.timeline_name) or state.timelines[0]
+
+
+def timeline_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Lay the timeline over the show frame (Looks and the desk still win).
+
+    Like a chaser, channels it drove last frame but not now, and that nothing
+    else drives, go back to 0.
+    """
+    player = state.timeline_player
+    if player.state == "stopped" and not player.lit:
+        return updates
+    if player.outputting():
+        values = player.frame(
+            now, current_timeline(), state.looks, state.chasers, dict(updates),
+            channel_kinds(state.fixtures), chaser_wave_map,
+        )
+    else:
+        player.advance(now, current_timeline())
+        values = {}
+    released = player.lit.difference(values)
+    player.lit = set(values)
+    if values:
+        updates = [item for item in updates if item[0] not in values]
+        updates.extend(values.items())
+    if released:
+        driven = {ch for ch, _v in updates}
+        updates.extend((ch, 0) for ch in sorted(released - driven))
+    return updates
+
+
+def save_timelines() -> None:
+    state.library_revision += 1
+    write_json_atomic(
+        TIMELINES_FILE, {"current": state.timeline_name, "shows": state.timelines}
+    )
+
+
+def timeline_payload() -> dict[str, Any]:
+    """The open show, the list of shows and where the playhead is."""
+    return {
+        "rev": state.timeline_rev,
+        "boot": ENGINE_BOOT_ID,
+        "shows": [show["name"] for show in state.timelines],
+        "show": current_timeline(),
+        "status": state.timeline_player.status(time.monotonic()),
+    }
+
+
 def save_chasers() -> None:
+    state.library_revision += 1
     write_json_atomic(CHASERS_FILE, chasers.to_json(state.chasers))
 
 
@@ -3577,15 +3874,46 @@ def loop_errors_payload() -> dict[str, Any]:
     return {name: {"count": e["count"], "last": e["last"]} for name, e in LOOP_ERRORS.items()}
 
 
+def frame_summary(samples: list[float], late: int) -> dict[str, Any]:
+    """Frame processing time in ms, excluding scheduled sleep."""
+    if not samples:
+        return {}
+    times = sorted(samples)
+    return {
+        "p95": round(times[math.ceil(len(times) * 0.95) - 1], 2),
+        "peak": round(times[-1], 2),
+        "budget": round(DMX_FRAME_SEC * 1000, 2),
+        "late": late,
+    }
+
+
 async def dmx_loop() -> None:
     """Streams DMX frames (~45 Hz) against an absolute deadline."""
     start_time = time.monotonic()
     next_frame = start_time
+    sample_start, frames = start_time, 0
+    state.loop_hz = state.late_frames = 0
+    durations = []
+    sends = []
+    waits = []
+    previous_late = 0
     last_aim_at = start_time
     phase = 0.0
 
     while True:
         next_frame += DMX_FRAME_SEC
+        sample_now = time.monotonic()
+        if sample_now - sample_start >= 1:
+            state.loop_hz = round(frames / (sample_now - sample_start), 1)
+            state.frame_stats = frame_summary(durations, state.late_frames - previous_late)
+            state.frame_stats.update(send_peak=round(max(sends, default=0), 2),
+                                     lock_peak=round(max(waits, default=0), 2))
+            sends.clear()
+            waits.clear()
+            durations.clear()
+            previous_late = state.late_frames
+            sample_start, frames = sample_now, 0
+        frames += 1
         try:
             qlc.note_audio_state()
             now = time.monotonic()
@@ -3607,10 +3935,18 @@ async def dmx_loop() -> None:
 
             # One frame at a time: building, merging and sending under the frame
             # lock means a blackout cannot be overtaken by an in-flight frame.
+            lock_start = time.monotonic()
             async with qlc.frame_lock:
+                waits.append((time.monotonic() - lock_start) * 1000)
                 # Engine first, then Aim pan/tilt, then manual overrides. Blackout
                 # turns audio off and clears the Aim layer; it always wins.
+                update_auto_dj(now, aim_dt)
                 updates = build_engine_updates(now, phase)
+                if state.take.active:
+                    if state.dj.rendering and not state.dj.blocked:
+                        state.take.sample(now, state.dj.section, updates)
+                    else:
+                        state.take.stop()
                 updates = state.aim_layer.apply(
                     updates,
                     state.aim,
@@ -3623,6 +3959,7 @@ async def dmx_loop() -> None:
                 # A running chaser is laid over the show; Looks and the desk
                 # below still win its channels.
                 updates = chaser_frame(updates, now)
+                updates = timeline_frame(updates, now)
                 # A recalled Look fades the desk layer, so it runs just before
                 # the desk overrides are laid over the frame.
                 updates.extend(step_look_fade(now))
@@ -3664,6 +4001,7 @@ async def dmx_loop() -> None:
                     # Every pan/tilt (Aim or engine sweep) skips the QLC+ dead-band:
                     # dropping 1-2 byte steps made slow sweeps move in 3-byte
                     # (~6 degree) jumps.
+                    send_start = time.monotonic()
                     await qlc.set_channels(
                         updates,
                         aim_channels=state.aim_layer.last_channels
@@ -3673,6 +4011,7 @@ async def dmx_loop() -> None:
                     # their own refresh tick (one sampling delay less).
                     if direct_output.active:
                         direct_output.flush()
+                    sends.append((time.monotonic() - send_start) * 1000)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - one bad frame must not stop the lights
@@ -3691,12 +4030,15 @@ async def dmx_loop() -> None:
             and now + BEAT_FRAME_MIN_GAP_SEC <= beat_at < next_frame + BEAT_FRAME_MIN_GAP_SEC
         ):
             next_frame = beat_at
-        delay = next_frame - time.monotonic()
+        finished = time.monotonic()
+        durations.append((finished - sample_now) * 1000)
+        delay = next_frame - finished
         if delay > 0:
             await asyncio.sleep(delay)
         else:
             # We missed one or more slots (slow send/blackout). Resume from now
             # instead of bursting to catch up.
+            state.late_frames += 1
             next_frame = time.monotonic()
 
 
@@ -3714,6 +4056,9 @@ async def telemetry_loop() -> None:
     # The snapshot carries the initial list; telemetry only resends it after a
     # change, which keeps the 30 Hz payload small and avoids re-serializing it.
     last_functions_version = state.functions_version
+    next_health = 0.0
+    cpu_at, cpu_used = time.monotonic(), time.process_time()
+    next_dj = 0.0
     last_spectrum: tuple[int, ...] | None = None
     last_ml: dict[str, Any] | None = None
 
@@ -3734,6 +4079,8 @@ async def telemetry_loop() -> None:
                 last_spectrum = None
             payload = {
                 "type": "telemetry",
+                "loop_hz": getattr(state, "loop_hz", 0),
+                "late_frames": getattr(state, "late_frames", 0),
                 "qlc_connected": state.qlc_connected,
                 "audio_enabled": state.audio_enabled,
                 "audio_paused_by_blackout": state.audio_paused_by_blackout,
@@ -3767,6 +4114,22 @@ async def telemetry_loop() -> None:
                 "channels": active_channels,
                 "functions_version": functions_version,
             }
+            if (state.dj.mode != "off" or state.take.frames) and now >= next_dj:
+                next_dj = now + .25
+                payload["auto_dj"] = state.dj.status()
+                payload["dj_take"] = state.take.status()
+            if now >= next_health:
+                next_health = now + 1.0
+                used = time.process_time()
+                cpu = round(100 * (used - cpu_used) / (now - cpu_at), 1) if now - cpu_at >= .5 else None
+                cpu_at, cpu_used = now, used
+                payload["health"] = {
+                    "cpu": cpu, "memory": production.memory_mb(),
+                    "frame": state.frame_stats,
+                    "routes": direct_output.status(state.qlc_connected),
+                    "audio_age_ms": (max(0, round((now - state.audio_hop_at) * 1000))
+                                     if state.audio_hop_at else None),
+                }
             if LOOP_ERRORS:
                 payload["loop_errors"] = loop_errors_payload()
             look_status = state.look_player.status(now)
@@ -3775,6 +4138,7 @@ async def telemetry_loop() -> None:
             chaser_status = state.chaser_player.status()
             if chaser_status is not None:
                 payload["chaser"] = chaser_status
+            payload["timeline"] = state.timeline_player.status(now)
             aim_payload = aim_telemetry_payload()
             if aim_payload is not None:
                 payload["aim"] = aim_payload
@@ -3915,7 +4279,8 @@ def get_full_snapshot() -> dict[str, Any]:
         "looks": looks_payload(),
         "chasers": chasers.payload(state.chasers),
         "chaser": state.chaser_player.status(),
-        "remote": remote_payload(),
+        "timeline": timeline_payload(),
+        "remote": {"lan": bool(webstatic.active_key(state.config.get("server", {})))},
         "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
         "audio_paused_by_blackout": state.audio_paused_by_blackout,
@@ -3945,6 +4310,10 @@ def get_full_snapshot() -> dict[str, Any]:
         "spectrum_cfg": spectrum.public_config(state.spectrum_config),
         "ml": ml_status_payload(),
         "ml_cfg": audio_ml.public_config(state.ml_config),
+        "auto_dj": state.dj.status(),
+        "controller_limits": state.output_limits.settings,
+        "shutter_count": len(state.output_limits.shutters),
+        "dj_take": state.take.status(),
         "noise_gate": state.noise_gate,
         "band_mode": state.band_mode_setting,
         "band_mode_active": audio_bands.normalize_mode(state.band_mode_setting),
@@ -4060,6 +4429,8 @@ async def ml_scene_loop() -> None:
                     state.active_scene = None
             if not state.audio_enabled:
                 continue
+            if state.dj.rendering:
+                continue
             rule = music.poll_scene(time.monotonic())
             if rule is not None and apply_scene(rule):
                 await ui_hub.broadcast(get_full_snapshot())
@@ -4087,6 +4458,7 @@ def apply_preset(name: str) -> bool:
     if not preset:
         return False
     state.active_preset = name
+    state.dj.suspend()
     state.active_scene = None
     # A manual look wins over automatic scenes for one hold period.
     music.hold_scene(time.monotonic())
@@ -4208,8 +4580,11 @@ async def serve_vendor(name: str):
 # web.py only listens on 127.0.0.1, so it never sees another device).
 app.add_middleware(
     webstatic.RemoteKeyGate,
-    get_key=lambda: str(state.config.get("server", {}).get("remote_key") or ""),
+    get_key=lambda: webstatic.active_key(state.config.get("server", {})),
 )
+
+
+app.add_middleware(access.Limits)
 
 
 @app.get("/")
@@ -4239,61 +4614,36 @@ def remote_payload() -> dict[str, Any]:
     """Phone remote settings for Settings > Connection."""
     srv = state.config.get("server", {})
     lan = str(srv.get("host", "127.0.0.1")) in ("0.0.0.0", "::", "")
-    key = str(srv.get("remote_key") or "")
+    key = access.pairings.issue(webstatic.active_key(srv))
     port = int(srv.get("port", 8000))
     urls = (
-        [f"http://{ip}:{port}/remote?key={key}" for ip in remote_ips()]
+        [f"https://{ip}:{port}/remote?key={key}" for ip in remote_ips()]
         if lan and key else []
     )
-    return {"lan": lan, "key": key, "urls": urls, "supervised": SUPERVISED,
+    return {"lan": lan, "tls": bool(access.tls_options()), "key": key, "urls": urls, "supervised": SUPERVISED,
             "qr": remote_qr_available()}
 
 
-def remote_origin_url(origin: str, key: str) -> str | None:
-    """``<origin>/remote?key=<key>`` for a bare http(s) origin, else None."""
-    from urllib.parse import urlsplit
-
-    if not key or len(origin) > 300:
-        return None
-    try:
-        parts = urlsplit(origin)
-        parts.port  # raises on a bad port
-    except ValueError:
-        return None
-    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username
-            or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment):
-        return None
-    return f"{parts.scheme}://{parts.netloc}/remote?key={key}"
-
-
-def remote_qr_available() -> bool:
-    """QR codes need the small pure-Python ``segno`` package (optional)."""
-    try:
-        import segno  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-def remote_qr_svg(text: str) -> bytes:
-    """A QR code for ``text`` as SVG (black on white, 4-module quiet zone)."""
-    import io
-    import segno
-
-    buf = io.BytesIO()
-    segno.make(text, error="m").save(buf, kind="svg", scale=8, border=4, xmldecl=False,
-                                     dark="#000", light="#fff")
-    return buf.getvalue()
+remote_origin_url = webstatic.remote_origin_url
+remote_qr_available = webstatic.remote_qr_available
+remote_qr_svg = webstatic.remote_qr_svg
 
 
 def set_remote_access(lan: bool, new_key: bool = False) -> dict[str, Any]:
     """Open or close the web UI to the network; a new key locks out old links."""
     srv = state.config.setdefault("server", {})
     srv["host"] = "0.0.0.0" if lan else "127.0.0.1"
-    if lan and (new_key or not srv.get("remote_key")):
-        srv["remote_key"] = f"{secrets.randbelow(10**6):06d}"
+    if not lan:
+        srv["remote_key"] = ""
+    elif new_key or not srv.get("remote_key"):
+        srv["remote_key"] = secrets.token_urlsafe(24)
     state.persist_runtime_to_config()
     return remote_payload()
+
+
+@app.get("/api/remote_pairing")
+async def api_remote_pairing():
+    return JSONResponse(remote_payload(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/remote_qr.svg")
@@ -4303,17 +4653,9 @@ async def api_remote_qr(i: int = 0, origin: str = ""):
     (the address the page was opened on, e.g. a tunnel), the code is
     ``<origin>/remote?key=<key>``."""
     info = remote_payload()
-    urls = info["urls"]
-    if origin:
-        tunnel = remote_origin_url(origin, info["key"])
-        urls = [tunnel] if tunnel else []
-        i = 0
-    if not 0 <= i < len(urls):
-        return JSONResponse({"ok": False, "error": "no phone remote URL"}, status_code=404)
-    if not remote_qr_available():
-        return JSONResponse({"ok": False, "error": "install segno for QR codes"}, status_code=501)
-    return Response(remote_qr_svg(urls[i]), media_type="image/svg+xml",
-                    headers={"Cache-Control": "no-store"})
+    return webstatic.qr_response(info, i, origin)
+
+
 
 
 @app.get("/api/state")
@@ -4326,7 +4668,9 @@ async def api_get_config():
     # Exporting the config must not write config.json or clear a previous
     # upload error; only an explicit save should touch the disk.
     state.persist_runtime_to_config(write_to_disk=False)
-    return JSONResponse(state.config)
+    exported = copy.deepcopy(state.config)
+    exported.get("server", {}).pop("remote_key", None)
+    return JSONResponse(exported, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/config")
@@ -4441,6 +4785,9 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
         return {"ok": True}
     name = looks.clean_name(msg.get("name"))
     look = looks.find(state.looks, name)
+    if (state.timeline_player.mode == "live" and mtype not in ("go_look", "move_look")
+            and timeline.references(current_timeline(), "look", name)):
+        return {"ok": False, "error": "Live locks sources used by this show. Switch to Edit or Blind first."}
     if mtype == "save_look":
         if not name:
             return {"ok": False, "error": "Give the Look a name."}
@@ -4471,9 +4818,26 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
         return {"ok": False, "error": f"No Look named '{name}'."}
     if mtype == "go_look":
         fade = msg.get("fade_ms")
+        if "cue" in msg:
+            if state.timeline_player.mode == "blind":
+                return {"ok": False, "error": "Blind mode: switch to Edit or Live to run cues."}
+            show = current_timeline()
+            index = msg["cue"]
+            if (msg.get("rev") != state.timeline_rev or type(index) is not int
+                    or not 0 <= index < len(show["cues"]) or show["cues"][index]["ref"] != name):
+                return {"ok": False, "error": "Cue changed. Check the stack."}
+            palette = show["cues"][index]["palette"]
+            if palette:
+                layer = next((p for p in show["palettes"] if p["name"] == palette), None)
+                if not layer:
+                    return {"ok": False, "error": "Missing palette."}
+                look = {**look, "channels": {**look["channels"], **layer["channels"]}}
         async with qlc.frame_lock:
-            # One show at a time: a Look takes over from a running chaser.
+            # One show at a time: a Look takes over from a running chaser
+            # or timeline (one playing blind drives nothing, so it goes on).
             state.chaser_player.stop()
+            if state.timeline_player.outputting():
+                state.timeline_player.halt(now)
             state.look_player.go(
                 look,
                 manual_globals(),
@@ -4492,6 +4856,7 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
                 return {"ok": False, "error": "That name is empty or already used."}
             if state.look_player.name == look["name"]:
                 state.look_player.name = new_name
+            rename_timeline_ref("look", look["name"], new_name)
             look["name"] = new_name
         save_looks()
         return {"ok": True, "name": look["name"]}
@@ -4566,6 +4931,8 @@ async def start_chaser(chaser: dict[str, Any]) -> None:
         if state.look_player.name is not None:
             state.look_player.cancel()
             zeros = state.release_manual_channels(sorted(manual_globals()))
+        if state.timeline_player.outputting():
+            state.timeline_player.halt(now)
         state.chaser_player.go(chaser, output, now)
         state.chaser_player.wave_map = chaser_wave_map(chaser)
         # Look channels the chase does not use go dark (they used to keep the
@@ -4585,6 +4952,9 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
         return {"ok": True}
     name = chasers.clean_name(msg.get("name"))
     chaser = chasers.find(state.chasers, name)
+    if (state.timeline_player.mode == "live" and mtype not in ("go_chaser", "move_chaser")
+            and timeline.references(current_timeline(), "chaser", name)):
+        return {"ok": False, "error": "Live locks sources used by this show. Switch to Edit or Blind first."}
     if mtype in ("make_chaser", "new_chaser"):
         if len(state.chasers) >= chasers.MAX_CHASERS:
             return {"ok": False, "error": f"At most {chasers.MAX_CHASERS} chasers."}
@@ -4596,7 +4966,18 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
                 return {"ok": False, "error": "Pick at least one light."}
             colours = [c for c in map(chasers.parse_colour, msg.get("colours") or []) if c][:8]
             direction = chasers.pick(msg.get("direction"), chasers.DIRECTIONS, "ltr")
-            steps = chasers.make_steps(fixtures, pattern, colours, direction)
+            if pattern in chasers.MOTION_PATTERNS:
+                steps = chasers.motion_steps(
+                    fixtures, pattern, direction, mover_home_bytes,
+                    min(48, max(1, finite_float(msg.get("size"), 16))),
+                    min(360, max(0, finite_float(msg.get("spread"), 360))),
+                )
+                if not steps:
+                    return {"ok": False, "error": "Select a bar with moving heads."}
+            else:
+                if pattern == "gradient" and len(colours) < 2:
+                    return {"ok": False, "error": "Choose two or more gradient colours."}
+                steps = chasers.make_steps(fixtures, pattern, colours, direction)
         entry = {
             "name": chasers.unique_name(state.chasers, name or pattern.capitalize()),
             **chasers.normalize_settings(msg),
@@ -4604,7 +4985,7 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
         }
         state.chasers.append(entry)
         save_chasers()
-        if mtype == "make_chaser" and msg.get("go") is True:
+        if mtype == "make_chaser" and pattern not in chasers.MOTION_PATTERNS and msg.get("go") is True:
             await start_chaser(entry)
         return {"ok": True, "name": entry["name"], "steps": len(steps)}
     if chaser is None:
@@ -4623,6 +5004,7 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
             other = chasers.find(state.chasers, new_name)
             if not new_name or (other is not None and other is not chaser):
                 return {"ok": False, "error": "That name is empty or already used."}
+            rename_timeline_ref("chaser", chaser["name"], new_name)
             chaser["name"] = new_name
         save_chasers()
         return {"ok": True, "name": chaser["name"]}
@@ -4686,6 +5068,154 @@ async def handle_chaser_message(mtype: str, msg: dict[str, Any]) -> dict[str, An
     return {"ok": True, "name": chaser["name"], "steps": len(steps)}
 
 
+TIMELINE_MESSAGES = (
+    "timeline_transport", "timeline_edit", "timeline_track",
+    "timeline_new", "timeline_open", "timeline_rename", "timeline_delete",
+)
+
+
+def rename_timeline_ref(kind: str, old: str, new: str) -> None:
+    if timeline.rename_ref(state.timelines, kind, old, new):
+        state.timeline_rev += 1
+        save_timelines()
+
+
+async def timeline_transport(msg: dict[str, Any]) -> dict[str, Any]:
+    """Play / pause / stop / seek, and the Edit / Blind / Live switch."""
+    player = state.timeline_player
+    action = msg.get("action")
+    length = current_timeline()["length_ms"]
+    now = time.monotonic()
+    async with qlc.frame_lock:
+        was_out = player.outputting()
+        output = show_output()
+        if action == "toggle":
+            action = "pause" if player.state == "playing" else "play"
+        if action == "recover":
+            if (player.state != "stopped" or player.mode == "live"
+                    or msg.get("boot") != ENGINE_BOOT_ID or msg.get("rev") != state.timeline_rev
+                    or msg.get("name") != state.timeline_name):
+                return {"ok": False, "error": "Stop playback and check the open show before recovery."}
+            pos = msg.get("pos_ms")
+            if type(pos) is not int or not 0 <= pos < length:
+                return {"ok": False, "error": "Saved position is outside this show."}
+            player.mode = "blind"
+            player.seek(pos, now, length)
+        elif action == "play":
+            player.play(now, length)
+        elif action == "pause":
+            player.pause(now)
+        elif action == "stop":
+            player.stop(now)
+        elif action == "seek":
+            try:
+                pos = float(msg.get("pos_ms"))
+            except (TypeError, ValueError):
+                pos = math.nan
+            if not math.isfinite(pos):
+                return {"ok": False, "error": "That is not a time."}
+            player.seek(pos, now, length)
+        elif action == "mode" and msg.get("mode") in timeline.MODES:
+            player.mode = msg["mode"]
+        else:
+            return {"ok": False, "error": "Unknown timeline command."}
+        if player.outputting() and not was_out:
+            # One show at a time: the timeline takes over from a running
+            # chaser and a recalled Look. Desk faders set by hand stay.
+            state.chaser_player.stop()
+            if state.look_player.name is not None:
+                state.look_player.cancel()
+                zeros = state.release_manual_channels(sorted(manual_globals()))
+                # Channels the timeline is about to light do not blink to 0.
+                values = player.frame(
+                    now, current_timeline(), state.looks, state.chasers, output,
+                    channel_kinds(state.fixtures), chaser_wave_map,
+                )
+                zeros = [(ch, value) for ch, value in zeros if ch not in values]
+                if zeros:
+                    await qlc.set_channels(zeros)
+    # Telemetry carries the playhead to every window; no need to send the show.
+    return {"ok": True, "quiet": True}
+
+
+async def handle_timeline_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
+    """Edit / play timeline shows. Bad input is answered, never fatal."""
+    if mtype == "timeline_transport":
+        return await timeline_transport(msg)
+    player = state.timeline_player
+    show = current_timeline()
+    if mtype == "timeline_track":
+        if msg.get("show", show["name"]) != show["name"]:
+            return {"ok": False, "error": "Another show is open."}
+        # The mixer: works in every mode, Live included, and does not count
+        # as an edit of the show.
+        track = next((t for t in show["tracks"] if t["id"] == msg.get("track")), None)
+        if track is None:
+            return {"ok": False, "error": "That track is gone."}
+        if "level" in msg:
+            track["level"] = timeline.clamp_level(msg["level"], track["level"])
+        if isinstance(msg.get("enabled"), bool):
+            track["enabled"] = msg["enabled"]
+        moving = msg.get("final") is False  # a fader still on its way
+        if not moving:
+            save_timelines()
+        return {"ok": True, "quiet": moving}
+    if player.mode == "live":
+        return {"ok": False, "error": "Live: switch to Edit or Blind to change the show."}
+    if mtype == "timeline_edit":
+        if msg.get("rev") != state.timeline_rev:
+            return {"ok": False, "stale": True, "error": "The show was changed in another window."}
+        edited = timeline.normalize_show(msg.get("show"))
+        if edited is None:
+            return {"ok": False, "error": "That is not a timeline show."}
+        # Mixer moves are independent of edit revisions, even across clients.
+        mixer = {t["id"]: t for t in show["tracks"]}
+        for track in edited["tracks"]:
+            if previous := mixer.get(track["id"]):
+                track.update(level=previous["level"], enabled=previous["enabled"])
+        edited["name"] = show["name"]
+        state.timelines[state.timelines.index(show)] = edited
+        state.timeline_rev += 1
+        save_timelines()
+        return {"ok": True}
+    if mtype == "timeline_rename":
+        name = looks.clean_name(msg.get("new_name"))
+        other = timeline.find(state.timelines, name)
+        if not name or (other is not None and other is not show):
+            return {"ok": False, "error": "That name is empty or already used."}
+        show["name"] = state.timeline_name = name
+    else:
+        # new, open and delete all put another show under the playhead.
+        if player.state != "stopped":
+            return {"ok": False, "error": "Stop the timeline first."}
+        if mtype == "timeline_open":
+            target = timeline.find(state.timelines, msg.get("name"))
+            if target is None:
+                return {"ok": False, "error": "No show with that name."}
+        elif mtype == "timeline_new":
+            name = looks.clean_name(msg.get("name"))
+            if not name or timeline.find(state.timelines, name) is not None:
+                return {"ok": False, "error": "That name is empty or already used."}
+            if len(state.timelines) >= timeline.MAX_SHOWS:
+                return {"ok": False, "error": f"At most {timeline.MAX_SHOWS} shows."}
+            target = timeline.new_show(name)
+            state.timelines.append(target)
+        else:  # timeline_delete
+            # Named, so a click in one window cannot delete the show another
+            # window has just opened.
+            if looks.clean_name(msg.get("name")).lower() != show["name"].lower():
+                return {"ok": False, "error": "Another show was opened. Nothing deleted."}
+            state.timelines.remove(show)
+            if not state.timelines:
+                state.timelines.append(timeline.new_show("Show 1"))
+            target = state.timelines[0]
+        state.timeline_name = target["name"]
+        player.seek(0, time.monotonic(), target["length_ms"])
+    state.timeline_rev += 1
+    save_timelines()
+    return {"ok": True}
+
+
 async def blackout_universe(target: int) -> None:
     """Blackout one universe: audio, Looks, chasers and flashes stop, and
     that universe's channels go to 0.
@@ -4706,6 +5236,7 @@ async def blackout_universe(target: int) -> None:
         zeros.extend(state.take_raw_dmx_release())
         state.look_player.cancel()
         state.chaser_player.stop()
+        state.timeline_player.halt(time.monotonic())
         state.test_wave.start(0.0, {})
         state.flash.clear()
         for key in [key for key in state.manual_channels if key[0] == target]:
@@ -4738,6 +5269,68 @@ def note_ws_message_error(ws: Any, raw: str, exc: BaseException) -> bool:
     if len(stamps) <= 3 or len(stamps) % 10 == 0:
         print(f"[WS] Ignored a bad message ({type(exc).__name__}: {exc}): {raw[:120]!r}")
     return len(stamps) <= WS_ERROR_LIMIT
+
+
+async def production_command(msg):
+    action = msg.get("action")
+    if action == "compare":
+        settings = state.dj.settings()
+        settings["limit"] = min(settings["limit"], round(100 * auto_dj.unit(state.max_brightness)))
+        return {"frames": await asyncio.to_thread(production.compare, msg.get("samples"), settings, msg.get("bpm"))}
+    if action == "versions":
+        return {"keys": list(await asyncio.to_thread(production.versions, CONFIG_DIR))}
+    if action in ("list_version", "restore"):
+        shows = await asyncio.to_thread(production.read_version, CONFIG_DIR, msg.get("key"))
+        if action == "list_version":
+            return {"names": [s["name"] for s in shows]}
+        original = timeline.find(shows, msg.get("name"))
+        if not original or len(state.timelines) >= timeline.MAX_SHOWS:
+            raise ValueError("Show missing or timeline library full.")
+        if state.timeline_player.mode == "live" or state.timeline_player.state != "stopped":
+            raise ValueError("Stop playback and leave Live before restoring.")
+        # Restore a copy. The open show, its mixer and playhead stay untouched.
+        name = chasers.unique_name(state.timelines, original["name"][:29]+" restored")
+        restored = {**original, "name": name}
+        write_json_atomic(TIMELINES_FILE, {"current": state.timeline_name, "shows": state.timelines+[restored]})
+        state.timelines.append(restored)
+        state.library_revision += 1
+        return {"changed": True, "notice": "Restored as "+name+". Check its Look and Chaser references."}
+    if action in ("frame", "report"):
+        if msg.get("boot") != ENGINE_BOOT_ID or msg.get("rev") != state.timeline_rev:
+            raise ValueError("Show changed. Reopen rehearsal.")
+        show = current_timeline()
+        if action == "frame":
+            ms = msg.get("ms")
+            if type(ms) is not int or not 0 <= ms < show["length_ms"]:
+                raise ValueError("Outside the timeline.")
+            values = production.rehearsal_frame(show, state.looks, state.chasers, channel_kinds(state.fixtures),
+                                                chaser_wave_map, ms)
+            return {"values": values, "ms": ms}
+        levels = {c for fx in state.fixtures for c in master_channels_for_fixture(fx)}
+        return await asyncio.to_thread(production.inspect_show, show, state.looks, state.chasers, levels)
+    if action in ("plan", "patch"):
+        changes = production.patch_plan(state.fixtures, qlc.protected_map(), msg.get("compact") is True)
+        if action == "plan":
+            return {"changes": changes}
+        async with qlc.frame_lock:
+            current = production.patch_plan(state.fixtures, qlc.protected_map(), msg.get("compact") is True)
+            if not current or current != msg.get("changes") or msg.get("boot") != ENGINE_BOOT_ID:
+                raise ValueError("Patch changed. Calculate a new plan.")
+            if (state.audio_enabled or state.audio_resume_pending or state.timeline_player.state != "stopped"
+                    or state.timeline_player.mode == "live" or state.chaser_player.chaser or state.take.active
+                    or state.aim.mode != "off" or state.white_universes or state.flash or state.manual_channels):
+                raise ValueError("Stop playback, audio, Aim and overrides before changing the patch.")
+            fixtures = copy.deepcopy(state.fixtures)
+            for move in current:
+                fixtures[move["index"]]["start_addr"] = move["new"]
+            state.replace_fixtures(fixtures)
+            state.config_version += 1
+        return {"changed": True, "notice": "Patch applied in memory. Check your fixtures and saved cues before saving settings."}
+    if action == "limits":
+        async with qlc.frame_lock:
+            state.output_limits = production.OutputLimits(msg.get("settings"), state.fixtures)
+        return {"changed": True, "notice": "Session limits updated for future controller writes."}
+    raise ValueError("Unknown workspace command.")
 
 
 @app.websocket("/ws")
@@ -4893,6 +5486,29 @@ async def dashboard_ws(ws: WebSocket):
                     if isinstance(enabled, bool):
                         ui_hub.set_spectrum(ws, enabled)
 
+                elif mtype == "production":
+                    try:
+                        result = await production_command(msg)
+                    except (ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+                        result = {"error": str(exc) if isinstance(exc, ValueError) else "Unable to read or update this item."}
+                    await ws.send_text(json.dumps({"type":"production_result", "action":msg.get("action"),
+                                                   "request":msg.get("request"), **result}))
+                    if result.get("changed"):
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "dj_record":
+                    try:
+                        await recording_command(msg)
+                    except (ValueError, OSError) as exc:
+                        error = str(exc) if isinstance(exc, ValueError) else "Write failed. Take retained."
+                        await ws.send_text(json.dumps({"type": "dj_record_error", "error": error}))
+                    else:
+                        await ui_hub.broadcast(get_full_snapshot())
+
+                elif mtype == "set_auto_dj":
+                    configure_auto_dj(msg, time.monotonic())
+                    await ui_hub.broadcast(get_full_snapshot())
+
                 elif mtype == "set_ml":
                     apply_ml_settings(msg)
                     await ui_hub.broadcast(get_full_snapshot())
@@ -5028,6 +5644,7 @@ async def dashboard_ws(ws: WebSocket):
                         zeros.extend(state.take_raw_dmx_release())
                         state.look_player.cancel()
                         state.chaser_player.stop()
+                        state.timeline_player.halt(time.monotonic())
                         state.test_wave.start(0.0, {})
                         state.flash.clear()
                         state.manual_channels.clear()
@@ -5257,6 +5874,15 @@ async def dashboard_ws(ws: WebSocket):
                     if result.get("ok"):
                         await ui_hub.broadcast(get_full_snapshot())
 
+                elif mtype in TIMELINE_MESSAGES:
+                    result = await handle_timeline_message(mtype, msg)
+                    if not result["ok"]:
+                        await ws.send_text(json.dumps({
+                            "type": "timeline_result", "action": mtype, **result, **timeline_payload(),
+                        }))
+                    elif not result.get("quiet"):
+                        await ui_hub.broadcast({"type": "timeline", **timeline_payload()})
+
                 elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):
                     result = await handle_look_message(mtype, msg)
                     await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
@@ -5353,7 +5979,11 @@ def main() -> None:
         port = int(args.port or srv_cfg["port"])
     config = uvicorn.Config(
         app,
-        host=host,
+        host=host if ENGINE_MODE or access.tls_options() else "127.0.0.1",
+        **({} if ENGINE_MODE else access.tls_options()),
+        ws_max_size=access.MAX_WS,
+        ws_max_queue=16,
+        proxy_headers=False,
         port=port,
         log_level="warning",
         # Browser dashboard sockets can sleep/close without a close frame.

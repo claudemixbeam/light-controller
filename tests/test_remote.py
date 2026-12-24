@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import access
 import app
 import webstatic
 
@@ -35,8 +36,10 @@ def call(scope, key="123456"):
 
 
 def http(client, query=b"", cookie=None):
-    headers = [(b"cookie", cookie.encode())] if cookie else []
-    return {"type": "http", "client": (client, 5000), "query_string": query, "headers": headers,
+    headers = [(b"host", b"127.0.0.1:8000")]
+    if cookie:
+        headers.append((b"cookie", cookie.encode()))
+    return {"type": "http", "scheme": "https", "client": (client, 5000), "query_string": query, "headers": headers,
             "method": "GET", "path": "/remote"}
 
 
@@ -47,11 +50,18 @@ class GateTests(unittest.TestCase):
     def test_other_devices_need_the_key(self):
         self.assertEqual(call(http("192.168.1.20"))[0]["status"], 403)
         self.assertEqual(call(http("192.168.1.20", b"key=999999"))[0]["status"], 403)
-        ok = call(http("192.168.1.20", b"key=123456"))
-        self.assertEqual(ok[0]["status"], 200)
-        cookies = [v for k, v in ok[0]["headers"] if k == b"set-cookie"]
-        self.assertTrue(cookies and cookies[0].startswith(b"lc_remote=123456"))
-        self.assertEqual(call(http("192.168.1.20", cookie="a=1; lc_remote=123456"))[0]["status"], 200)
+        ticket = access.pairings.issue("123456")
+        scope = http("192.168.1.20", f"key={ticket}".encode())
+        self.assertEqual(call(dict(scope, scheme="http"))[0]["status"], 403)
+        ok = call(scope)
+        self.assertEqual(ok[0]["status"], 303)
+        self.assertEqual(dict(ok[0]["headers"])[b"location"], b"/remote")
+        cookie = dict(ok[0]["headers"])[b"set-cookie"].decode()
+        for flag in ("Secure", "HttpOnly", "SameSite=strict"):
+            self.assertIn(flag, cookie)
+        self.assertNotIn(ticket, cookie)
+        self.assertEqual(call(scope)[0]["status"], 403)
+        self.assertEqual(call(http("192.168.1.20", cookie=cookie.split(";")[0]))[0]["status"], 200)
 
     def test_tunnel_on_this_computer_needs_the_key(self):
         def tunnel(headers):
@@ -64,15 +74,17 @@ class GateTests(unittest.TestCase):
         self.assertEqual(call(tunnel([(b"host", b"127.0.0.1:8000"),
                                       (b"x-forwarded-for", b"203.0.113.9")]))[0]["status"], 403)
         ok = tunnel([(b"host", b"abc.opentunnel.xyz"), (b"cookie", b"lc_remote=123456")])
-        self.assertEqual(call(ok)[0]["status"], 200)
+        self.assertEqual(call(ok)[0]["status"], 403)
 
     def test_no_key_refuses_everyone_else(self):
         self.assertEqual(call(http("192.168.1.20", b"key="), key="")[0]["status"], 403)
 
     def test_websocket_without_key_is_closed(self):
-        ws = {"type": "websocket", "client": ("10.0.0.5", 1), "query_string": b"", "headers": []}
+        ws = {"type": "websocket", "client": ("10.0.0.5", 1), "query_string": b"", "path": "/ws", "scheme": "wss",
+              "headers": [(b"host", b"pc:8000"), (b"origin", b"https://pc:8000")]}
         self.assertEqual(call(ws)[0]["type"], "websocket.close")
-        ws["headers"] = [(b"cookie", b"lc_remote=123456")]
+        session = access.pairings.redeem("123456", access.pairings.issue("123456"))
+        ws["headers"].append((b"cookie", f"lc_remote={session}".encode()))
         self.assertEqual(call(ws)[0]["type"], "websocket.accept")
 
 
@@ -93,21 +105,22 @@ class GateRateLimitTests(unittest.TestCase):
         asyncio.run(self.gate(scope, receive, send))
         return sent[0]["status"]
 
-    def test_guessing_locks_every_key_out_for_a_while(self):
-        for n in range(webstatic.RemoteKeyGate.FAIL_LIMIT):
-            self.assertEqual(self.status(http("203.0.113.9", f"key={n:06d}".encode())), 403)
-        # Locked: even the right key is refused, so a guess cannot be confirmed.
-        self.assertEqual(self.status(http("203.0.113.9", b"key=123456")), 403)
-        self.assertEqual(self.status(http("192.168.1.20", cookie="lc_remote=123456")), 403)
-        # This computer is never locked out.
-        self.assertEqual(self.status(http("127.0.0.1")), 200)
-        self.now[0] += webstatic.RemoteKeyGate.FAIL_WINDOW_SEC + 1
-        self.assertEqual(self.status(http("192.168.1.20", b"key=123456")), 200)
-
-    def test_one_stale_cookie_retrying_does_not_lock(self):
-        for _ in range(100):
-            self.assertEqual(self.status(http("192.168.1.30", cookie="lc_remote=654321")), 403)
-        self.assertEqual(self.status(http("192.168.1.20", cookie="lc_remote=123456")), 200)
+    def test_attempts_do_not_lock_other_phones_or_active_sessions(self):
+        self.gate.pairings = access.Pairings(lambda: self.now[0])
+        store = self.gate.pairings
+        session = store.redeem("123456", store.issue("123456"))
+        phone = "192.168.1.20"
+        ticket = store.issue("123456")
+        for n in range(self.gate.FAIL_LIMIT):
+            self.assertEqual(self.status(http(phone, f"key={n}".encode())), 403)
+        self.assertEqual(self.status(http(phone, f"key={ticket}".encode())), 403)
+        self.assertEqual(self.status(http(phone, cookie=f"lc_remote={session}")), 200)
+        self.assertEqual(self.status(http("192.168.1.21", f"key={ticket}".encode())), 303)
+        ticket = store.issue("123456")
+        self.now[0] += access.PAIR_SECONDS + 1
+        self.assertIsNone(store.redeem("123456", ticket))
+        self.now[0] += access.SESSION_SECONDS
+        self.assertFalse(store.valid("123456", session))
 
 
 class RemoteSettingTests(unittest.TestCase):
@@ -118,12 +131,15 @@ class RemoteSettingTests(unittest.TestCase):
                 mock.patch.object(app, "remote_ips", lambda: ["192.168.1.9"]):
             info = app.set_remote_access(True)
             self.assertTrue(info["lan"])
-            self.assertRegex(info["key"], r"^\d{6}$")
-            self.assertEqual(info["urls"], [f"http://192.168.1.9:8000/remote?key={info['key']}"])
+            self.assertRegex(info["key"], r"^[A-Za-z0-9_-]{32}$")
+            self.assertEqual(info["urls"], [f"https://192.168.1.9:8000/remote?key={info['key']}"])
             again = app.set_remote_access(True)
             self.assertEqual(again["key"], info["key"])
             off = app.set_remote_access(False)
             self.assertFalse(off["lan"])
+            self.assertFalse(off["key"])
+            self.assertNotEqual(app.set_remote_access(True)["key"], info["key"])
+            app.set_remote_access(False)
             self.assertEqual(off["urls"], [])
             self.assertEqual(app.state.config["server"]["host"], "127.0.0.1")
 
@@ -143,7 +159,7 @@ class RemoteSettingTests(unittest.TestCase):
     def test_qr_code_for_tunnel_origin(self):
         self.assertEqual(app.remote_origin_url("https://abc.opentunnel.xyz", "654321"),
                          "https://abc.opentunnel.xyz/remote?key=654321")
-        self.assertEqual(app.remote_origin_url("http://pc.local:8000/", "1"), "http://pc.local:8000/remote?key=1")
+        self.assertIsNone(app.remote_origin_url("http://pc.local:8000/", "1"))
         for bad in ("javascript:alert(1)", "https://a.b/evil", "https://u:p@a.b", "https://a.b?x=1",
                     "ftp://a.b", "https://", "https://a.b:99999"):
             self.assertIsNone(app.remote_origin_url(bad, "654321"), bad)

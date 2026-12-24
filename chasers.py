@@ -42,7 +42,8 @@ MAX_CHANNEL = looks.MAX_CHANNEL
 BEAT_CHOICES = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
 ORDERS = ("loop", "bounce", "random", "once")
 SYNCS = ("music", "bpm")
-PATTERNS = ("chase", "fill", "alternate", "split", "random", "colours", "rotate")
+MOTION_PATTERNS = ("circle", "figure8", "spiral", "pendulum")
+PATTERNS = ("chase", "fill", "alternate", "split", "random", "colours", "rotate", "gradient", *MOTION_PATTERNS)
 DIRECTIONS = ("ltr", "rtl", "out", "in")
 SETTING_KEYS = ("name", "beats", "fade", "order", "sync", "bpm", "wave", "wave_ms")
 MIN_BPM = 20.0
@@ -278,6 +279,37 @@ def order_slots(fixtures: list[dict[str, Any]], direction: str) -> list[list[dic
     return slots
 
 
+def motion_steps(fixtures, pattern, direction, home, size=16, spread=360):
+    """A cycle of axis-only steps. Leave intensity, shutter and colour alone."""
+    movers = [fx for fx in fixtures if fixture_profiles.get(fx.get("mode")).moving]
+    slots = order_slots(movers, direction)
+    if not slots:
+        return []
+    heads = []
+    for index, slot in enumerate(slots):
+        for fx in slot:
+            channels = set(fixture_profiles.motion_channels(fx))
+            heads.append((fx, channels, home(fx) or (128, 140), math.radians(spread) * index / len(slots)))
+    steps = []
+    for i in range(32):
+        channels = {}
+        for fx, axes, (pan, tilt), offset in heads:
+            angle = math.tau * i / 32 + offset
+            x, y = math.sin(angle), math.cos(angle)
+            if pattern == "figure8":
+                y = math.sin(2 * angle)
+            elif pattern == "pendulum":
+                y = 0.5 * x * x
+            elif pattern == "spiral":
+                radius = (1 - math.cos(angle)) / 2
+                x, y = radius * math.sin(2 * angle), radius * math.cos(2 * angle)
+            values = (0, 0, 0, 0, 0, (pan + x * size) / 255, (tilt + y * size) / 255)
+            channels.update((ch, v) for ch, v in fixture_profiles.render(fx, values)
+                            if ch in axes and 1 <= ch <= MAX_CHANNEL)
+        steps.append({"label": f"{pattern} {i + 1}", "channels": channels})
+    return steps
+
+
 def make_steps(
     fixtures: list[dict[str, Any]],
     pattern: str,
@@ -327,6 +359,17 @@ def make_steps(
     elif pattern == "colours":
         for c, colour in enumerate(colours):
             steps.append(step(f"Colour {c + 1}", [colour] * n))
+    elif pattern == "gradient":
+        def blend(phase):
+            a = int(phase)
+            t = phase - a
+            left, right = colours[a % len(colours)], colours[(a + 1) % len(colours)]
+            return tuple(round(x + (y - x) * t) for x, y in zip(left, right))
+
+        for s in range(16):
+            steps.append(step(f"Gradient {s + 1}", [
+                blend((i / n + s / 16) * len(colours)) for i in range(n)
+            ]))
     elif pattern == "rotate":
         m = len(colours)
         for s in range(max(m, 2) if m > 1 else 1):
@@ -452,6 +495,25 @@ class ChaserPlayer:
         if not chaser or not chaser["steps"]:
             return {}
         self._advance(now, clock, offset, tapped)
+        return self._render()
+
+    def at(
+        self,
+        chaser: dict[str, Any],
+        pos: float,
+        step_sec: float,
+        seed: int = 1,
+        wave_map: dict[int, float] | None = None,
+    ) -> dict[int, int]:
+        """Values of ``chaser`` at a point of its run (in steps), with no
+        clock: the Timeline asks for whatever is under its playhead."""
+        self.chaser, self.pos, self._step_sec, self._seed = chaser, pos, step_sec, seed
+        self._from = {}
+        self.wave_map = wave_map or {}
+        return self._render()
+
+    def _render(self) -> dict[int, int]:
+        chaser = self.chaser or {}
         n = len(chaser["steps"])
         order = chaser.get("order", "loop")
         self.index = sequence_index(max(0, int(math.floor(self.pos))), n, order, self._seed)

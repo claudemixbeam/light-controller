@@ -275,6 +275,7 @@ class WindowApiTests(unittest.TestCase):
         return fake, popup
 
     def test_open_popout_creates_one_native_window_and_reuses_it(self):
+        self.assertFalse(self.api.open_popout("http://127.0.0.1:8123/?popout=stage")["ok"])
         fake, popup = self._fake_webview()
         url = "http://127.0.0.1:8000/?popout=stage#stage"
         with mock.patch.dict(sys.modules, {"webview": fake}):

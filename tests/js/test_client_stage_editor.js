@@ -26,6 +26,30 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
+// No GPU required. The mixer must see cleared textures for empty beam passes.
+{
+  const calls = [];
+  const uniform = {value:{set(){}}};
+  const stage = {
+    renderer:{setRenderTarget(){},setClearColor(){},render(scene){calls.push(scene);},clear(){calls.push("clear");}},
+    camera:{updateMatrixWorld(){},getWorldDirection(){}},
+    shared:{u:{uEye:uniform,uNearFar:uniform,uPixel:uniform}},
+    beamRT:{width:4,height:4},washRT:{width:2,height:2},picRT:{},
+    scene:"room",beamScene:"heads",washScene:"wash",
+    beams:{children:[{visible:true}]},washes:{children:[{visible:false}]},
+    mix:{material:{uniforms:{uEncode:{}}},render(){}}
+  };
+  const draw = new Function("stage3d","stage3dReal","stage3dFinish","STAGE3D_CLEAR",
+    extractFunction("stage3dRender")+";return stage3dRender;")(stage,()=>false,()=>{},0);
+  draw();
+  assert.deepStrictEqual(calls, ["room","heads","clear"]);
+  calls.length=0;
+  stage.beams.children.length=0;
+  stage.washes.children[0].visible=true;
+  draw();
+  assert.deepStrictEqual(calls, ["room","clear","wash"]);
+}
+
 function extractConst(name) {
   const start = html.indexOf(`const ${name} = {`);
   if (start < 0) throw new Error(`const ${name} not found`);
@@ -486,6 +510,33 @@ test("patch order runs back bar first, left to right", () => {
   ];
   assert.deepStrictEqual(env.seOrderLR(state.fixtures).map((f) => f.id), ["b1", "b2", "f2"]);
   state.fixtures = [];
+});
+
+test("house light stays between 0 and 1, is kept, and 0 means dark", () => {
+  const kept = {};
+  const stage3d = { house: 0.15 };
+  const set = new Function("stage3d", "localStorage", "requestStageDraw", "aimClamp", `
+    const STAGE3D_HOUSE_KEY = "k"; ${extractFunction("stage3dSetHouse")} return stage3dSetHouse;
+  `)(stage3d, { setItem: (k, v) => { kept[k] = v; } }, () => {}, env.aimClamp);
+  for (const [value, want] of [["40", 0.4], [0, 0], [250, 1], [-5, 0]]) {
+    set(value);
+    assert.strictEqual(stage3d.house, want);
+    assert.strictEqual(kept.k, String(want));
+  }
+});
+
+test("the front view shows the stage from inside the hall", () => {
+  const spec = new Function("seRoom", "stage3dHallFloorY", "stage3dPodium", `
+    ${extractFunction("stage3dViewSpec")} return stage3dViewSpec;
+  `)(env.seRoom, env.stage3dHallFloorY, env.stage3dPodium);
+  const box = env.stage3dRoomBox();
+  const deck = env.stage3dDeckRect();
+  const { pos, target } = spec("front");
+  assert.ok(pos[2] > deck.z1 && pos[2] < box.z1 && pos[1] < box.y1, "camera in the hall");
+  // The front edge of the stage fits a 50 degree, 16:10 picture.
+  const wide = Math.tan((25 * Math.PI) / 180) * 1.6 * Math.hypot(pos[1], pos[2] - deck.z1);
+  assert.ok(wide > deck.x1, `stage edge ${deck.x1} inside ${wide}`);
+  assert.ok(target[2] > deck.z0 && target[2] < deck.z1, "looks at the stage");
 });
 
 console.log(`\n${passed} passed`);

@@ -31,6 +31,7 @@ import websockets
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 
+import access
 import webstatic
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -84,11 +85,47 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Light Controller web", lifespan=lifespan)
-# Phone remote: devices other than this computer need server.remote_key
-# (read at start; changing it restarts the web server).
-REMOTE_KEY = ""
 SERVING_HOST = "127.0.0.1"
-app.add_middleware(webstatic.RemoteKeyGate, get_key=lambda: REMOTE_KEY)
+SERVING_PORT = 8000
+
+
+def serving_key():
+    # The engine atomically replaces config.json on rotation. Cache the
+    # parsed settings only while that file is unchanged.
+    try:
+        stat = CONFIG_FILE.stat()
+    except OSError:
+        return ""
+    stamp = (CONFIG_FILE, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    if stamp != getattr(serving_key, "stamp", None):
+        serving_key.key = webstatic.active_key(read_server_config(CONFIG_FILE))
+        serving_key.stamp = stamp
+    return serving_key.key
+
+
+app.add_middleware(webstatic.RemoteKeyGate, get_key=serving_key)
+app.add_middleware(access.Limits)
+
+
+def pairing_info():
+    # Tickets belong to the public listener, never the private engine.
+    from universe_io import local_ipv4_addresses
+    ticket = access.pairings.issue(serving_key())
+    port = SERVING_PORT
+    urls = [f"https://{ip}:{port}/remote?key={ticket}" for ip in local_ipv4_addresses()
+            if not ip.startswith("127.")] if ticket else []
+    return {"lan": bool(ticket), "key": ticket, "urls": urls, "tls": bool(access.tls_options()),
+            "qr": webstatic.remote_qr_available()}
+
+
+@app.get("/api/remote_pairing")
+async def pairing():
+    return JSONResponse(pairing_info(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/remote_qr.svg")
+async def pairing_image(i: int = 0, origin: str = ""):
+    return webstatic.qr_response(pairing_info(), i, origin)
 
 
 @app.get("/remote")
@@ -122,7 +159,7 @@ async def web_status():
         "web": True, "engine": engine, "supervised": SUPERVISED,
         # What this server started with (the phone remote needs a restart
         # to follow a changed setting).
-        "remote": {"lan": SERVING_HOST in ("0.0.0.0", "::", ""), "key": REMOTE_KEY},
+        "remote": {"lan": SERVING_HOST in ("0.0.0.0", "::", "")},
     })
 
 
@@ -180,7 +217,7 @@ async def proxy_api(rest: str, request: Request):
     if request.url.query:
         path += "?" + request.url.query
     body = await request.body()
-    headers = {}
+    headers = {"Origin": f"http://127.0.0.1:{ENGINE_PORT}"}
     if "content-type" in request.headers:
         headers["Content-Type"] = request.headers["content-type"]
     try:
@@ -192,7 +229,7 @@ async def proxy_api(rest: str, request: Request):
             {"ok": False, "error": "DMX engine is restarting; try again in a moment."},
             status_code=503,
         )
-    return Response(data, status_code=status, media_type=ctype)
+    return Response(data, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
 @app.websocket("/ws")
@@ -205,6 +242,7 @@ async def proxy_ws(ws: WebSocket) -> None:
     then dropped (the engine sends a full snapshot when it is back).
     """
     await ws.accept()
+    phone_key = ws.scope.get("phone_key")
     upstream: Any = None
     closed = asyncio.Event()
     pending: collections.deque[tuple[float, str]] = collections.deque(maxlen=PENDING_MAX)
@@ -215,7 +253,14 @@ async def proxy_ws(ws: WebSocket) -> None:
                 text = await ws.receive_text()
                 target = upstream
                 if target is None:
-                    pending.append((time.monotonic(), text))
+                    # Never replay outputs or transport commands after an outage.
+                    if not phone_key and len(text) <= 2048:
+                        try:
+                            subscription = json.loads(text)
+                        except (ValueError, RecursionError):
+                            continue
+                        if isinstance(subscription, dict) and subscription.get("type") == "set_spectrum":
+                            pending.append((time.monotonic(), text))
                     continue
                 try:
                     await target.send(text)
@@ -235,8 +280,12 @@ async def proxy_ws(ws: WebSocket) -> None:
             try:
                 if not await engine_listening():
                     raise ConnectionRefusedError("engine is not listening")
+                headers = None
+                if phone_key:
+                    headers = {"X-LC-Role": "phone", "Cookie": f"{webstatic.REMOTE_COOKIE}={phone_key}"}
                 upstream = await websockets.connect(
-                    engine_ws_url(), max_size=None, ping_interval=None, open_timeout=3
+                    engine_ws_url(), max_size=None, ping_interval=None, open_timeout=3,
+                    origin=f"http://127.0.0.1:{ENGINE_PORT}", additional_headers=headers,
                 )
             except (OSError, asyncio.TimeoutError, websockets.WebSocketException):
                 upstream = None
@@ -282,7 +331,7 @@ async def proxy_ws(ws: WebSocket) -> None:
 
 
 def main() -> None:
-    global ENGINE_PORT, WEB_SERVER, REMOTE_KEY, SERVING_HOST
+    global ENGINE_PORT, WEB_SERVER, SERVING_HOST, SERVING_PORT
     parser = argparse.ArgumentParser(description="Light Controller web server")
     parser.add_argument("--port", type=int, default=None, help="web UI port (default server.port)")
     parser.add_argument("--engine-port", type=int, default=None, help="engine port (default server.engine_port)")
@@ -290,17 +339,22 @@ def main() -> None:
     args = parser.parse_args()
     srv = read_server_config()
     ENGINE_PORT = int(args.engine_port or srv["engine_port"])
-    REMOTE_KEY = str(srv.get("remote_key") or "")
-    host = str(srv["host"])
+    tls = access.tls_options()
+    scheme = "https" if tls else "http"
+    host = str(srv["host"]) if tls else "127.0.0.1"
     SERVING_HOST = host
-    port = int(args.port or srv["port"])
+    SERVING_PORT = port = int(args.port or srv["port"])
     if srv.get("open_browser", True) and not args.no_browser and not os.environ.get("LC_NO_BROWSER"):
         local = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-        threading.Timer(1.0, lambda: webbrowser.open(f"http://{local}:{port}")).start()
-    print(f"[Web] Dashboard on http://{host}:{port} (engine on port {ENGINE_PORT})")
+        threading.Timer(1.0, lambda: webbrowser.open(f"{scheme}://{local}:{port}")).start()
+    print(f"[Web] Dashboard on {scheme}://{host}:{port} (engine on port {ENGINE_PORT})")
     config = uvicorn.Config(
         app,
         host=host,
+        **tls,
+        ws_max_size=access.MAX_WS,
+        ws_max_queue=16,
+        proxy_headers=False,
         port=port,
         log_level="warning",
         ws_ping_interval=None,

@@ -89,7 +89,7 @@ async function handleNavigation(request) {
       } catch (err) {}
       return response;
     }
-    return (await cache.match("/", { ignoreSearch: true })) || response;
+    return response;
   } catch (err) {
     return (await cache.match("/", { ignoreSearch: true })) || offlineResponse();
   }
@@ -125,11 +125,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/sw.js") return;
-  if (url.pathname.startsWith("/api/") || url.pathname === "/ws") return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_web/") ||
+      url.pathname === "/remote" || url.pathname === "/ws") return;
   if (request.headers.has("range")) return;
   if (request.headers.get("accept")?.includes("text/event-stream")) return;
 
-  if (request.mode === "navigate") {
+  if (request.mode === "navigate" && url.pathname === "/") {
     event.respondWith(handleNavigation(request).catch(() => offlineResponse()));
     return;
   }

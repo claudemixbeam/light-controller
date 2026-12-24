@@ -226,7 +226,7 @@ class SplitProcessTests(unittest.TestCase):
     def test_engine_restart_keeps_web_and_page_socket(self) -> None:
         async def scenario() -> None:
             url = f"ws://127.0.0.1:{self.web_port}/ws"
-            async with websockets.connect(url, max_size=None) as sock:
+            async with websockets.connect(url, origin=f"http://127.0.0.1:{self.web_port}", max_size=None) as sock:
                 await self.read_until(sock, lambda m: m.get("type") == "snapshot")
                 self.engine.terminate()
                 self.engine.wait(timeout=10)
@@ -245,7 +245,7 @@ class SplitProcessTests(unittest.TestCase):
     def test_web_restart_keeps_engine_running(self) -> None:
         async def scenario() -> None:
             url = f"ws://127.0.0.1:{self.engine_port}/ws"
-            async with websockets.connect(url, max_size=None) as sock:
+            async with websockets.connect(url, origin=f"http://127.0.0.1:{self.engine_port}", max_size=None) as sock:
                 await self.read_until(sock, lambda m: m.get("type") == "snapshot")
                 self.web.terminate()
                 self.web.wait(timeout=10)

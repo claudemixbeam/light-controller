@@ -17,6 +17,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+import showfiles
 import fixture_profiles  # stdlib-only, no app imports
 
 MAX_NODES = 128
@@ -2488,6 +2489,7 @@ def save_graph_file(path: str | os.PathLike[str], graph: dict[str, Any]) -> None
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
+    showfiles.backup(target)
     os.replace(temporary, target)
 
 

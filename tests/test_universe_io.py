@@ -200,13 +200,17 @@ class RoutingTests(unittest.TestCase):
 
     def test_input_packets_pick_their_universe_and_skip_own(self):
         router = self.make(
-            u1={"output": {"plugin": "none"}, "input": {"plugin": "artnet", "universe": 3}},
-            u2={"input": {"plugin": "sacn", "universe": 12}},
+            u1={"output": {"plugin": "none"}, "input": {"plugin": "artnet", "sender": "10.0.0.7", "universe": 3}},
+            u2={"input": {"plugin": "sacn", "sender": "10.0.0.8", "universe": 12}},
         )
         router.handle_artnet(dmx_output.build_artnet_dmx(3, 1, bytes([9, 8])), ("10.0.0.7", 6454))
         router.handle_artnet(dmx_output.build_artnet_dmx(4, 1, bytes([1])), ("10.0.0.7", 6454))
         self.assertEqual(router.input_frame(1)[:2], bytes([9, 8]))
         other = dmx_output.build_sacn_data(12, 1, bytes([77]), b"x" * 16)
+        router.handle_sacn(other, ("10.0.0.9", 5568))
+        self.assertEqual(router.input_frame(2)[0], 0)
+        router.handle_artnet(dmx_output.build_artnet_dmx(3, 1, bytes([99, 88])), ("10.0.0.9", 6454))
+        self.assertEqual(router.input_frame(1)[:2], bytes([9, 8]))
         router.handle_sacn(other, ("10.0.0.8", 5568))
         self.assertEqual(router.input_frame(2)[0], 77)
         own = dmx_output.build_sacn_data(12, 2, bytes([1]), router.cid)

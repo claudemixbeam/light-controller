@@ -30,3 +30,8 @@ dist/
 
 # Built-in Chasers the user makes (created on first save)
 config/chasers.json
+
+# Timeline shows the user makes (created on first edit)
+config/timelines.json
+
+config/backups/

@@ -110,16 +110,15 @@ class Bar:
 
 def fetch_panns() -> bool:
     print("\nPANNs weights:")
-    if audio_ml.panns_ready():
-        print(f"  already in {audio_ml.PANNS_DATA_DIR}")
-        return True
 
     def source(url: str) -> None:
         host = url.split("/")[2]
         print(f"  from {host} -> {audio_ml.PANNS_CHECKPOINT}")
 
     try:
-        audio_ml.fetch_panns(on_bytes=Bar(), on_source=source)
+        if not audio_ml.panns_ready():
+            audio_ml.fetch_panns(on_bytes=Bar(), on_source=source)
+        audio_ml.verify_panns()
     except KeyboardInterrupt:
         print("\n  Paused. Run python setup_ml.py again to resume.")
         return False

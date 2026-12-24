@@ -650,8 +650,9 @@ class _FramelessWindow:
 class WindowApi(_FramelessWindow):
     """Exposed to the main page as ``window.pywebview.api``."""
 
-    def __init__(self) -> None:
+    def __init__(self, dashboard="http://127.0.0.1:8000") -> None:
         super().__init__()
+        self._dashboard = dashboard
         self._popout = None
         self._popout_opening = False
         self._main_closed = False
@@ -741,7 +742,8 @@ class WindowApi(_FramelessWindow):
         if self._window is None:
             return {"ok": False, "error": "The app window is not ready."}
         target = popout_url(url)
-        if target is None:
+        from urllib.parse import urlsplit
+        if target is None or urlsplit(target)[:2] != urlsplit(self._dashboard)[:2]:
             return {"ok": False, "error": "Only the local Stage page can float in its own window."}
         with self._popout_lock:
             if self._main_closed:

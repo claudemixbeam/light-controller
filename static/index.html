@@ -1321,6 +1321,42 @@
     .beat-wave-row .aud-check { margin: 0; }
     .beat-wave-row button { min-height: 24px; padding: 2px 10px; font-size: 11.5px; }
     .ml-card .ml-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .dj-card { display:grid; gap:10px; font-size:12px; }
+    .dj-card .aud-head { margin:0; flex-wrap:wrap; }
+    .dj-card button { padding:5px 12px; min-height:30px; }
+    .dj-card [aria-pressed=true] { background:#84decd; color:#092723; }
+    .dj-card #djLive[aria-pressed=true] { background:#ffc170; color:#30200d; }
+    .dj-status { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:10px; background:#10151e; border-radius:8px; }
+    #djReason { color:#bdc8da; flex:1 1 145px; }
+    .dj-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:12px; }
+    .dj-controls label { display:grid; gap:5px; min-width:0; }
+    .dj-controls input,.dj-controls select { width:100%; min-width:0; accent-color:#84decd; }
+    .dj-controls output { float:right; font-variant-numeric:tabular-nums; }
+    .dj-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+    .dj-actions input[type=text] { flex:1 1 140px; min-width:0; }
+    .dj-actions button:disabled { opacity:.48; }
+    #djVenue { max-width:160px; }
+    #showDialog :is(button,input,select):focus-visible,.dj-card :is(button,input,select):focus-visible { outline:2px solid #80decf; outline-offset:3px; }
+    #showBody .lab-nav { display:flex; gap:5px; flex-wrap:wrap; }
+    .lab-nav [aria-pressed=true] { color:#09251d; background:#8ee4d3; }
+    #labContent { display:grid; gap:12px; min-width:0; }
+    #labContent :is(select,input,button) { font-size:13px; border-radius:7px; }
+    #labContent select { max-width:100%; min-width:0; }
+    #labContent input[type=number] { width:80px; }
+    #labContent input[type=range] { flex:1 1 220px; accent-color:#80decf; }
+    #labContent p { margin:0; overflow-wrap:anywhere; }
+    .lab-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:8px; }
+    .lab-grid article { background:#101620; padding:12px; border-radius:8px; overflow-wrap:anywhere; }
+    .lab-grid strong,.lab-grid small { display:block; font-variant-numeric:tabular-nums; }
+    .lab-grid small { margin:6px 0; color:#bed0e4; }
+    .lab-grid meter { width:100%; accent-color:#80decf; }
+    #labReport { max-height:43vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.65 monospace; }
+    #labClock { color:#8ee4d3; font:600 16px monospace; }
+    #labStatus { color:#ffd098; font-size:13px; }
+    #djRecordStatus { color:#9edfcc; font-variant-numeric:tabular-nums; }
+    #djFeedback { color:#ffcf93; overflow-wrap:anywhere; }
+    #djFeedback:empty { display:none; }
+    body.layout-compact .dj-card { width:345px; }
     .aud .meter-box { background: transparent; border: 0; border-radius: 0; padding: 0; }
     .meter-peak { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fde68a; opacity: 0.8; }
     .aud-ctl input[type="range"] {
@@ -1474,6 +1510,201 @@
       .aim-controls { overflow: visible; }
       .eq-canvas-wrap { height: 160px; }
     }
+
+    /* TIMELINE-UI-START: Timeline tab */
+    .show-tools,.show-header,.show-line { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .show-tools { background:#12161e; padding:7px 10px; border-bottom:1px solid var(--border); }
+    .show-tools button,.show-tools select { font-size:12px; min-height:30px; max-width:170px; }
+    #showBody .health-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; }
+    .health-grid div { padding:12px; border-radius:8px; background:#101620; color:#b6c2d3; font-size:12px; }
+    .health-grid strong { display:block; color:#85ead1; margin-top:6px; font:600 17px monospace; }
+    #showBody .health-warn { color:#ffcd85; overflow-wrap:anywhere; }
+    #showHealth { max-width:none; white-space:normal; margin-right:auto; color:#9eafc5; font:12px monospace; }
+    #showDialog { color:var(--text); background:#11151c; border:1px solid #394354; border-radius:14px; width:min(820px,95vw); max-width:100vw; max-height:92vh; padding:0; box-shadow:0 24px 100px #000b; }
+    #showDialog::backdrop { background:#040810bd; }
+    #showDialog.perform { width:100vw; height:100dvh; max-height:100dvh; border:0; border-radius:0; }
+    .show-header { position:sticky; top:0; z-index:1; padding:14px 18px; background:#1b2230; border-bottom:1px solid #303a4b; }
+    #showStatus { flex:1; color:#bdd1e9; font-size:13px; }
+    #showBody { padding:18px; display:grid; gap:14px; }
+    #showBody section { padding:16px; background:#191f29; border:1px solid #303a4b; border-radius:10px; min-width:0; }
+    #showBody h3 { margin:0 0 12px; font-size:14px; }
+    #showBody p { color:#b6c2d3; font-size:13px; line-height:1.5; }
+    #showBody button,#showBody select,#showBody input:not([type=checkbox]) { min-height:36px; max-width:100%; }
+    #showBody label { display:inline-flex; align-items:center; gap:6px; font-size:13px; }
+    #showBody .show-line + .show-line { margin-top:8px; }
+    #showBody .show-line span { flex:1; overflow-wrap:anywhere; }
+    #showNotice:not(:empty) { position:sticky; bottom:0; background:#382d1e; color:#ffdb98; padding:12px 18px; }
+    #showDialog .show-go,.show-tools .show-go { background:#6ee7c2; color:#09251d; border-color:transparent; font-weight:750; }
+    #showDialog.perform button { min-height:52px; font-size:15px; padding:10px 18px; }
+    #showDialog.perform .show-go { min-width:160px; min-height:72px; font-size:21px; }
+    .show-pads { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr)); gap:10px; }
+    .show-pads button { text-align:left; overflow-wrap:anywhere; border-left:4px solid #7caaff; }
+    .show-pads button.chaser { border-left-color:#cb9afa; }
+    .show-pads small { display:block; color:#b1bed3; font-size:11px; margin-bottom:4px; }
+    #showBody button[data-pad][aria-pressed=true] { background:#153e38; border-color:#6ee7c2; }
+    #showDialog.perform .show-pads { grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr)); }
+    #showDialog.perform .show-pads label { display:grid; padding:10px; background:#10141b; border-radius:8px; }
+    #showDialog.perform .show-pads input { width:100%; }
+    #showDialog.perform #showBody { grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); align-items:start; }
+    #showDialog.perform .show-transport,#showDialog.perform .show-bank { grid-column:1/-1; }
+    #showDialog.perform .show-transport { background:#152b31; border-color:#30575f; }
+    #showDialog.perform .show-pads button[aria-pressed=true] { background:#145347; border-color:#74f5ce; }
+    #showDialog.perform .show-pads button[aria-pressed=true]::after { content:" • Playing"; color:#97ffda; }
+    #showDialog.perform #showMaster { width:min(270px,60vw); }
+    #showClock { color:#98f2d8; font:600 21px monospace; }
+    #showBody .show-meter { display:flex; align-items:end; gap:3px; height:40px; margin:12px 0; }
+    .show-meter i { background:#64cfbc; flex:1; max-width:18px; border-radius:2px; }
+    .show-meter i.over { background:#ffb374; }
+    #showWave { margin-left:var(--tl-head); width:calc(100% - var(--tl-head)); height:54px; background:#101d27; cursor:crosshair; }
+    .show-marker { position:absolute; top:0; bottom:0; border-left:1px dashed #ffc66e; }
+    .tl-headrow:has(.show-marker) { height:50px; }
+    .tl-ruler .show-marker { top:21px; bottom:auto; }
+    .show-marker b { padding:1px 4px; background:#ffc66e; color:#261908; font:11px system-ui; white-space:nowrap; }
+    @media(max-width:800px),(max-height:650px){
+      .show-tools,.tl-bar { flex-wrap:nowrap; overflow-x:auto; flex:none; }
+      .show-tools > *,.tl-bar > * { flex:none; white-space:nowrap; }
+    }
+
+    #tab-timeline { display: flex; padding: var(--gap); overflow: hidden; }
+    .tl { position: relative; --tl-head: 148px; --tl-row: 58px; --tl-go: #6ee7c2; flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; user-select: none; }
+    .tl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px 0; background: #17171b; border-bottom: 1px solid var(--border); }
+    .tl-bar > * { margin-bottom: 8px; }
+    .tl-bar button { min-height: 30px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; }
+    .tl-bar .icon { width: 17px; height: 17px; }
+    .tl-sep { width: 1px; height: 26px; background: #3a3a44; }
+    .tl-modes { display: inline-flex; border-radius: 7px; background: #222229; }
+    .tl-modes button { border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 750; letter-spacing: 0.03em; }
+    .tl-modes button[aria-checked="true"] { background: var(--tl-go); color: #0b1c06; }
+    .tl-modes button[data-mode="blind"][aria-checked="true"] { background: var(--amber); color: #221500; }
+    .tl-modes button[data-mode="live"][aria-checked="true"] { background: var(--rose); color: #fff; }
+    #tlPlayBtn.is-on { background: var(--tl-go); border-color: var(--tl-go); color: #0b1c06; }
+    #tlPlayBtn.is-held { border-color: var(--tl-go); color: var(--tl-go); }
+    .tl-bar button[aria-pressed="true"] { border-color: var(--tl-go); color: var(--tl-go); background: rgba(79,198,49,0.12); }
+    .tl-clock { font: 650 15px ui-monospace, Consolas, monospace; min-width: 84px; text-align: center; }
+    .tl-bar label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+    .tl-bar select, .tl-bar input { min-height: 28px; }
+    #tlShow { max-width: 150px; }
+    #tlBpm { width: 60px; }
+    .tl-tabs { margin: 0 0 0 auto; align-self: flex-end; display: flex; gap: 2px; }
+    .tl-tabs button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+    .tl-tabs button[aria-selected="true"] { background: var(--bg); color: var(--text); }
+    /* Floats, so a message never moves the tracks under the pointer. */
+    .tl-msg { position: absolute; left: 50%; bottom: 60px; z-index: 20; transform: translateX(-50%); max-width: 90%; padding: 6px 14px; border-radius: 7px; border: 1px solid #45454f; background: #222229; color: var(--text); font-size: 12px; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+    .tl-msg:empty { display: none; }
+    .tl-msg.is-err { border-color: rgba(244,63,94,0.6); color: #fecaca; }
+    .tl-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+    .tl-view[hidden] { display: none; }
+
+    /* Visible part of the show: drag an end to zoom, the middle to move */
+    .tl-range { position: relative; flex: 0 0 auto; height: 18px; margin: 0 14px; }
+    .tl-range::before { content: ""; position: absolute; left: -6px; right: -6px; top: 7px; height: 4px; border-radius: 2px; background: #202026; }
+    .tl-range-bar { position: absolute; top: 3px; bottom: 3px; min-width: 4px; cursor: grab; }
+    .tl-range-bar::before { content: ""; position: absolute; inset: 2px 0; background: #45454f; }
+    .tl-range-bar i { position: absolute; top: -1px; width: 14px; height: 14px; border-radius: 50%; background: #9d9da8; cursor: ew-resize; }
+    .tl-range-bar i:first-child { left: -7px; }
+    .tl-range-bar i:last-child { right: -7px; }
+
+    .tl-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--border); }
+    .tl-inner { position: relative; min-height: 100%; overflow: clip; }
+    .tl-headrow { position: sticky; top: 0; z-index: 6; display: flex; height: 32px; background: #141418; border-bottom: 1px solid var(--border); }
+    .tl-corner { flex: 0 0 var(--tl-head); display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: var(--muted); border-right: 1px solid #55555f; }
+    .tl-ruler { position: relative; flex: 1 1 auto; overflow: hidden; cursor: pointer; touch-action: none; }
+    .tl-tick { position: absolute; bottom: 0; height: 9px; width: 1px; background: #4a4a55; }
+    .tl-tick.is-major { height: 100%; background: #77777f; }
+    .tl-tick span { position: absolute; left: 5px; top: 4px; font: 11.5px ui-monospace, Consolas, monospace; color: #9a9aa5; white-space: nowrap; }
+    .tl-end { position: absolute; top: 0; bottom: 0; width: 13px; margin-left: -13px; border-radius: 3px 0 0 0; background: #a9a9b2; cursor: ew-resize; z-index: 2; }
+    .tl-over { position: absolute; left: var(--tl-head); right: 0; top: 0; bottom: 0; overflow: hidden; pointer-events: none; }
+    .tl-over .tl-line { position: absolute; top: 32px; bottom: 0; width: 1px; background: #25252b; }
+    .tl-over .tl-line.is-major { background: #45454e; }
+    .tl-past { position: absolute; top: 32px; bottom: 0; right: 0; background: rgba(0,0,0,0.42); border-left: 2px solid #a9a9b2; z-index: 3; }
+    .tl-headover { z-index: 7; }
+    .tl-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; will-change: transform; }
+    .tl-playhead::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 0; width: 2px; background: var(--tl-go); }
+    .tl-playhead::after { content: ""; position: absolute; left: -9px; top: 1px; width: 18px; height: 24px; background: var(--tl-go); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+
+    .tl-row { position: relative; display: flex; height: var(--tl-row); border-bottom: 1px solid #2c2c33; }
+    .tl-trackhead { position: relative; z-index: 4; flex: 0 0 var(--tl-head); display: flex; background: #131317; border-right: 1px solid #55555f; }
+    .tl-row.is-sel .tl-trackhead { background:#193332; box-shadow:inset 3px 0 var(--tl-go); }
+    .tl-row.is-sel .tl-lane { background-color:#6ee7c209; }
+    .tl-row:nth-child(even):not(.is-sel) .tl-lane { background-color:#a5c9ff05; }
+    #tl .tl-clock { background:#0b1017; border:1px solid #30404c; padding:5px 10px; border-radius:6px; color:#9af5da; }
+    #tl .tl-tabs button[aria-selected=true] { box-shadow:inset 0 -2px var(--tl-go); color:var(--tl-go); }
+    #tlTab-edit { max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .tl-tracknum { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 0 4px; font-size: 17px; font-weight: 600; color: #b9b9c2; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .tl-tracknum small { max-width: 100%; font-size: 12px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-row.is-sel .tl-tracknum { color: #fff; }
+    .tl-trackhead .tl-open { flex: 0 0 26px; border: 0; border-radius: 0; background: transparent; padding: 0; color: #71717c; font-size: 13px; }
+    .tl-trackhead .tl-open:hover, .tl-trackhead .tl-open:focus-visible { color: var(--text); }
+    .tl-trackbtns { flex: 0 0 32px; display: flex; flex-direction: column; border-left: 1px solid #2c2c33; }
+    .tl-trackbtns button { flex: 1 1 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #81818c; display: flex; align-items: center; justify-content: center; }
+    .tl-trackbtns button + button { border-top: 1px solid #2c2c33; }
+    .tl-trackbtns button:hover { color: var(--text); background: #26262d; }
+    .tl-trackbtns button[aria-pressed="true"] { color: var(--amber); }
+    .tl-lane { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; touch-action: none; z-index: 2; }
+    .tl-row.is-off .tl-clip { opacity: 0.32; }
+    .tl-row.is-locked .tl-lane { background: repeating-linear-gradient(135deg, transparent 0 9px, rgba(255,255,255,0.025) 9px 18px); }
+    .tl-addrow { padding: 8px; position: relative; z-index: 4; }
+    .tl-addrow button { min-height: 26px; padding: 2px 10px; font-size: 11.5px; }
+
+    .tl-clip { position: absolute; top: 1px; bottom: 1px; border: 2px solid var(--c); border-radius: 3px; background: color-mix(in srgb, var(--c) 26%, #000); overflow: hidden; cursor: grab; touch-action: none; }
+    .tl-clip-top { position: absolute; left: 0; right: 0; top: 0; height: 52%; background: var(--c); color: #0a0a0a; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; white-space: nowrap; }
+    .tl-clip-len { position: absolute; left: 0; right: 0; top: 52%; bottom: 0; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; white-space: nowrap; }
+    .tl-clip-top span, .tl-clip-len span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
+    .tl-clip-len span { text-shadow: 0 1px 2px #000; }
+    .tl-fade { position: absolute; left: 0; top: 52%; width: 100%; height: 48%; }
+    .tl-fade polyline { fill: none; stroke: #fff; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+    .tl-fade polygon { fill: var(--c); opacity: 0.6; }
+    .tl-notch { position: absolute; top: 0; width: 16px; height: 8px; margin-left: -8px; background: color-mix(in srgb, var(--c) 35%, #000); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+    .tl-clip.is-missing { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255,255,255,0.12) 6px 12px); }
+    .tl-clip.is-sel { outline: 2px solid #fff; outline-offset: -1px; z-index: 2; }
+    .tl-clip:focus-visible { outline: 2px solid var(--sky); outline-offset: -1px; }
+    .tl-clip.is-drag { opacity: 0.8; cursor: grabbing; z-index: 3; }
+    .tl-grip { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+    .tl-grip[data-grip="left"] { left: 0; }
+    .tl-grip[data-grip="right"] { right: 0; }
+    .tl-fadegrip { position: absolute; top: 52%; width: 12px; height: 12px; margin: -5px 0 0 -6px; border-radius: 50%; background: #fff; border: 2px solid #18181d; cursor: ew-resize; opacity: 0; }
+    .tl-clip.is-sel .tl-fadegrip, .tl-clip:hover .tl-fadegrip { opacity: 1; }
+    .tl.is-live .tl-grip, .tl.is-live .tl-fadegrip, .tl.is-live .tl-end, .tl-row.is-locked .tl-grip, .tl-row.is-locked .tl-fadegrip { display: none; }
+    .tl.is-live .tl-clip, .tl-row.is-locked .tl-clip { cursor: default; }
+
+    .tl-lib { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 6px 12px; padding: 8px 10px; border-top: 1px solid var(--border); background: #17171b; max-height: 112px; overflow-y: auto; font-size: 11.5px; color: var(--muted); }
+    .tl-lib-list { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
+    .tl-lib-title { flex: 0 0 auto; padding-top: 6px; }
+    .tl-chip { min-height: 28px; padding: 2px 10px 2px 8px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; touch-action: none; cursor: grab; max-width: 220px; }
+    .tl-chip i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+    .tl-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-chip small { color: var(--muted); font-weight: 500; }
+    .tl.is-live .tl-lib { display: none; }
+    .tl-ghost { position: fixed; z-index: 90; pointer-events: none; padding: 5px 10px; border-radius: 4px; background: var(--c); color: #0a0a0a; font-size: 12px; font-weight: 650; }
+
+    /* Mixer */
+    .tl-mixer { flex: 1 1 auto; display: flex; gap: 8px; padding: 12px; overflow: auto; }
+    .tl-strip { flex: 0 0 104px; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 230px; padding: 10px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+    .tl-strip h3 { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-strip input[type="range"] { flex: 1 1 auto; min-height: 90px; width: 26px; writing-mode: vertical-lr; direction: rtl; accent-color: var(--tl-go); }
+    .tl-strip output { font: 650 13px ui-monospace, Consolas, monospace; }
+    .tl-strip button { min-height: 28px; width: 100%; padding: 0; font-size: 11.5px; }
+    .tl-strip button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+    .tl-now { width: 100%; min-height: 20px; padding: 2px 5px; border-radius: 4px; font-size: 11px; font-weight: 600; text-align: center; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-now.is-on { background: var(--c); color: #0a0a0a; }
+
+    /* Edit: one track */
+    .tl-edit { flex: 1 1 auto; overflow: auto; padding: 14px; }
+    .tl-edit-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 12px; color: var(--muted); }
+    .tl-edit-form label { display: inline-flex; align-items: center; gap: 6px; }
+    .tl-edit table { border-collapse: collapse; margin-top: 14px; font-size: 12px; }
+    .tl-edit th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 8px; }
+    .tl-edit td { padding: 4px 8px; border-top: 1px solid var(--border); }
+    .tl-edit tr.is-sel td { background: rgba(79,198,49,0.09); }
+    .tl-edit td input[type="text"] { width: 98px; font-family: ui-monospace, Consolas, monospace; }
+    .tl-edit td input[type="color"] { width: 32px; height: 26px; padding: 2px; }
+    .tl-edit td select { max-width: 220px; }
+    @media (max-width: 719px) {
+      .tl { --tl-head: 84px; --tl-row: 54px; }
+      .tl-tabs button { padding: 0 9px; }
+      .tl-trackhead .tl-open { display: none; }
+    }
+    /* TIMELINE-UI-END */
 
     /* Scenes */
     #tab-scenes { display: flex; padding: var(--gap); overflow: hidden; }
@@ -1794,11 +2025,12 @@
     #stage3dCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
     #stage3dCanvas[hidden] { display: none; }
     .stage-wrap.is-3d #stageCanvas { visibility: hidden; }
-    .stage3d-haze { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 4px; }
-    .stage3d-haze input[type="range"] { width: 90px; }
+    .stage3d-haze { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); padding: 0 8px; border-radius: var(--radius); background: rgba(9, 9, 13, 0.72); min-height: 26px; }
+    .stage3d-haze input[type="range"] { width: 70px; }
     #stage3dBar { flex-wrap: wrap; right: 8px; pointer-events: none; }
     #stage3dBar > * { pointer-events: auto; }
-    .stage3d-real-row { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+    .stage3d-real-row { display: contents; }
+    .stage3d-real-row > * { pointer-events: auto; }
     .stage3d-real-row[hidden] { display: none; }
     #stage3dBar select { width: auto; padding: 3px 6px; font-size: 12px; }
     #stage3dRec[aria-pressed="true"] { border-color: #ef4444; color: #fca5a5; font-variant-numeric: tabular-nums; }
@@ -1811,7 +2043,6 @@
     @media (max-width: 700px) {
       #stage3dBar { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
       #stage3dBar > * { flex: none; }
-      .stage3d-real-row { flex-wrap: nowrap; width: auto; }
     }
     .stage3d-meter { left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
     .stage3d-tag[hidden], .stage3d-meter[hidden] { display: none; }
@@ -2740,6 +2971,15 @@
     <symbol id="i-io" viewBox="0 0 24 24"><path d="M3 8h13M12 4l4 4-4 4M21 16H8M12 12l-4 4 4 4"/></symbol>
     <symbol id="i-io-out" viewBox="0 0 24 24"><path d="M4 12h14M14 7l5 5-5 5"/><path d="M4 5v14"/></symbol>
     <symbol id="i-io-in" viewBox="0 0 24 24"><path d="M20 12H6M10 7l-5 5 5 5"/><path d="M20 5v14"/></symbol>
+    <symbol id="i-timeline" viewBox="0 0 24 24"><path d="M3 5h11v4H3zM9 10h12v4H9zM5 15h9v4H5z"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M4 20v-8a8 8 0 0 1 16 0v8h-5v-8a3 3 0 0 0-6 0v8H4ZM4 16h5M15 16h5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5L13 18l-3 3-4-4 3-3 6.5-6.5Z"/><path d="M14.5 6.5 17 4a4 4 0 0 1 3 3l-2.5 2.5"/></symbol>
     <symbol id="i-net" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
@@ -2857,6 +3097,9 @@
         <button id="tabBtn-scenes" class="tab" role="tab" aria-selected="false" aria-controls="tab-scenes" tabindex="-1" data-tab="scenes" onclick="activateTab('scenes')">
           <svg class="icon" aria-hidden="true"><use href="#i-scenes"></use></svg><span>Scenes</span>
         </button>
+        <button id="tabBtn-timeline" class="tab" role="tab" aria-selected="false" aria-controls="tab-timeline" tabindex="-1" data-tab="timeline" onclick="activateTab('timeline')">
+          <svg class="icon" aria-hidden="true"><use href="#i-timeline"></use></svg><span>Timeline</span>
+        </button>
         <button id="tabBtn-node" class="tab" role="tab" aria-selected="false" aria-controls="tab-node" tabindex="-1" data-tab="node" onclick="activateTab('node')">
           <svg class="icon" aria-hidden="true"><use href="#i-node"></use></svg><span>Nodes</span>
         </button>
@@ -2932,7 +3175,7 @@
               <canvas id="stage3dCanvas" aria-label="3D stage preview" hidden></canvas>
               <div id="stage3dBar" class="stage-edit-bar" role="group" aria-label="3D view" hidden>
                 <span class="stage-edit-group" role="group" aria-label="Camera">
-                  <button type="button" onclick="stage3dPickView('front')" title="From the back of the hall (or double-click empty space)">Front</button>
+                  <button type="button" onclick="stage3dPickView('front')" title="The whole stage from the front (or double-click empty space)">Front</button>
                   <button type="button" onclick="stage3dPickView('seat')" title="From a seat in the third row">Seat</button>
                   <button type="button" onclick="stage3dPickView('stage')" title="From the stage, looking out at the hall">Stage</button>
                   <button type="button" onclick="stage3dPickView('podium')" title="Close up on the podium">Podium</button>
@@ -2953,6 +3196,9 @@
                   title="Glow, drifting haze, light bouncing round the room and filmic colour. Turn off if the preview stutters.">Realistic</button>
                 <label class="stage3d-haze" title="How much haze the beams show in">Haze
                   <input id="stage3dHaze" type="range" min="5" max="100" value="55" oninput="stage3dSetHaze(this.value)" />
+                </label>
+                <label class="stage3d-haze" title="How much of the hall you see without stage light. It only changes this preview, never the real lights.">House light
+                  <input id="stage3dHouse" type="range" min="0" max="100" value="15" oninput="stage3dSetHouse(this.value)" />
                 </label>
                 <div id="stage3dRealRow" class="stage3d-real-row" hidden>
                   <label class="stage3d-haze" title="How bright the lights paint the room">Lamps
@@ -3385,6 +3631,68 @@
               </section>
             </div>
 
+            <section class="panel aud-card dj-card" aria-label="Auto DJ">
+              <header class="aud-head">
+                <h2>Auto DJ</h2>
+                <button id="djOff" aria-pressed="true" onclick="djSend('mode','off')">Off</button>
+                <button id="djPreview" aria-pressed="false" onclick="djSend('mode','preview')">Preview</button>
+                <button id="djLive" aria-pressed="false" onclick="djSend('mode','live')">Go live</button>
+              </header>
+              <div class="dj-status">
+                <strong id="djSection" aria-live="polite">Off</strong>
+                <span id="djReason">Preview estimates sections without changing lights.</span>
+                <span id="djEnergy" class="mono"></span>
+              </div>
+              <div class="dj-controls">
+                <label><span>Sensitivity <output id="djSensitivityText">50</output></span>
+                  <input id="djSensitivity" type="range" min="0" max="100" value="50" oninput="djLabel(this)" onchange="djSend('sensitivity',+this.value)">
+                </label>
+                <label><span>Intensity cap <output id="djLimitText">70%</output></span>
+                  <input id="djLimit" type="range" min="0" max="100" value="70" oninput="djLabel(this)" onchange="djSend('limit',+this.value)">
+                </label>
+                <label><span>Silence delay <output id="djDelayText">3 s</output></span>
+                  <input id="djDelay" type="range" min="1" max="15" value="3" oninput="djLabel(this)" onchange="djSend('delay',+this.value)">
+                </label>
+                <label>Silence look
+                  <select id="djFallback" onchange="djSend('fallback',this.value)"><option value="">Fade to dark</option></select>
+                </label>
+              </div>
+              <div class="dj-controls">
+                <label>Personality<select id="djPersonality" onchange="djSend('personality',this.value)">
+                  <option>Subtle</option><option selected>Balanced</option><option>Energetic</option><option>Festival</option>
+                </select></label>
+                <label><span>Movement <output id="djTravelText">80%</output></span>
+                  <input id="djTravel" type="range" min="0" max="100" value="80" oninput="djLabel(this)" onchange="djSend('travel',+this.value)">
+                </label>
+              </div>
+              <div class="dj-actions">
+                <label><input id="djAdaptive" type="checkbox" checked onchange="djSend('adaptive',this.checked)"> Adaptive sensitivity</label>
+                <label><input id="djSync" type="checkbox" checked onchange="djSend('sync',this.checked)"> Change on beat</label>
+                <button onclick="djRemember()">Remember settings</button>
+                <button onclick="djRecall()">Recall settings</button>
+              </div>
+              <div id="djEvidence" class="hint" title="Confidence measures stability of the estimate. Genre requires fresh classifier tags."></div>
+              <div class="dj-actions">
+                <input id="djVenue" list="djVenues" maxlength="40" type="text" aria-label="Venue name" placeholder="Venue name">
+                <datalist id="djVenues"></datalist>
+                <select id="djGenre" aria-label="Genre to teach"><option>EDM</option><option>Rock</option><option>Acoustic</option><option>Neutral</option></select>
+                <button onclick="djVenueAction('learn')" title="Remember the selected personality for this genre">Teach personality</button>
+                <button onclick="djVenueAction('load')">Use venue</button>
+                <button onclick="djVenueAction('off')">Clear active venue</button>
+              </div>
+              <div class="dj-actions">
+                <button id="djRecord" onclick="djRecord('start')" disabled>Record</button>
+                <button id="djStop" onclick="djRecord('stop')" disabled>Stop recording</button>
+                <span id="djRecordStatus">No take</span>
+              </div>
+              <div class="dj-actions">
+                <input id="djName" type="text" maxlength="40" placeholder="New timeline name" aria-label="New timeline name">
+                <button id="djSave" onclick="djRecord('save')" disabled>Save timeline</button>
+                <button id="djDiscard" onclick="djRecord('discard')" disabled>Discard</button>
+              </div>
+              <div id="djFeedback" role="status"></div>
+              <div class="hint">Live replaces the audio look and pauses Auto scenes. The cap applies to Auto DJ only. Record captures its channels at 10 Hz before overrides, up to 5 minutes. Save before restarting. Each 25.6 seconds uses one chaser slot.</div>
+            </section>
             <section class="panel aud-card ml-card">
               <header class="aud-head"><h2>Music analysis</h2></header>
               <div class="ml-grid">
@@ -3586,6 +3894,13 @@
                 <option value="random">Random light</option>
                 <option value="colours">Colour change (all)</option>
                 <option value="rotate">Colour roll</option>
+                <option value="gradient">Flowing gradient</option>
+                <optgroup label="Movement (save only)">
+                  <option value="circle">Circle</option>
+                  <option value="figure8">Figure eight</option>
+                  <option value="spiral">Spiral</option>
+                  <option value="pendulum">Pendulum</option>
+                </optgroup>
               </select>
             </label>
             <label class="cm-group">Direction
@@ -3621,10 +3936,16 @@
               </select>
             </label>
             <label class="cm-group">over <input id="chaseWaveMs" type="number" min="20" max="2000" step="10" value="300" aria-label="Wave time in ms"> ms</label>
+            <span id="motionSettings" hidden>
+              <label>Radius <input id="motionSize" type="number" min="1" max="48" value="16"> DMX</label>
+              <label>Phase spread <input id="motionSpread" type="number" min="0" max="360" value="360">°</label>
+              <small>32 steps around each head's focus (default 128/140). Movement only. Check travel before starting.</small>
+            </span>
             <span class="cm-go">
               <input id="chaseName" type="text" maxlength="40" placeholder="Name (optional)" aria-label="Chaser name"
                 onkeydown="if (event.key === 'Enter') chaseMake()">
-              <button id="chaseMakeBtn" onclick="chaseMake()" title="Make the chaser and start it">Make and go</button>
+              <button onclick="chaseMake(false)" title="Save a chaser without starting playback">Save only</button>
+              <button id="chaseMakeBtn" onclick="chaseMake(true)" title="Make the chaser and start it">Make and go</button>
               <button id="chaseEmptyBtn" onclick="chaseMakeEmpty()" title="An empty chaser you fill with your own Looks or snapshots">Empty</button>
             </span>
             <span id="chasersMsg" class="looks-msg" role="status" aria-live="polite"></span>
@@ -3647,6 +3968,73 @@
             <div class="empty-state">Waiting for QLC+ functions...</div>
           </div>
         </section>
+      </section>
+
+      <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabBtn-timeline" data-tab-panel="timeline" hidden>
+        <div id="tl" class="panel tl">
+          <div class="tl-bar" id="tlBar">
+            <div class="tl-modes" role="radiogroup" aria-label="Timeline mode">
+              <button role="radio" data-mode="edit" aria-checked="true" onclick="tlMode('edit')" title="Edit: change the show and see it on the lights">EDIT</button>
+              <button role="radio" data-mode="blind" aria-checked="false" aria-label="Blind" onclick="tlMode('blind')" title="Blind: change and play the show here only. Nothing goes to the lights.">BLIND</button>
+              <button role="radio" data-mode="live" aria-checked="false" onclick="tlMode('live')" title="Live: plays to the lights with editing locked. The Mixer still works.">LIVE</button>
+            </div>
+            <span class="tl-sep" aria-hidden="true"></span>
+            <button id="tlPlayBtn" onclick="tlCmd('toggle')" aria-label="Play" title="Play from the playhead, or pause and hold the lights (Space)"><svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg></button>
+            <button onclick="tlCmd('stop')" aria-label="Stop" title="Stop: the lights go back to the show. Press again to go to the start."><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg></button>
+            <span id="tlClock" class="tl-clock" aria-label="Playhead">00m00s00</span>
+            <span class="tl-sep" aria-hidden="true"></span>
+            <button id="tlLoopBtn" aria-pressed="false" aria-label="Loop" onclick="tlToggleLoop()" title="Loop: start again at the end marker (the grey handle on the ruler) (L)"><svg class="icon" aria-hidden="true"><use href="#i-loop"></use></svg></button>
+            <button id="tlSnapBtn" aria-pressed="true" aria-label="Snap" onclick="tlToggleSnap()" title="Snap to the grid, other clips and the playhead (S). Hold Alt to flip it for one drag."><svg class="icon" aria-hidden="true"><use href="#i-magnet"></use></svg></button>
+            <button id="tlUndoBtn" aria-label="Undo" onclick="tlUndo()" title="Undo (Ctrl+Z)" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg></button>
+            <button id="tlRedoBtn" aria-label="Redo" onclick="tlRedo()" title="Redo (Ctrl+Y)" disabled><svg class="icon" aria-hidden="true"><use href="#i-redo"></use></svg></button>
+            <span class="tl-sep" aria-hidden="true"></span>
+            <label>Show <select id="tlShow" onchange="tlShowPicked(this)"></select></label>
+            <label title="Tempo of this show. Sets the beat grid and the speed of chasers that follow the music.">BPM <input id="tlBpm" type="number" min="20" max="300" step="0.1" onchange="tlSetBpm(this.value)"></label>
+            <label>Grid <select id="tlGrid" onchange="tlSetGrid(this.value)"><option value="time">Time</option><option value="beats">Beats</option></select></label>
+            <div class="tl-tabs" role="tablist" aria-label="Timeline view">
+              <button id="tlTab-edit" role="tab" data-view="edit" aria-selected="false" aria-controls="tlView-edit" onclick="tlView('edit')">EDIT: Track 1</button>
+              <button id="tlTab-timeline" role="tab" data-view="timeline" aria-selected="true" aria-controls="tlView-timeline" onclick="tlView('timeline')">Timeline</button>
+              <button id="tlTab-mixer" role="tab" data-view="mixer" aria-selected="false" aria-controls="tlView-mixer" onclick="tlView('mixer')">Mixer</button>
+            </div>
+          </div>
+          <div class="show-tools">
+            <button onclick="showOpen('program')">Cue stack &amp; groups</button>
+            <button onclick="showOpen('sync')">Audio &amp; sync</button>
+            <button id="showMark" onclick="showMarker()">+ Marker</button>
+            <select id="showMarkers" aria-label="Jump to marker" onchange="if(this.value) tlSeek(+this.value); this.value=''"></select>
+            <button onclick="openStagePopout(true)">3D preview ↗</button>
+            <button onclick="openLab('rehearse')" title="Rehearsal and production tools · Alt+R">Rehearse</button>
+            <button id="showCheck" onclick="showOpen('check')">Check show</button>
+            <button id="showHealth" onclick="showOpen('check')" title="Open engine diagnostics and recovery">Engine status</button>
+            <button onclick="showOpen('search')">Find <kbd>Ctrl K</kbd></button>
+            <button class="show-go" onclick="showOpen('perform')">Perform</button>
+          </div>
+          <dialog id="showDialog" aria-labelledby="showTitle">
+            <div class="show-header">
+              <strong id="showTitle" tabindex="-1" autofocus></strong><span id="showStatus"></span>
+              <button onclick="triggerBlackoutAll()" class="danger">Blackout all</button>
+              <button onclick="document.getElementById('showDialog').close()">Close</button>
+            </div>
+            <div id="showBody"></div>
+            <div id="showNotice" role="status"></div>
+          </dialog>
+          <div id="tlMsg" class="tl-msg" role="status" aria-live="polite"></div>
+          <div id="tlView-timeline" class="tl-view" role="tabpanel" aria-labelledby="tlTab-timeline">
+            <div id="tlRange" class="tl-range" title="Visible part of the show. Drag an end to zoom, the middle to move. Ctrl + wheel zooms, Shift + wheel moves."><div id="tlRangeBar" class="tl-range-bar"><i data-end="a"></i><i data-end="b"></i></div></div>
+            <canvas id="showWave" height="54" hidden onclick="tlSeek(tlTimeAt(event.clientX))" title="Seek to this point"></canvas>
+            <div id="tlScroll" class="tl-scroll">
+              <div id="tlInner" class="tl-inner">
+                <div class="tl-over" id="tlGridLines" aria-hidden="true"></div>
+                <div class="tl-headrow"><div class="tl-corner">Tracks</div><div id="tlRuler" class="tl-ruler"></div></div>
+                <div id="tlRows"></div>
+                <div class="tl-over tl-headover" aria-hidden="true"><div id="tlPlayhead" class="tl-playhead"></div></div>
+              </div>
+            </div>
+            <div class="tl-lib"><span class="tl-lib-title">Drag onto a track</span><div id="tlLib" class="tl-lib-list"></div></div>
+          </div>
+          <div id="tlView-mixer" class="tl-view" role="tabpanel" aria-labelledby="tlTab-mixer" hidden><div id="tlMixer" class="tl-mixer"></div></div>
+          <div id="tlView-edit" class="tl-view" role="tabpanel" aria-labelledby="tlTab-edit" hidden><div id="tlEdit" class="tl-edit"></div></div>
+        </div>
       </section>
 
       <section id="tab-node" class="tab-panel node-panel" role="tabpanel" aria-labelledby="tabBtn-node" data-tab-panel="node" hidden>
@@ -4107,10 +4495,11 @@
               <div>
                 <label class="remote-toggle"><input id="remoteLan" type="checkbox" onchange="remoteSetLan(this.checked)"> Let phones on this network connect</label>
                 <div id="remoteInfo" class="remote-info" hidden>
-                  <p>Open on the phone: <span id="remoteUrls" class="mono"></span></p>
+                  <p>Single-use link · valid for two minutes <button onclick="remoteSync(state.remote)">Refresh pairing</button></p>
+                  <p><span id="remoteUrls" class="mono"></span></p>
                   <div id="remoteQr" class="remote-qr"></div>
-                  <p class="muted">Key <span id="remoteKey" class="mono"></span>
-                    <button type="button" onclick="remoteNewKey()" title="Old links stop working">New key</button></p>
+                  <p class="muted">Pairing code <span id="remoteKey" class="mono"></span>
+                    <button type="button" onclick="remoteNewKey()" title="Disconnect all paired devices and invalidate old links">Revoke all devices</button></p>
                 </div>
                 <p id="remoteApply" class="hint" hidden>Restart the web server to apply.
                   <button type="button" onclick="restartWebServer()">Restart web server</button></p>
@@ -4149,7 +4538,7 @@
 
           <section id="settingsPane-shortcuts" class="settings-pane" role="tabpanel" aria-labelledby="settingsTabBtn-shortcuts" data-settings-pane="shortcuts" hidden>
             <dl class="shortcut-list">
-              <div><dt><kbd>1</kbd> - <kbd>8</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Nodes, Desk, Input/Output, Settings)</dd></div>
+              <div><dt><kbd>1</kbd> - <kbd>9</kbd></dt><dd>Switch tabs in bar order (Stage, Aim, Audio, Scenes, Timeline, Nodes, Desk, Input/Output, Settings)</dd></div>
               <div><dt><kbd>B</kbd></dt><dd>Blackout all universes</dd></div>
               <div><dt><kbd>W</kbd></dt><dd>All white on or off</dd></div>
               <div><dt>Hold <kbd>F</kbd></dt><dd>Flash: full white on every light while held (bar flashes are in the Scenes tab)</dd></div>
@@ -4158,6 +4547,10 @@
               <div><dt>Double-click Master</dt><dd>Master back to 100%</dd></div>
               <div><dt><kbd>Shift</kbd>+<kbd>1</kbd> - <kbd>9</kbd></dt><dd>Fade to Look 1 to 9 (Scenes tab order)</dd></div>
               <div><dt><kbd>Shift</kbd>+<kbd>0</kbd></dt><dd>Release the Look: the show drives every channel again</dd></div>
+              <div><dt>Timeline: <kbd>Space</kbd> / <kbd>Home</kbd></dt><dd>Play or pause / back to the start</dd></div>
+              <div><dt>Timeline: <kbd>S</kbd> / <kbd>L</kbd></dt><dd>Snap / loop on or off (hold <kbd>Alt</kbd> to flip snap for one drag)</dd></div>
+              <div><dt>Timeline: arrows, <kbd>Del</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> / <kbd>D</kbd> / <kbd>Z</kbd></dt><dd>Nudge the selected clip or change its track (<kbd>Shift</kbd>: 10 ms), delete, copy, cut, paste at the playhead, duplicate, undo</dd></div>
+              <div><dt>Timeline: <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + wheel</dt><dd>Zoom / move along the show</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Close the frame-rate popover or Simple Desk faders page</dd></div>
               <div><dt>Double-click a slider label</dt><dd>Reset that slider to its default</dd></div>
               <div><dt>Double-click a fader channel label</dt><dd>Set the channel to zero</dd></div>
@@ -4231,7 +4624,7 @@
     const IS_POPOUT_MODE = new URLSearchParams(window.location.search).get("popout") === "stage";
     const PAGE_FADERS_MODE = new URLSearchParams(window.location.search).get("page") === "faders";
     const DOCK_FORCED = new URLSearchParams(window.location.search).get("dock") === "1";
-    const TAB_ORDER = ["stage", "aim", "audio", "scenes", "node", "desk", "io", "settings"];
+    const TAB_ORDER = ["stage", "aim", "audio", "scenes", "timeline", "node", "desk", "io", "settings"];
     const MODE_LOCKED = IS_POPOUT_MODE || PAGE_FADERS_MODE;
     let activeTab = IS_POPOUT_MODE ? "stage" : (PAGE_FADERS_MODE ? "desk" : "stage");
     let scenesDirty = true;
@@ -4250,7 +4643,7 @@
     }
     let stagePopoutRef = null;
 
-    function openStagePopout() {
+    function openStagePopout(force3d = false) {
       if (stagePopoutRef && !stagePopoutRef.closed) {
         stagePopoutRef.focus();
         return;
@@ -4259,6 +4652,7 @@
       const url = new URL(window.location.href);
       url.search = "";
       url.searchParams.set("popout", "stage");
+      if (force3d) url.searchParams.set("view", "3d");
 
       const nativeApp = nativeAppApi();
       if (nativeApp && typeof nativeApp.open_popout === "function") {
@@ -5028,6 +5422,22 @@
 
     function setConnectionUi(connected) {
       liveConnected = connected;
+      if (!connected) {
+        document.getElementById("djSection").textContent = "Offline";
+        document.getElementById("djReason").textContent = "Engine status unknown. Reconnect to confirm output.";
+        document.getElementById("djEnergy").textContent = "";
+        for (const id of ["djOff","djPreview","djLive"]) {
+          document.getElementById(id).setAttribute("aria-pressed","false");
+        }
+        document.getElementById("djLive").textContent = "Go live";
+        showDesk.audio?.pause();
+        showDesk.pending = false;
+        showDesk.mtc = false;
+        showEl("showStatus").textContent = showEl("showHealth").textContent = "Offline";
+        showDesk.health = showDesk.recording = showDesk.restoreRequest = null;
+        if (showDesk.page==="lab") { stopLab(); labStatus("Disconnected. Reopen this tool after reconnecting."); }
+        if (showDesk.page==="check") { renderHealth(); renderRecovery(); }
+      }
       uiStatus.py = !!connected;
       if (!connected) {
         uiStatus.telemetryText = "Offline";
@@ -5118,6 +5528,7 @@
         // The server loses runtime Aim state on restart/reconnect, so a stale
         // dedupe key must never swallow the user's next Click/Follow send.
         aimUi.lastSentKey = "";
+        tlOnConnect();
         setConnectionUi(true);
       };
 
@@ -5166,12 +5577,29 @@
           return;
         }
         if (msg.type === "look_result") {
+          showCueResult(msg);
           looksOnResult(msg);
           return;
         }
         if (msg.type === "test_wave_result") return;
+        if (msg.type === "production_result") {
+          labReply(msg);
+          return;
+        }
+        if (msg.type === "dj_record_error") {
+          document.getElementById("djFeedback").textContent = msg.error;
+          return;
+        }
         if (msg.type === "chaser_result") {
           chasersOnResult(msg);
+          return;
+        }
+        if (msg.type === "timeline") {
+          tlOnPayload(msg);
+          return;
+        }
+        if (msg.type === "timeline_result") {
+          tlOnResult(msg);
           return;
         }
         if (msg.type === "config_upload_result") {
@@ -5209,6 +5637,7 @@
           if (msg.aim) aimApplySnapshot(msg.aim);
           if (msg.aim_cfg) aimApplyConfig(msg.aim_cfg);
           if (msg.ml_cfg) mlSyncControls(msg.ml_cfg);
+          if (msg.auto_dj) djRender(msg.auto_dj, msg.looks, msg.dj_take);
           if (msg.ml) mlRender(msg.ml);
           eqOnSnapshot();
           ioOnSnapshot();
@@ -5234,6 +5663,8 @@
           }
           looksRender();
           chasersRender();
+          tlOnPayload(msg.timeline);
+          tlRender(); // Looks and chasers may have changed
           flashRender();
           midiRender();
           remoteSync(msg.remote);
@@ -5296,10 +5727,13 @@
             updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
           }
           nodeUiOnTelemetry(msg);
+          if (msg.auto_dj) djRender(msg.auto_dj, null, msg.dj_take);
           if (msg.ml) mlRender(msg.ml);
           engineErrorsOnTelemetry(msg.loop_errors);
           looksOnTelemetry(msg.look || null);
           chasersOnTelemetry(msg.chaser || null);
+          tlOnStatus(msg.timeline);
+          showTelemetry(msg);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
           if (msg.aim && typeof msg.aim === "object") {
@@ -5398,6 +5832,101 @@
         scheduleReconnect();
       }
     }, 500);
+
+    // Auto DJ controls
+    function djSend(key, value) {
+      if (!sendMsg({type:"set_auto_dj", [key]:value})) {
+        document.getElementById("djReason").textContent = "Offline. Settings were not applied.";
+      }
+    }
+    function djLabel(input) {
+      const unit = {djDelay:" s", djLimit:"%", djTravel:"%"}[input.id] || "";
+      document.getElementById(input.id+"Text").textContent = input.value + unit;
+    }
+    const djFields = ["limit","sensitivity","delay","travel","personality","sync","adaptive"];
+    let djCurrent = null;
+    function djVenues() {
+      try {
+        const saved = JSON.parse(storageGet("lc.djVenues") || "[]");
+        return Array.isArray(saved) ? saved.filter(v=>typeof v?.name==="string" && v.reactions && typeof v.reactions==="object") : [];
+      } catch { return []; }
+    }
+    function djVenueAction(action) {
+      const el = id=>document.getElementById("dj"+id);
+      const note = el("Feedback"), venues = djVenues();
+      const venue = action==="off" ? "" : el("Venue").value.trim();
+      if (action!=="off" && !venue) { note.textContent="Enter a venue name."; return; }
+      const item = venues.find(v=>v.name===venue);
+      if (action==="load" && !item) { note.textContent="No saved reactions for this venue."; return; }
+      const reactions = {...item?.reactions};
+      if (action==="learn") {
+        reactions[el("Genre").value] = el("Personality").value;
+        const data = JSON.stringify([{name:venue,reactions},...venues.filter(v=>v.name!==venue)]);
+        storageSet("lc.djVenues",data);
+        if (storageGet("lc.djVenues")!==data) { note.textContent="Local storage unavailable."; return; }
+      }
+      note.textContent = sendMsg({type:"set_auto_dj",venue,reactions}) ?
+        (venue ? venue+" · "+Object.entries(reactions).map(pair=>pair.join(" → ")).join(" / ") : "Venue overrides off.") : "Offline.";
+    }
+    function djRemember() {
+      if (!djCurrent) return;
+      const data = JSON.stringify(Object.fromEntries(djFields.map(key=>[key,djCurrent[key]])));
+      storageSet("lc.djPrefs",data);
+      document.getElementById("djFeedback").textContent = storageGet("lc.djPrefs")===data ?
+        "Saved on this device. Mode and silence Look stay independent." : "Local storage unavailable.";
+    }
+    function djRecall() {
+      const note = document.getElementById("djFeedback");
+      let data;
+      try { data=JSON.parse(storageGet("lc.djPrefs")); } catch {}
+      if (!data || typeof data!=="object") { note.textContent="No settings saved here."; return; }
+      const msg = {type:"set_auto_dj"};
+      for (const key of djFields) if (Object.hasOwn(data,key)) msg[key]=data[key];
+      note.textContent = sendMsg(msg) ? "Sent saved settings." : "Offline.";
+    }
+    function djRecord(action) {
+      const name = document.getElementById("djName").value.trim();
+      if (action==="discard" && !window.confirm("Discard this unsaved Auto DJ take?")) return;
+      document.getElementById("djFeedback").textContent =
+        sendMsg({type:"dj_record",action,name}) ? "" : "Offline.";
+    }
+    function djRender(dj, looks, take) {
+      djCurrent = dj;
+      const el = id => document.getElementById("dj"+id);
+      for (const name of ["Off","Preview","Live"]) {
+        el(name).setAttribute("aria-pressed", String(dj.mode===name.toLowerCase()));
+      }
+      const off = dj.mode==="off";
+      el("Live").textContent = dj.mode==="live" ? "Live" : "Go live";
+      const title = off ? "Off" : dj.blocked ? "Waiting" : dj.section+" (estimate)";
+      if (el("Section").textContent !== title) el("Section").textContent = title;
+      el("Reason").textContent = off ? "Preview estimates sections without changing lights." : dj.reason;
+      el("Energy").textContent = off || dj.blocked ? "" : "Energy "+dj.energy+"%";
+      el("Evidence").textContent = off ? (dj.venue || "") : [dj.venue || "Default", dj.genre, dj.effective || dj.personality, "Confidence "+dj.confidence,
+        "Sensitivity offset "+dj.adjustment, dj.grid?"Beat locked":"Free timing"].join(" · ");
+      el("Personality").value = dj.personality;
+      el("Adaptive").checked = dj.adaptive;
+      el("Sync").checked = dj.sync;
+      if (take) {
+        el("Record").disabled = dj.mode!=="live" || dj.blocked || take.active || !!take.samples;
+        el("Stop").disabled = !take.active;
+        el("Save").disabled = el("Discard").disabled = !!take.saving || take.active || !take.samples;
+        el("RecordStatus").textContent = (take.saving?"Saving…":take.active?"Recording":take.notice || "No take") +
+          (take.samples?" · "+(take.samples/10).toFixed(1)+" / "+take.max/10+" s":"");
+      }
+      for (const name of ["Limit","Delay","Sensitivity","Travel"]) {
+        const input = el(name);
+        if (input.matches(":active")) continue;
+        input.value = dj[name.toLowerCase()];
+        djLabel(input);
+      }
+      const select = el("Fallback");
+      if (Array.isArray(looks)) {
+        el("Venues").replaceChildren(...djVenues().map(v=>new Option(v.name,v.name)));
+        select.replaceChildren(new Option("Fade to dark",""),...looks.map(l=>new Option(l.name,l.name)));
+      }
+      if (select.value!==dj.fallback) select.value = dj.fallback;
+    }
 
     // ---- Music analysis (BeatNet / madmom beats, PANNs / YAMNet tags, auto scenes)
     const ML_BACKEND_NAMES = { beatnet: "BeatNet", madmom: "madmom", panns: "PANNs", yamnet: "YAMNet" };
@@ -6020,6 +6549,10 @@
           html += `<label for="ioFieldInUni">sACN universe</label><input id="ioFieldInUni" type="number" min="1" max="63999" value="${inp.universe}" data-io-field="input.universe" />`;
         }
         if (inp.plugin !== "none") {
+          for (const [field,label] of [["interface","Local interface IP"],["sender","Approved sender IP"]]) {
+            html += `<label for="io-${field}">${label}</label><input id="io-${field}" type="text" inputmode="decimal" data-io-field="input.${field}" value="${escapeHtml(inp[field] || "127.0.0.1")}">`;
+          }
+          html += '<p class="hint">Loopback accepts local traffic only. Choose a dedicated lighting adapter and a trusted sender. Use the same adapter for all inputs of this protocol.</p>';
           html += `<label for="ioFieldPass">Passthrough</label><label class="io-check"><input id="ioFieldPass" type="checkbox" ${entry.passthrough ? "checked" : ""} data-io-field="passthrough" /> Merge input into the output (highest wins)</label>`;
           html += '<p class="hint">Without passthrough the input is only shown in the DMX monitor.</p>';
         }
@@ -6427,29 +6960,38 @@
     let remoteServing = null; // host mode the web server started with (this page's view)
     // Under run.py the web server says what it is serving now.
     fetch("/_web/status").then((r) => r.ok ? r.json() : null).then((body) => {
-      if (body && body.remote) { remoteServing = { lan: !!body.remote.lan, key: body.remote.key || "" }; remoteSync(state.remote); }
+      if (body && body.remote) { remoteServing = { lan: !!body.remote.lan }; remoteSync(state.remote); }
     }).catch(() => {});
     function remoteSetLan(on) { sendMsg({ type: "set_remote", lan: !!on }); }
     function remoteNewKey() { sendMsg({ type: "set_remote", lan: true, new_key: true }); }
-    function remoteSync(info) {
+    let pairingRequest = 0;
+    async function remoteSync(info) {
       if (!info || typeof info !== "object") return;
-      if (remoteServing === null) remoteServing = { lan: !!info.lan, key: info.key || "" };
+      if (remoteServing === null) remoteServing = { lan: !!info.lan };
+      const request = ++pairingRequest;
+      if (info.lan) {
+        try {
+          const response = await fetch("/api/remote_pairing", {cache:"no-store"});
+          if (response.ok) info = await response.json();
+        } catch (_) { /* Leave pairing links empty while reconnecting. */ }
+        if (request !== pairingRequest) return;
+      }
       const box = document.getElementById("remoteLan");
       if (box) box.checked = !!info.lan;
       const panel = document.getElementById("remoteInfo");
       if (panel) panel.hidden = !info.lan;
       const urls = document.getElementById("remoteUrls");
       if (urls) {
-        const list = remoteAllUrls(info).map((x) => x.url);
+        const list = info.tls ? remoteAllUrls(info).map((x) => x.url) : [];
         urls.innerHTML = list.length
           ? list.map((u) => `<a href="${looksEsc(u)}" target="_blank" rel="noopener">${looksEsc(u)}</a>`).join("<br>")
-          : "no network address found";
+          : info.tls ? "No network address found" : "HTTPS required. Set LC_TLS_CERT and LC_TLS_KEY, then restart the app.";
       }
-      remoteQrRender(info);
+      remoteQrRender(info.tls ? info : {lan:false});
       const key = document.getElementById("remoteKey");
-      if (key) key.textContent = info.key || "";
+      if (key) key.textContent = info.tls ? info.key || "" : "";
       const apply = document.getElementById("remoteApply");
-      if (apply) apply.hidden = !(remoteServing.lan !== !!info.lan || remoteServing.key !== (info.key || ""));
+      if (apply) apply.hidden = (info.lan && !info.tls) || remoteServing.lan === !!info.lan;
     }
 
     // One QR code per phone URL (the engine draws them; key in the link).
@@ -6489,7 +7031,7 @@
       box.innerHTML = list.map((u, i) => {
         let host = u;
         try { host = new URL(u).host; } catch (_) {}
-        const src = `/api/remote_qr.svg?${all[i].qr}&k=${encodeURIComponent(info.key || "")}&n=${encodeURIComponent(host)}`;
+        const src = `/api/remote_qr.svg?${all[i].qr}&v=${pairingRequest}&n=${encodeURIComponent(host)}`;
         return `<figure><img src="${looksEsc(src)}" alt="QR code for ${looksEsc(u)}" title="Scan with the phone camera. Click to enlarge" onclick="this.classList.toggle('big')">`
           + `<figcaption>${all[i].qr.startsWith("origin=") ? `${looksEsc(host)} (any network)` : list.length > 1 ? looksEsc(host) : "Scan with the phone camera"}</figcaption></figure>`;
       }).join("");
@@ -8313,6 +8855,7 @@
     const STAGE3D_KEY = "lc.stage3d";
     const STAGE3D_HAZE_KEY = "lc.stage3dHaze";
     const STAGE3D_BEAM_HALF_DEG = 2.5;
+    const STAGE3D_HOUSE_KEY = "lc.stage3dHouse";
     const STAGE3D_REAL_KEY = "lc.stage3dReal";
     // The bounce probes see the rig as this many lamps.
     const STAGE3D_REAL_SPOTS = 12;
@@ -8321,7 +8864,7 @@
     const STAGE3D_MAX_BLOCKERS = 5;    // podium + people that throw shadows
     const STAGE3D_SPOT_CD = 22;        // relative candela of one wide light
     const STAGE3D_CLEAR = 0x000000;
-    const STAGE3D_PLAIN_AMBIENT = 0.16;
+    const STAGE3D_HOUSE_LIGHT = 1.6;   // the room's own lights, all the way up
     const STAGE3D_HAZE_GAIN = 0.6;
     const STAGE3D_FILM_GAIN = 2.6;     // Realistic: the film curve eats light
     const STAGE3D_BEAM_REACH = 40;     // metres; walls and floor cut it
@@ -8394,12 +8937,19 @@
       bakeSpots: [],
       hemi: null,
       glowTex: null,
-      on: (() => { try { return localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
+      on: (() => { try { return new URLSearchParams(location.search).get("view") === "3d" || localStorage.getItem(STAGE3D_KEY) === "1"; } catch (err) { return false; } })(),
       haze: (() => {
         try {
           const v = Number(localStorage.getItem(STAGE3D_HAZE_KEY));
           return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.55;
         } catch (err) { return 0.55; }
+      })(),
+      house: (() => {
+        try {
+          const raw = localStorage.getItem(STAGE3D_HOUSE_KEY);
+          const v = Number(raw);
+          return raw !== null && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.15;
+        } catch (err) { return 0.15; }
       })(),
       T: null,
       loading: null,
@@ -8941,13 +9491,147 @@
         return q.x > uDeck.x && q.x < uDeck.y && q.y > uDeck.z && q.y < uDeck.w;
       }`;
 
+    // Room materials, worked out from the place in metres. Joints fade out
+    // where they get thinner than a pixel, so nothing shimmers far away.
+    const STAGE3D_SURFACE = { deck: 1, floor: 2, wall: 3, ceiling: 4 };
+    const STAGE3D_SURFACE_GLSL = `
+      uniform sampler2D uNoise;
+      float lcHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      // 1 on a joint w metres wide, one every so many metres.
+      float lcJoint(float x, float every, float w, float px) {
+        float d = (0.5 - abs(fract(x / every) - 0.5)) * every;
+        return (1.0 - smoothstep(w * 0.5, w * 0.5 + px, d)) * min(1.0, w / px);
+      }
+      void lcSurface(int kind, vec3 P, vec3 N, inout vec3 color, inout vec3 normal, inout float shine) {
+        vec2 px3 = vec2(fwidth(P.x), fwidth(P.z)) + 1e-4;
+        float py = fwidth(P.y) + 1e-4;
+        float along = abs(N.x) > 0.5 ? P.z : P.x;   // sideways on an upright face
+        float pa = abs(N.x) > 0.5 ? px3.y : px3.x;
+        if (kind == 1 && N.y > 0.5) {
+          // Painted stage boards, 2.44 x 1.22 m, laid like bricks, scuffed.
+          float row = floor(P.z / 1.22);
+          float x = P.x + mod(row, 2.0) * 1.22;
+          float worn = texture2D(uNoise, P.xz * 0.21).r * 0.6 + texture2D(uNoise, P.xz * vec2(0.9, 1.3)).r * 0.4;
+          color *= (0.72 + 0.56 * worn) * (0.93 + 0.14 * lcHash(vec2(floor(x / 2.44), row)));
+          color *= 1.0 - 0.6 * max(lcJoint(x, 2.44, 0.008, px3.x), lcJoint(P.z, 1.22, 0.008, px3.y));
+          shine = 0.35 + 1.3 * worn;
+        } else if (kind == 1) {
+          // The stage front: a pleated black skirt.
+          float s = sin(along * 6.2832 / 0.17 + 1.7 * sin(along * 2.3));
+          // Flat for the light meter: it reads the light, not the cloth.
+          float show = uMeter > 0.0 ? 0.0 : 1.0 - smoothstep(0.03, 0.09, pa);
+          color *= 0.55 + 0.25 * s * show;
+          vec3 t = abs(N.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+          normal = normalize(normal + mat3(viewMatrix) * t * (0.55 * cos(along * 6.2832 / 0.17 + 1.7 * sin(along * 2.3)) * show));
+          shine = 0.0;
+        } else if (kind == 2) {
+          // Boards 14 cm wide running towards the stage.
+          float col = floor(P.x / 0.14);
+          float z = P.z + lcHash(vec2(col, 3.0)) * 1.8;
+          float show = 1.0 - smoothstep(0.05, 0.14, px3.x);
+          float grain = texture2D(uNoise, vec2(P.x * 2.7 + col * 0.37, P.z * 0.23)).r;
+          color *= mix(1.0, (0.8 + 0.36 * lcHash(vec2(col, floor(z / 1.8)))) * (0.8 + 0.4 * grain), show);
+          color *= 1.0 - 0.45 * max(lcJoint(P.x, 0.14, 0.003, px3.x), lcJoint(z, 1.8, 0.003, px3.y));
+          shine = 0.5 + grain;
+        } else if (kind == 3) {
+          // Painted wall panels.
+          float cloud = texture2D(uNoise, vec2(along, P.y) * 0.17).r;
+          color *= 0.9 + 0.2 * cloud;
+          color *= 1.0 - 0.4 * max(lcJoint(along, 1.2, 0.012, pa), lcJoint(P.y, 2.4, 0.012, py));
+        } else if (kind == 4) {
+          color *= 1.0 - 0.35 * max(lcJoint(P.x, 0.6, 0.02, px3.x), lcJoint(P.z, 0.6, 0.02, px3.y));
+        }
+      }`;
+
+    // Distance (metres, straight ahead) to the drawn scene at a picture spot.
+    // The nudge keeps a small beam pixel, whose middle lies on the corner of
+    // four scene pixels, on the same one of them in every shader.
+    const STAGE3D_DEPTH_GLSL = `
+      uniform sampler2D uDepth;
+      uniform vec2 uNearFar;
+      float lcAway(vec2 uv) {
+        float z = textureLod(uDepth, uv + 0.25 / vec2(textureSize(uDepth, 0)), 0.0).r;
+        return uNearFar.x * uNearFar.y / (uNearFar.y - z * (uNearFar.y - uNearFar.x));
+      }`;
+
+    // Put the scene and the beams together. Beams are drawn small (soft wash
+    // light smallest); at the outline of a person or a chair the plain blow-up
+    // would smear a halo, so there only the small pixels that saw about the
+    // same depth count (joint bilateral upsampling).
+    const STAGE3D_MIX_GLSL = `
+      uniform sampler2D uScene;
+      uniform sampler2D uBeams;
+      uniform sampler2D uWashes;
+      uniform float uEncode;
+      varying vec2 vUv;
+      ${STAGE3D_DEPTH_GLSL}
+      vec3 lcBlowUp(sampler2D tex, float away) {
+        vec2 size = vec2(textureSize(tex, 0));
+        vec2 st = vUv * size - 0.5;
+        vec2 f = fract(st);
+        vec2 at = (floor(st) + 0.5) / size;
+        vec2 px = 1.0 / size;
+        vec4 off = abs(vec4(lcAway(at), lcAway(at + vec2(px.x, 0.0)), lcAway(at + vec2(0.0, px.y)), lcAway(at + px)) - away) / away;
+        vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+        if (max(max(off.x, off.y), max(off.z, off.w)) > 0.04) w = (w + 0.02) / (0.0004 + off * off);
+        return (textureLod(tex, at, 0.0).rgb * w.x + textureLod(tex, at + vec2(px.x, 0.0), 0.0).rgb * w.y
+          + textureLod(tex, at + vec2(0.0, px.y), 0.0).rgb * w.z + textureLod(tex, at + px, 0.0).rgb * w.w) / (w.x + w.y + w.z + w.w);
+      }
+      void main() {
+        float away = lcAway(vUv);
+        vec3 c = textureLod(uScene, vUv, 0.0).rgb + lcBlowUp(uBeams, away) + lcBlowUp(uWashes, away);
+        if (uEncode > 0.5) c = mix(1.055 * pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308))));
+        gl_FragColor = vec4(c, 1.0);
+      }`;
+
+    // Last step, on the finished picture: smooth the stair-steps along
+    // edges (FXAA: blur along an edge, never across it) and add half a step
+    // of noise, so dark haze fades without visible bands on 8-bit screens.
+    const STAGE3D_FINISH_GLSL = `
+      uniform sampler2D uPic;
+      varying vec2 vUv;
+      float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+      vec3 pic(vec2 uv) { return textureLod(uPic, uv, 0.0).rgb; }
+      void main() {
+        vec2 px = 1.0 / vec2(textureSize(uPic, 0));
+        vec3 c = pic(vUv);
+        float m = luma(c);
+        float nw = luma(pic(vUv + vec2(-0.5, -0.5) * px));
+        float ne = luma(pic(vUv + vec2(0.5, -0.5) * px));
+        float sw = luma(pic(vUv + vec2(-0.5, 0.5) * px));
+        float se = luma(pic(vUv + vec2(0.5, 0.5) * px));
+        float lo = min(m, min(min(nw, ne), min(sw, se)));
+        float hi = max(m, max(max(nw, ne), max(sw, se)));
+        if (hi - lo > max(0.012, hi * 0.08)) {
+          vec2 d = vec2(sw + se - nw - ne, nw + sw - ne - se);
+          float least = max((nw + ne + sw + se) * 0.03, 0.004);
+          d = clamp(d / (min(abs(d.x), abs(d.y)) + least), -6.0, 6.0) * px;
+          vec3 a = 0.5 * (pic(vUv - d * 0.1667) + pic(vUv + d * 0.1667));
+          vec3 b = a * 0.5 + 0.25 * (pic(vUv - d * 0.5) + pic(vUv + d * 0.5));
+          float l = luma(b);
+          c = l < lo || l > hi ? a : b;
+        }
+        float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        gl_FragColor = vec4(c + (n - 0.5) / 255.0, 1.0);
+      }`;
+
+    function stage3dQuad(T, fragmentShader, uniforms) {
+      return new T.FullScreenQuad(new T.ShaderMaterial({
+        uniforms, fragmentShader,
+        vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        depthTest: false, depthWrite: false, toneMapped: false, blending: T.NoBlending
+      }));
+    }
+
     // Make a three.js material take light from every fixture in the rig, one
     // by one: the cone's exact shape on whatever it hits (floor, deck edge,
     // chairs, people, walls), gobo and shadow included. This replaces both a
     // dozen stand-in spot lights and the painted-on floor pools, compiles
     // fast and costs one short loop per pixel.
     // catches: the podium and people throw shadows on it. gloss: 0..1 sheen.
-    function stage3dRigLit(mat, catches, gloss = 0) {
+    // surface: what it is made of (STAGE3D_SURFACE), drawn from the place in
+    // the room, so nothing needs textures or unwrapped shapes.
+    function stage3dRigLit(mat, catches, gloss = 0, surface = 0) {
       mat.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, stage3d.shared.u, { uGloss: { value: gloss } });
         shader.vertexShader = "varying vec3 vLcW;\n" + shader.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
@@ -8969,6 +9653,7 @@
           uniform float uMeter;
           uniform float uGloss;
           ${STAGE3D_GLSL}
+          ${surface ? STAGE3D_SURFACE_GLSL : ""}
           vec3 lcRig(vec3 P, vec3 N, vec3 V, out vec3 sheen) {
             vec3 sum = vec3(0.0);
             sheen = vec3(0.0);
@@ -9030,11 +9715,14 @@
             return mix(c, vec3(1.0, 0.97, 0.88), smoothstep(0.8, 1.0, t));
           }
           void main() {`)
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          float lcShine = 1.0;
+          ${surface ? `lcSurface(${surface}, vLcW, inverseTransformDirection(normal, viewMatrix), diffuseColor.rgb, normal, lcShine);` : ""}`)
           .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
           vec3 lcSheen;
           vec3 lcE = lcRig(vLcW, inverseTransformDirection(normal, viewMatrix), normalize(cameraPosition - vLcW), lcSheen);
           reflectedLight.directDiffuse += lcE * diffuseColor.rgb * RECIPROCAL_PI;
-          totalEmissiveRadiance += lcSheen * RECIPROCAL_PI;`)
+          totalEmissiveRadiance += lcSheen * lcShine * RECIPROCAL_PI;`)
           .replace("#include <opaque_fragment>", `
           if (uMeter > 0.0) {
             vec3 heat = lcHeat(dot(lcE, vec3(0.2126, 0.7152, 0.0722)) / uMeter);
@@ -9042,7 +9730,7 @@
           }
           #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => `lc-rig-${catches ? 1 : 0}`;
+      mat.customProgramCacheKey = () => `lc-rig-${catches ? 1 : 0}-${surface}`;
       return mat;
     }
 
@@ -9098,10 +9786,8 @@
           uniform vec3 uCamL;
           uniform vec3 uBoxMin;
           uniform vec3 uBoxMax;
-          uniform sampler2D uDepth;
           uniform vec2 uPixel;
           uniform vec3 uEye;
-          uniform vec2 uNearFar;
           uniform float uTime;
           uniform float uGrain;
           uniform sampler2D uNoise;
@@ -9109,6 +9795,7 @@
           varying vec3 vL;
           varying vec3 vLcW;
           ${STAGE3D_GLSL}
+          ${STAGE3D_DEPTH_GLSL}
           // Stretch of the ray p + t d inside a box.
           vec2 slab(vec3 p, vec3 d, vec3 lo, vec3 hi) {
             vec3 inv = 1.0 / (d + vec3(equal(d, vec3(0.0))) * 1e-6);
@@ -9150,9 +9837,7 @@
             t0 = max(t0, room.x);
             t1 = min(t1, room.y);
             // Stop at whatever stands in the way.
-            float z = textureLod(uDepth, gl_FragCoord.xy * uPixel, 0.0).r;
-            float away = uNearFar.x * uNearFar.y / (uNearFar.y - z * (uNearFar.y - uNearFar.x));
-            t1 = min(t1, away / max(1e-3, dot(W, uEye)) - dist);
+            t1 = min(t1, lcAway(gl_FragCoord.xy * uPixel) / max(1e-3, dot(W, uEye)) - dist);
             if (t1 <= t0) discard;
             float n = float(uSteps);
             float dt = (t1 - t0) / n;
@@ -9263,7 +9948,7 @@
       }
       renderer.setClearColor(STAGE3D_CLEAR, 1);
       const scene = new T.Scene();
-      const hemi = new T.HemisphereLight(0xaab3c8, 0x101018, 1.6);
+      const hemi = new T.HemisphereLight(0xc4beb4, 0x16151a, 1.6);
       scene.add(hemi);
       stage3d.hemi = hemi;
       const camera = new T.PerspectiveCamera(50, 2, 0.1, 200);
@@ -9295,6 +9980,7 @@
       stage3d.renderer = renderer;
       stage3d.scene = scene;
       stage3d.beamScene = new T.Scene();
+      stage3d.washScene = new T.Scene();
       stage3d.camera = camera;
       stage3d.controls = controls;
       stage3d.poolTex = stage3dPoolTexture(T);
@@ -9342,11 +10028,11 @@
     }
 
     // Surface material: every fixture lights it (stage3dRigLit).
-    function stage3dMat(T, opts, catches, gloss) {
+    function stage3dMat(T, opts, catches, gloss, surface) {
       const real = stage3dReal();
       const { roughness, metalness, ...plain } = opts;
       const m = real ? new T.MeshStandardMaterial(opts) : new T.MeshLambertMaterial(plain);
-      return stage3dRigLit(m, catches, gloss);
+      return stage3dRigLit(m, catches, gloss, surface);
     }
 
     // A person about 1.75 m tall, feet at y 0, facing +z (the audience).
@@ -9355,13 +10041,13 @@
       const skin = 0x9a6a4c;
       const hair = 0x1c1512;
       const legs = 0x3a3a42;
-      const cyl = (r0, r1, h) => new T.CylinderGeometry(r0, r1, h, 7);
+      const cyl = (r0, r1, h) => new T.CylinderGeometry(r0, r1, h, 10);
       const lift = seated ? -0.4 : 0;
       const parts = [
-        { geo: new T.LatheGeometry([[0, 0], [0.16, 0], [0.15, 0.2], [0.2, 0.45], [0.17, 0.53], [0.06, 0.58], [0, 0.58]].map(([x, y]) => new T.Vector2(x, y)), 10), at: [0, 0.88 + lift, 0], scale: [1, 1, 0.62] },
+        { geo: new T.LatheGeometry([[0, 0], [0.16, 0], [0.15, 0.2], [0.195, 0.42], [0.185, 0.5], [0.13, 0.56], [0.055, 0.6], [0, 0.6]].map(([x, y]) => new T.Vector2(x, y)), 14), at: [0, 0.88 + lift, 0], scale: [1, 1, 0.62] },
         { geo: cyl(0.05, 0.055, 0.1), at: [0, 1.48 + lift, 0], color: skin },
         { geo: new T.SphereGeometry(0.1, 10, 8), at: [0, 1.61 + lift, 0.01], scale: [0.88, 1.18, 1], color: skin },
-        { geo: new T.SphereGeometry(0.106, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), at: [0, 1.63 + lift, -0.012], scale: [0.9, 1.12, 1], color: hair }
+        { geo: new T.SphereGeometry(0.108, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), at: [0, 1.625 + lift, 0], rot: [-0.62, 0, 0], scale: [0.9, 1.12, 1.02], color: hair }
       ];
       for (const s of [-1, 1]) {
         if (seated) {
@@ -9372,8 +10058,8 @@
         } else {
           parts.push({ geo: cyl(0.08, 0.055, 0.88), at: [s * 0.09, 0.46, 0], color: legs });
           parts.push({ geo: new T.BoxGeometry(0.09, 0.06, 0.24), at: [s * 0.09, 0.03, 0.05], color: hair });
-          parts.push({ geo: cyl(0.048, 0.04, 0.56), at: [s * 0.225, 1.12, 0.03], rot: [-0.12, 0, s * 0.12] });
-          parts.push({ geo: new T.SphereGeometry(0.062, 7, 5), at: [s * 0.185, 1.37, 0] });
+          parts.push({ geo: cyl(0.05, 0.036, 0.56), at: [s * 0.215, 1.11, 0.035], rot: [-0.12, 0, s * 0.12] });
+          parts.push({ geo: new T.SphereGeometry(0.058, 9, 7), at: [s * 0.18, 1.375, 0.005] });
           parts.push({ geo: new T.SphereGeometry(0.045, 6, 5), at: [s * 0.262, 0.82, 0.07], color: skin });
         }
       }
@@ -9421,45 +10107,50 @@
       const halfW = box.x1;
       const depth = box.z1;
       const albedo = STAGE3D_ALBEDO;
-      const mat = (color, roughness, gloss = 0) => stage3dMat(T, { color, roughness, metalness: 0 }, true, gloss);
+      const mat = (color, roughness, gloss, surface) => stage3dMat(T, { color, roughness, metalness: 0 }, true, gloss, surface);
+      const made = STAGE3D_SURFACE;
 
-      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.floor, 0.55, 0.05));
+      const floor = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.floor, 0.55, 0.05, made.floor));
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, floorY - 0.001, depth / 2);
       g.add(floor);
 
-      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(albedo.deck, 0.6, 0.09));
+      const deck = new T.Mesh(new T.BoxGeometry(room.W, Math.max(0.04, deckH), room.D), mat(albedo.deck, 0.6, 0.12, made.deck));
       deck.position.set(0, -Math.max(0.04, deckH) / 2, room.D / 2);
       g.add(deck);
-      const edge = new T.LineSegments(
-        new T.EdgesGeometry(new T.BoxGeometry(room.W + 0.01, Math.max(0.04, deckH) + 0.01, room.D + 0.01)),
-        new T.LineBasicMaterial({ color: 0x3a3d4a })
-      );
-      edge.position.copy(deck.position);
-      g.add(edge);
+      // A thin edge strip round the top, so the stage reads in the dark.
+      const strip = new T.MeshBasicMaterial({ color: 0x3a3d4a });
+      for (const [w, d, x, z] of [[room.W, 0.03, 0, room.D], [0.03, room.D, -room.W / 2, room.D / 2], [0.03, room.D, room.W / 2, room.D / 2]]) {
+        const edge = new T.Mesh(new T.BoxGeometry(w + 0.03, 0.03, d), strip);
+        edge.position.set(x, -0.012, z);
+        g.add(edge);
+      }
 
       // Walls and ceiling are one-sided: from outside you look right in.
       const wallH = STAGE3D_WALL_H;
-      const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(albedo.back, 0.9));
+      const back = new T.Mesh(new T.PlaneGeometry(halfW * 2, wallH), mat(albedo.back, 0.9, 0, made.wall));
       back.position.set(0, floorY + wallH / 2, 0);
       g.add(back);
       if (room.on) {
-        const sideMat = mat(albedo.side, 0.9);
+        const sideMat = mat(albedo.side, 0.9, 0, made.wall);
         for (const side of [-1, 1]) {
           const wall = new T.Mesh(new T.PlaneGeometry(depth, wallH), sideMat);
           wall.rotation.y = -side * Math.PI / 2;
           wall.position.set(side * halfW, floorY + wallH / 2, depth / 2);
           g.add(wall);
         }
-        const ceiling = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.ceiling, 0.95));
+        const ceiling = new T.Mesh(new T.PlaneGeometry(halfW * 2, depth), mat(albedo.ceiling, 0.95, 0, made.ceiling));
         ceiling.rotation.x = Math.PI / 2;
         ceiling.position.set(0, box.y1, depth / 2);
         g.add(ceiling);
         const seats = stage3dSeats();
         const chairs = new T.InstancedMesh(stage3dJoin(T, [
-          { geo: new T.BoxGeometry(0.44, 0.07, 0.44), at: [0, 0.42, 0] },
-          { geo: new T.BoxGeometry(0.44, 0.48, 0.06), at: [0, 0.68, 0.2], rot: [0.12, 0, 0] },
-          { geo: new T.BoxGeometry(0.38, 0.4, 0.36), at: [0, 0.2, 0], color: 0x2a2a2a }
+          { geo: new T.BoxGeometry(0.44, 0.07, 0.43), at: [0, 0.42, 0] },
+          { geo: new T.BoxGeometry(0.42, 0.36, 0.05), at: [0, 0.71, 0.22], rot: [0.14, 0, 0] },
+          ...[-1, 1].flatMap((s) => [
+            { geo: new T.BoxGeometry(0.03, 0.4, 0.03), at: [s * 0.2, 0.2, -0.18], color: 0x55565c },
+            { geo: new T.BoxGeometry(0.03, 0.86, 0.03), at: [s * 0.2, 0.43, 0.2], rot: [0.05, 0, 0], color: 0x55565c }
+          ])
         ]), stage3dMat(T, { color: albedo.seats, roughness: 0.9, metalness: 0, vertexColors: true }, false), Math.max(1, seats.length));
         const o = new T.Object3D();
         seats.forEach((s, i) => {
@@ -9572,7 +10263,9 @@
       const T = stage3d.T;
       stage3dDispose(stage3d.rig);
       stage3dDispose(stage3d.beams);
+      stage3dDispose(stage3d.washes);
       const beams = new T.Group();
+      const washes = new T.Group();
       stage3d.items.clear();
       stage3d.targets = [];
       const g = new T.Group();
@@ -9661,7 +10354,7 @@
           g.add(glow);
         }
         g.add(root);
-        beams.add(beam);
+        (mover ? beams : washes).add(beam);
         stage3d.items.set(fx.id, { root, turn, aim, body, lens, lensR, lensAt, beam, glow, bodyMat, selMat });
       }
       // Ring where the selected light lands.
@@ -9677,6 +10370,8 @@
       stage3d.rig = g;
       stage3d.beamScene.add(beams);
       stage3d.beams = beams;
+      stage3d.washScene.add(washes);
+      stage3d.washes = washes;
       stage3dDisposeProbes();
       if (real) stage3dBuildProbes();
     }
@@ -9727,7 +10422,6 @@
           o.material = o.material.clone();
           o.userData.bakeCopy = true;
         }
-        if (o.isLineSegments) o.visible = false;
       });
       bake.add(copy);
       stage3d.bakeSpots = Array.from({ length: STAGE3D_REAL_SPOTS }, () => {
@@ -9834,6 +10528,10 @@
         stage3d.bloom = new T.UnrealBloomPass(new T.Vector2(size.x, size.y), cfg.bloom, 0.3, 0.95);
         composer.addPass(stage3d.bloom);
         composer.addPass(new T.OutputPass());
+        composer.addPass({
+          enabled: true, needsSwap: false, clear: false, renderToScreen: true, setSize() {}, dispose() {},
+          render(rr, out, pic) { stage3dFinish(rr, pic.texture); }
+        });
         stage3d.composer = composer;
         stage3d.targetKey = "";
       }
@@ -10038,7 +10736,7 @@
         bu.uRot.value = l.rot;
         bu.uSteps.value = l.cell >= 0 ? steps * 3 : steps;
         bu.uCamL.value.set(cam.x - lensO.x, cam.y - lensO.y, cam.z - lensO.z)
-          .applyQuaternion(it.beam.quaternion.clone().invert());
+          .applyQuaternion((stage3d.inverseBeam ??= new T.Quaternion()).copy(it.beam.quaternion).invert());
         if (it.glow) {
           it.glow.position.set(lensO.x + b.d.x * 0.03, lensO.y + b.d.y * 0.03, lensO.z + b.d.z * 0.03);
           // A lens pointing at you dazzles; seen from the side it only glows.
@@ -10054,7 +10752,7 @@
       stage3dUploadLights(lights);
       if (meter) stage3dShowMeter(lights, now);
       else u.uMeter.value = 0;
-      if (stage3d.hemi) stage3d.hemi.intensity = real ? 0 : meter ? 0 : STAGE3D_PLAIN_AMBIENT;
+      if (stage3d.hemi) stage3d.hemi.intensity = meter ? 0 : STAGE3D_HOUSE_LIGHT * stage3d.house * (real ? 3.2 : 2);
       if (real) {
         stage3dSetBakeLamps(litBeams);
         stage3dUpdateProbes();
@@ -10066,7 +10764,7 @@
         if (!stage3d.compiling && typeof stage3d.renderer.compileAsync === "function") {
           stage3d.compiling = true;
           stage3dHint("Preparing realistic lighting...");
-          Promise.all([stage3d.scene, stage3d.beamScene].map((one) => stage3d.renderer.compileAsync(one, stage3d.camera)))
+          Promise.all([stage3d.scene, stage3d.beamScene, stage3d.washScene].map((one) => stage3d.renderer.compileAsync(one, stage3d.camera)))
             .catch(() => {})
             .then(() => {
               stage3d.compiling = false;
@@ -10092,14 +10790,15 @@
       stage3d.renderScale = stage3d.adapt.scale;
     }
 
-    // Picture sizes: the scene at full size with its depth kept, the beams
-    // at half size (they are soft, and most of the work).
+    // Picture sizes: the scene at full size with its depth kept, moving head
+    // beams at half size and wash light, which is soft all over and most of
+    // the work, at a quarter.
     function stage3dSizeTargets(w, h, dpr) {
       const T = stage3d.T;
       const quality = effectiveStageQuality();
       const share = quality === "high" ? 1 : 0.5;
-      // Smooth edges cost memory bandwidth: only while the GPU keeps up.
-      const samples = quality === "high" || (quality !== "low" && dpr >= 0.9 && !stage3dReal()) ? 4 : 0;
+      // stage3dFinish smooths the edges; extra samples cost memory bandwidth.
+      const samples = quality === "high" ? 4 : 0;
       const key = `${w}x${h}@${dpr}/${share}/${samples}`;
       if (stage3d.targetKey === key) return;
       stage3d.targetKey = key;
@@ -10108,35 +10807,36 @@
       const bw = Math.max(1, Math.ceil(pw * share));
       const bh = Math.max(1, Math.ceil(ph * share));
       if (stage3d.sceneRT) { stage3d.sceneRT.depthTexture.dispose(); stage3d.sceneRT.dispose(); }
-      if (stage3d.beamRT) stage3d.beamRT.dispose();
+      for (const one of [stage3d.beamRT, stage3d.washRT, stage3d.picRT]) if (one) one.dispose();
       stage3d.sceneRT = new T.WebGLRenderTarget(pw, ph, { type: T.HalfFloatType, samples });
       stage3d.sceneRT.depthTexture = new T.DepthTexture(pw, ph);
       stage3d.beamRT = new T.WebGLRenderTarget(bw, bh, { type: T.HalfFloatType, depthBuffer: false });
+      stage3d.washRT = new T.WebGLRenderTarget(Math.ceil(bw / 2), Math.ceil(bh / 2), { type: T.HalfFloatType, depthBuffer: false });
+      stage3d.picRT = new T.WebGLRenderTarget(pw, ph, { type: T.HalfFloatType, depthBuffer: false });
       const u = stage3d.shared.u;
       u.uDepth.value = stage3d.sceneRT.depthTexture;
-      u.uPixel.value.set(1 / bw, 1 / bh);
       if (!stage3d.mix) {
-        stage3d.mix = new T.FullScreenQuad(new T.ShaderMaterial({
-          uniforms: { uScene: { value: null }, uBeams: { value: null } },
-          vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-          fragmentShader: `
-            uniform sampler2D uScene;
-            uniform sampler2D uBeams;
-            varying vec2 vUv;
-            void main() {
-              gl_FragColor = vec4(texture2D(uScene, vUv).rgb + texture2D(uBeams, vUv).rgb, 1.0);
-              #include <colorspace_fragment>
-            }`,
-          depthTest: false, depthWrite: false, toneMapped: false, blending: T.NoBlending
-        }));
+        stage3d.mix = stage3dQuad(T, STAGE3D_MIX_GLSL, {
+          uScene: { value: null }, uBeams: { value: null }, uWashes: { value: null }, uEncode: { value: 0 },
+          uDepth: u.uDepth, uNearFar: u.uNearFar
+        });
+        stage3d.finish = stage3dQuad(T, STAGE3D_FINISH_GLSL, { uPic: { value: null } });
       }
-      stage3d.mix.material.uniforms.uScene.value = stage3d.sceneRT.texture;
-      stage3d.mix.material.uniforms.uBeams.value = stage3d.beamRT.texture;
+      const mu = stage3d.mix.material.uniforms;
+      mu.uScene.value = stage3d.sceneRT.texture;
+      mu.uBeams.value = stage3d.beamRT.texture;
+      mu.uWashes.value = stage3d.washRT.texture;
       if (stage3d.composer) { stage3d.composer.setPixelRatio(dpr); stage3d.composer.setSize(w, h); }
     }
 
-    // Scene, then beams against its depth, then both together (Realistic:
-    // through bloom and the film curve).
+    function stage3dFinish(r, pic) {
+      stage3d.finish.material.uniforms.uPic.value = pic;
+      r.setRenderTarget(null);
+      stage3d.finish.render(r);
+    }
+
+    // Scene, then beams against its depth, then all together (Realistic:
+    // through bloom and the film curve), then smooth edges.
     function stage3dRender() {
       const r = stage3d.renderer;
       const cam = stage3d.camera;
@@ -10146,13 +10846,26 @@
       u.uNearFar.value.set(cam.near, cam.far);
       r.setRenderTarget(stage3d.sceneRT);
       r.render(stage3d.scene, cam);
-      r.setRenderTarget(stage3d.beamRT);
       r.setClearColor(0x000000, 0);
-      r.render(stage3d.beamScene, cam);
+      for (const [rt, beams] of [[stage3d.beamRT, stage3d.beamScene], [stage3d.washRT, stage3d.washScene]]) {
+        u.uPixel.value.set(1 / rt.width, 1 / rt.height);
+        r.setRenderTarget(rt);
+        // Clear empty targets so the mixer never reuses last frame's beams.
+        const group = beams===stage3d.beamScene ? stage3d.beams : stage3d.washes;
+        if (group && !group.children.some(beam=>beam.visible)) r.clear();
+        else r.render(beams, cam);
+      }
       r.setClearColor(STAGE3D_CLEAR, 1);
-      r.setRenderTarget(null);
-      if (stage3dReal() && stage3d.composer) stage3d.composer.render();
-      else stage3d.mix.render(r);
+      const film = stage3dReal() && stage3d.composer;
+      stage3d.mix.material.uniforms.uEncode.value = film ? 0 : 1;
+      if (film) {
+        r.setRenderTarget(null);
+        stage3d.composer.render();
+      } else {
+        r.setRenderTarget(stage3d.picRT);
+        stage3d.mix.render(r);
+        stage3dFinish(r, stage3d.picRT.texture);
+      }
     }
 
     // ----- Camera: presets, saved views, smooth moves -----
@@ -10160,7 +10873,7 @@
     const STAGE3D_VIEWS_KEY = "lc.stage3dViews";
     const STAGE3D_FLY_MS = 550;
 
-    // Camera presets. front: from the back of the seats; seat: a guest in the
+    // Camera presets. front: over the seats, the whole stage; seat: a guest in the
     // third row; stage: a performer looking out; podium: the speaker close up;
     // top: plan; side: through the side wall.
     function stage3dViewSpec(name) {
@@ -10179,8 +10892,9 @@
         const side = pod.x < 0 ? 1 : -1;
         return { pos: [pod.x + side * 2.6, pod.top + 1.1, pod.z + 4.2], target: [pod.x, pod.top, pod.z - 0.3] };
       }
-      const back = room.on ? room.D + room.hall.front_m + room.hall.audience_m - 0.5 : room.D + Math.max(8, room.W);
-      return { pos: [0, hallY + 6.5, back], target: [0, 0.8, room.D * 0.6] };
+      // Far enough back for the whole width of the stage and its bars.
+      const back = room.on ? room.D + Math.min(room.hall.front_m + room.hall.audience_m - 0.5, Math.max(8, room.W * 1.25)) : room.D + Math.max(8, room.W);
+      return { pos: [0, hallY + 5, back], target: [0, 1.7, room.D * 0.6] };
     }
 
     function stage3dSetView(name, jump = false) {
@@ -10600,6 +11314,13 @@
       requestStageDraw();
     }
 
+    // House light: how much of the room shows without any stage light.
+    function stage3dSetHouse(value) {
+      stage3d.house = aimClamp(Number(value) / 100, 0, 1);
+      try { localStorage.setItem(STAGE3D_HOUSE_KEY, String(stage3d.house)); } catch (err) {}
+      requestStageDraw();
+    }
+
     function stage3dSyncViews() {
       const el = document.getElementById("stage3dViews");
       if (!el) return;
@@ -10653,6 +11374,8 @@
       stage3dSyncViews();
       const haze = document.getElementById("stage3dHaze");
       if (haze) haze.value = String(Math.round(stage3d.haze * 100));
+      const house = document.getElementById("stage3dHouse");
+      if (house) house.value = String(Math.round(stage3d.house * 100));
     }
     // ===== STAGE-3D END =====
 
@@ -12897,6 +13620,10 @@
       for (let i = 1; i <= 9; i++) list.push({ id: `look:${i}`, label: `Look ${i}` });
       for (let i = 1; i <= 9; i++) list.push({ id: `chaser:${i}`, label: `Chaser ${i}` });
       list.push({ id: "chaser_stop", label: "Stop chaser" });
+      list.push({ id: "timeline_play", label: "Timeline play / pause" });
+      for (let i=1;i<=8;i++) list.push({id:"track:"+i,label:"Track "+i+" level"});
+      list.push({ id: "cue_go", label: "Cue stack GO" });
+      list.push({ id: "timeline_stop", label: "Timeline stop" });
       return list;
     }
     // A MIDI message as {kind, channel, number, value}, or null (clock, sysex...).
@@ -12927,6 +13654,22 @@
     function midiRun(action, m) {
       const press = m.kind === "note" ? m.on : m.value >= 64;
       if (action === "master") { setMasterLevel(m.kind === "cc" ? m.value / 127 : (m.on ? 1 : 0)); return; }
+      if (action.startsWith("track:")) {
+        const track = tl.show?.tracks[Number(action.slice(6))-1];
+        if (!track || m.kind!=="cc") return;
+        const level = m.value/127;
+        const show = tl.show.name;
+        const send = final => sendMsg({type:"timeline_track",track:track.id,level,show,final});
+        track.level = level;
+        send(false);
+        tlSyncFaders();
+        midiUi.timers ||= new Map();
+        clearTimeout(midiUi.timers.get(action));
+        midiUi.timers.set(action,setTimeout(()=>{
+          if (tl.show?.name===show && tlTrack(track.id)?.level===level) send(true);
+        },160));
+        return;
+      }
       if (action.startsWith("flash:")) {
         const target = action.slice(6);
         if (press) flashStart(target); else flashStop(target);
@@ -12940,8 +13683,12 @@
       else if (action.startsWith("look:")) looksGoIndex(Number(action.slice(5)) - 1);
       else if (action.startsWith("chaser:")) chasersGoIndex(Number(action.slice(7)) - 1);
       else if (action === "chaser_stop") chasersStop();
+      else if (action === "timeline_play") tlCmd("toggle");
+      else if (action === "cue_go") showGo();
+      else if (action === "timeline_stop") tlCmd("stop");
     }
     function midiOnMessage(event) {
+      if (event.data?.[0] === 0xf1) return showTimecode(event);
       const m = midiParse(event.data);
       if (!m) return;
       const key = midiKey(m);
@@ -13169,6 +13916,1627 @@
       pushAudioConfig();
     }
 
+    // TIMELINE-UI-START
+    // --- Timeline (timeline.py on the engine) ---
+    // The engine owns the show and the playhead; this page draws them and
+    // sends edits. Times are ms. tl.a..tl.b is the part of the show in view.
+    const LS_TL_GRID = "lc.timelineGrid";
+    const LS_TL_SNAP = "lc.timelineSnap";
+    const TL_COLOURS = ["#ffd00b", "#f79432", "#2f9be0", "#f7476f", "#dd62ad", "#5cc94a", "#2cc4b3", "#a58bf5"];
+    const TL_MIN_CLIP = 100;
+    const TL_MAX_MS = 4 * 3600 * 1000;
+    const tl = {
+      show: null, shows: [], rev: -1, boot: "", state: "stopped", mode: "edit",
+      pos: 0, at: 0, holdPos: 0, inView: true, a: 0, b: 60000,
+      track: null, clip: null, copied: null, undo: [], redo: [],
+      grid: storageGet(LS_TL_GRID) === "beats" ? "beats" : "time", snap: storageGet(LS_TL_SNAP) !== "0",
+      view: "timeline", drag: null, fading: null, raf: 0,
+    };
+
+    // Pure helpers (tests/js/test_client_timeline.js)
+    function tlTimeText(ms) {
+      const cs = Math.max(0, Math.round(ms / 10));
+      const two = (n) => String(n).padStart(2, "0");
+      return `${two(Math.floor(cs / 6000))}m${two(Math.floor(cs / 100) % 60)}s${two(cs % 100)}`;
+    }
+    // "00m08s80", "1:08.8" or plain seconds "8.8" -> ms, or null.
+    function tlParseTime(text) {
+      const s = String(text).trim().toLowerCase().replace(",", ".");
+      let m = /^(?:(\d+)m)?\s*(\d+)s(\d{1,2})?$/.exec(s);
+      if (m) return ((Number(m[1]) || 0) * 60 + Number(m[2])) * 1000 + Number((m[3] || "0").padEnd(2, "0")) * 10;
+      m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(s);
+      return m ? Math.round(((Number(m[1]) || 0) * 60 + Number(m[2])) * 1000) : null;
+    }
+    // Grid lines for a..b: the closest spacing whose labels still fit.
+    function tlTicks(a, b, px, grid, bpm) {
+      const beat = 60000 / bpm;
+      const steps = grid === "beats"
+        ? [[beat, beat / 4], [4 * beat, beat], [16 * beat, 4 * beat], [64 * beat, 16 * beat], [256 * beat, 64 * beat], [1024 * beat, 256 * beat]]
+        : [[100, 20], [200, 50], [500, 100], [1000, 200], [2000, 400], [5000, 1000], [10000, 2000], [15000, 5000], [30000, 5000],
+          [60000, 10000], [120000, 30000], [300000, 60000], [600000, 120000], [1800000, 300000], [3600000, 600000]];
+      const perPx = (b - a) / Math.max(1, px);
+      const room = grid === "beats" ? 46 : 92;
+      const [major, minor] = steps.find(([m]) => m / perPx >= room) || steps[steps.length - 1];
+      const per = Math.round(major / minor);
+      const ticks = [];
+      for (let i = Math.max(0, Math.ceil(a / minor - 1e-6)); i * minor <= b && ticks.length < 2000; i++) {
+        const t = i * minor;
+        const isMajor = i % per === 0;
+        let label = "";
+        if (isMajor && grid === "beats") {
+          const n = Math.round(t / beat);
+          label = n % 4 ? `${Math.floor(n / 4) + 1}.${(n % 4) + 1}` : String(n / 4 + 1);
+        } else if (isMajor) label = tlTimeText(t);
+        ticks.push({ t, major: isMajor, label });
+      }
+      return { minor, ticks };
+    }
+    // Nearest edge within tol, else the nearest grid line.
+    function tlSnapTime(t, edges, tol, minor) {
+      let best = null;
+      edges.forEach((e) => { if (Math.abs(e - t) <= tol && (best === null || Math.abs(e - t) < Math.abs(best - t))) best = e; });
+      return Math.max(0, best === null ? Math.round(t / minor) * minor : best);
+    }
+    // Start nearest to the wanted one where a clip fits between the others.
+    function tlFit(clips, start, length, ignoreId) {
+      const others = clips.filter((c) => c.id !== ignoreId);
+      const free = (s) => s >= 0 && others.every((c) => s + length <= c.start_ms || s >= c.start_ms + c.length_ms);
+      const want = Math.max(0, Math.round(start));
+      if (free(want)) return want;
+      const spots = others.flatMap((c) => [c.start_ms - length, c.start_ms + c.length_ms]).filter(free);
+      return spots.reduce((x, y) => (Math.abs(y - want) < Math.abs(x - want) ? y : x));
+    }
+    // A clip with one end moved to t, stopped by its neighbours.
+    function tlResized(clips, clip, side, t) {
+      const others = clips.filter((c) => c.id !== clip.id);
+      let start = clip.start_ms;
+      let end = start + clip.length_ms;
+      if (side === "left") {
+        const low = Math.max(0, ...others.filter((c) => c.start_ms < start).map((c) => c.start_ms + c.length_ms));
+        start = Math.round(Math.max(low, Math.min(end - TL_MIN_CLIP, t)));
+      } else {
+        const high = Math.min(TL_MAX_MS, ...others.filter((c) => c.start_ms >= end).map((c) => c.start_ms));
+        end = Math.round(Math.min(high, Math.max(start + TL_MIN_CLIP, t)));
+      }
+      const length = end - start;
+      const fadeIn = Math.min(clip.fade_in_ms, length);
+      return { ...clip, start_ms: start, length_ms: length, fade_in_ms: fadeIn, fade_out_ms: Math.min(clip.fade_out_ms, length - fadeIn) };
+    }
+    // Where a chaser starts over inside a clip, as % of the clip.
+    function tlNotches(chaser, length, bpm) {
+      const n = chaser.steps.length;
+      if (!n) return [];
+      const step = chaser.beats * 60000 / (chaser.sync === "music" ? bpm : chaser.bpm);
+      const lap = step * (chaser.order === "bounce" && n > 1 ? 2 * n - 2 : n);
+      const count = Math.ceil(length / lap - 1e-6) - 1;
+      if (count < 1 || count > 64) return [];
+      return Array.from({ length: chaser.order === "once" ? 1 : count }, (_, i) => (i + 1) * lap / length * 100);
+    }
+
+    // Show programming and playback. Only the engine can commit show edits.
+    const showEl = id => document.getElementById(id);
+    const showDesk = { page: "", next: 0, pending: false, mtc: false, parts: [], audio: null, wave: null };
+    function showIssues(show, sources) {
+      const issues = [];
+      const check = (label, kind, ref) => {
+        const src = sources.find(s => s.kind === kind && s.ref.toLowerCase() === ref.toLowerCase());
+        if (!src) issues.push(label + " · Missing " + kind + " “" + ref + "”");
+        else if (src.chaser && (!src.chaser.steps.length || src.chaser.steps.some(step => !step.count)))
+          issues.push(label + " · Empty steps in " + ref);
+        else if (src.count === 0) issues.push(label + " · Empty Look " + ref);
+      };
+      for (const t of show.tracks) for (const c of t.clips) {
+        check(t.name, c.kind, c.ref);
+        if (c.start_ms + c.length_ms > show.length_ms) issues.push(t.name + " · " + c.ref + " extends past the end");
+      }
+      (show.cues || []).forEach((c,i) => {
+        check("Cue " + (i+1), "look", c.ref);
+        if (c.palette && !show.palettes.some(p => p.name === c.palette)) issues.push("Missing palette " + c.palette);
+      });
+      return issues;
+    }
+    function showNotice(message) {
+      if (showEl("showDialog")?.open) showEl("showNotice").textContent = message;
+      else tlSay(message, true);
+    }
+    function showTools() {
+      const count = showIssues(tl.show, tlSources()).length;
+      showEl("showCheck").textContent = count ? count + " warnings" : "Check show";
+      showEl("showCheck").style.color = count ? "#ffca77" : "";
+      showEl("showMark").disabled = tl.mode === "live";
+      tlFill(showEl("showMarkers"), '<option value="">Markers</option>' + (tl.show.markers || []).map(m =>
+        `<option value="${m.ms}">${tlTimeText(m.ms)} · ${looksEsc(m.name)}</option>`).join(""));
+    }
+    function showMarker() {
+      const ms = Math.round(Math.min(tlPos(),tl.show.length_ms));
+      if (tl.show.markers.length >= 128) return showNotice("128 markers maximum.");
+      const name = prompt("Marker at " + tlTimeText(ms), "Marker " + (tl.show.markers.length+1))?.trim().slice(0,40);
+      if (name) tlCommit(s => { s.markers.push({ms,name}); s.markers.sort((a,b) => a.ms-b.ms); });
+    }
+    function showWaveDraw() {
+      const canvas = showEl("showWave"), wave = showDesk.wave;
+      canvas.hidden = !wave;
+      if (!wave) return;
+      const width = canvas.width = Math.max(1, Math.round(tlLaneBox().width));
+      canvas.style.width = width+"px";
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#64d4c3";
+      const a = tl.a * wave.rate, step = (tl.b - tl.a) * wave.rate / width;
+      for (let x=0; x<width; x++) {
+        let peak = 0;
+        for (let i=Math.floor(a+x*step); i<Math.min(wave.peaks.length,a+(x+1)*step); i++) peak = Math.max(peak,wave.peaks[i]);
+        ctx.fillRect(x,27-peak*26,1,Math.max(1,peak*52));
+      }
+    }
+    function showDetach() {
+      showDesk.token = {};
+      if (showDesk.audio) {
+        showDesk.audio.pause();
+        URL.revokeObjectURL(showDesk.audio.src);
+      }
+      showDesk.audio = showDesk.wave = null;
+      showDesk.monitor = false;
+    }
+    async function showAudio(file) {
+      if (!file) return;
+      if (file.size > 100*1024*1024) return showNotice("Choose a reference under 100 MB.");
+      showDetach();
+      tlRender();
+      const token = showDesk.token;
+      showNotice("Reading waveform…");
+      try {
+        const decoder = new OfflineAudioContext(1,1,12000);
+        const data = await decoder.decodeAudioData(await file.arrayBuffer());
+        if (token !== showDesk.token) return;
+        const peaks = new Float32Array(Math.ceil(data.length/120));
+        for (let c=0; c<data.numberOfChannels; c++) {
+          const samples = data.getChannelData(c);
+          for (let i=0; i<samples.length; i++) {
+            const j = Math.floor(i/120);
+            peaks[j] = Math.max(peaks[j],Math.abs(samples[i]));
+          }
+        }
+        if (data.duration>14400 || data.duration<1) throw new Error("Audio length");
+        showDesk.wave = {peaks, rate:data.sampleRate/120000, name:file.name, ms:Math.round(data.duration*1000)};
+        showDesk.audio = new Audio(URL.createObjectURL(file));
+        if (showEl("showDialog").open && showDesk.page === "sync") showOpen("sync");
+        tlRender();
+      } catch (e) { showNotice("Could not decode this audio file."); }
+    }
+    function showMonitor() {
+      const audio = showDesk.audio;
+      if (!audio || !Number.isFinite(audio.duration)) return;
+      const sec = tlPos()/1000;
+      if (!showDesk.monitor || tl.state !== "playing" || sec >= audio.duration || !liveConnected) {
+        if (!audio.paused) audio.pause();
+        return;
+      }
+      if (Math.abs(audio.currentTime-sec) > .12) audio.currentTime = sec;
+      if (audio.paused) audio.play().catch(() => {
+        if (audio === showDesk.audio && showDesk.monitor && liveConnected && tl.state === "playing") {
+          showDesk.monitor = false;
+          showNotice("Audio paused. Enable monitoring again from Audio & sync.");
+        }
+      });
+    }
+    // Only follow complete, ascending MIDI timecode quarter-frame sequences.
+    function showQuarter(parts, byte) {
+      const part = byte >> 4;
+      if (!part || part !== parts.length) parts.length = 0;
+      if (part !== parts.length) return null;
+      parts.push(byte & 15);
+      if (part !== 7) return null;
+      const [f,F,s,S,m,M,h,H] = parts.splice(0);
+      const rate = [24,25,30,30][H>>1], frame=f+16*F, sec=s+16*S, min=m+16*M, hour=h+16*(H&1);
+      if (!rate || hour>=24 || min>=60 || sec>=60 || frame>=rate) return null;
+      const minutes = hour*60+min;
+      let frames = (minutes*60+sec)*rate+frame+2;
+      if ((H>>1) !== 2) return frames*1000/rate;
+      frames -= 2*(minutes-Math.floor(minutes/10));
+      return frames*1001/30;
+    }
+    function showTimecode(event) {
+      if (!showDesk.mtc || !tl.show || tl.state !== "playing" || event.data.length !== 2) return;
+      const port = event.target?.id;
+      if (showDesk.port && showDesk.port !== port) return;
+      if (performance.now() - (showDesk.packetAt||0) > 200) showDesk.parts.length=0;
+      showDesk.packetAt = performance.now();
+      showDesk.port = port;
+      const ms = showQuarter(showDesk.parts,event.data[1]);
+      if (ms == null) return;
+      showDesk.last = performance.now();
+      const pos = ms - showDesk.offset;
+      if (pos<0 || pos>=tl.show.length_ms) { showDesk.last=0; return; }
+      if (Math.abs(pos-tlPos())>80) tlSeek(pos);
+    }
+    function showGo() {
+      const index = showDesk.next, cue = tl.show?.cues?.[index];
+      if (!cue || showDesk.pending) return;
+      if (tl.mode === "blind") return showNotice("Blind mode · switch to Edit or Live to run cues.");
+      showDesk.pending = sendMsg({type:"go_look",name:cue.ref,cue:index,rev:tl.rev});
+      if (!showDesk.pending) showNotice("Engine offline.");
+    }
+    function showCueResult(msg) {
+      if (!showDesk.pending || msg.action !== "go_look") return;
+      showDesk.pending = false;
+      if (!msg.ok) return showNotice(msg.error);
+      if (msg.name === tl.show.cues[showDesk.next]?.ref) showDesk.next++;
+      if (showEl("showDialog").open && showDesk.page==="perform") {
+        const next = tl.show.cues[showDesk.next];
+        showEl("showGoBtn").textContent = next ? "GO "+(showDesk.next+1) : "GO";
+        showEl("showGoBtn").disabled = !next || tl.mode==="blind";
+        showEl("showNext").textContent = next ? "Next · "+next.ref+" "+next.palette : "End of stack";
+      }
+    }
+    function showEdit(fn) {
+      if (tl.mode === "live") return showNotice("Switch to Edit or Blind to program the show.");
+      if (tlCommit(fn)) showOpen(showDesk.page);
+    }
+    function showSave(kind) {
+      const items = tl.show[kind], name = showEl("showName").value.trim().replace(/\s+/g," ").slice(0,40);
+      if (!name) return showNotice("Enter a group or palette name.");
+      const ids = [...document.querySelectorAll("#showFixtures input:checked")].map(el => el.value);
+      if (!ids.length) return showNotice("Select one or more fixtures.");
+      const index = items.findIndex(x => x.name === name);
+      if (index<0 && items.length >= (kind==="groups"?32:64)) return showNotice("This pool is full.");
+      if (index>=0 && !confirm("Update "+name+" everywhere in this show?")) return;
+      let item = {name,ids};
+      if (kind==="palettes") {
+        const channels = {};
+        for (const fx of state.fixtures.filter(f => ids.includes(String(f.id)))) {
+          const span = fixtureDeskSpan(fx), base = (span.universe-1)*512+span.start;
+          const roles = fixtureProfile(fx.mode).roles || {};
+          const type = showEl("showAttr").value;
+          for (let i=0;i<span.width;i++) {
+            const role = Object.keys(roles).find(r => Number(roles[r]) === i);
+            const match = type==="position" ? ["pan","tilt","pan_fine","tilt_fine"].includes(role)
+              : type==="colour" ? ["r","g","b","w"].includes(role) || /colou?r|amber|uv\b/i.test(span.names[i])
+              : /gobo|focus|zoom|iris|prism|frost/i.test(span.names[i]);
+            if (match) channels[base+i] = Number(state.channels[base+i] || 0);
+          }
+        }
+        if (!Object.keys(channels).length) return showNotice("No matching channels on this selection.");
+        item = {name,channels};
+      }
+      showEdit(s => { s[kind][index<0 ? items.length : index] = item; });
+    }
+    function showGroup(i) {
+      const group = tl.show.groups[i];
+      showEl("showName").value = group.name;
+      document.querySelectorAll("#showFixtures input").forEach(el => el.checked = group.ids.includes(el.value));
+    }
+    function showLevel(i,value) {
+      if (!tl.show.groups[i]) return;
+      if (tl.mode==="blind") return showNotice("Blind mode · group output disabled.");
+      const updates = [];
+      for (const fx of state.fixtures.filter(f => tl.show.groups[i].ids.includes(String(f.id)))) {
+        const roles = fixtureProfile(fx.mode).roles || {}, span = fixtureDeskSpan(fx);
+        const keys = "dimmer" in roles ? ["dimmer"] : ["r","g","b","w"];
+        for (const role of keys) if (role in roles) updates.push({channel:(span.universe-1)*512+span.start+roles[role],value:+value});
+      }
+      if (!updates.length) return showNotice("No dimmer or RGBW channels found.");
+      sendMsg(value==null ? {type:"release_channels",channels:updates.map(u=>u.channel)} : {type:"set_channels",updates});
+    }
+    function showSearch(query) {
+      // Production tools are reachable without leaving the active workspace.
+      const commands = [...document.querySelectorAll("#tabBar [data-tab]")].map(b => [b.textContent.trim(),()=>activateTab(b.dataset.tab)]);
+      for (const [page,label] of Object.entries(labPages)) commands.push([label,()=>openLab(page)]);
+      commands.push(["Check show · diagnostics & recovery",()=>showOpen("check")],["Perform",()=>{activateTab("timeline");showOpen("perform");}],["Floating 3D preview",()=>openStagePopout(true)]);
+      for (const f of state.fixtures || []) commands.push(["Fixture · "+(f.label||f.id),()=>jumpToDeskForFixtureId(f.id)]);
+      for (const src of tlSources()) commands.push([src.kind+" · "+src.ref,()=>{
+        activateTab("scenes");
+        const card = [...document.querySelectorAll(".look-card")].find(el=>el.dataset[src.kind]===src.ref);
+        card?.scrollIntoView({block:"center"});
+        card?.querySelector(".look-go")?.focus({preventScroll:true});
+      }]);
+      showDesk.commands = commands.filter(([label]) => label.toLowerCase().includes(query.trim().toLowerCase()));
+      showEl("showResults").innerHTML = showDesk.commands.map(([label],i) =>
+        `<button onclick="showEl('showDialog').close();showDesk.commands[${i}][1]()">${looksEsc(label)}</button>`).join("") || "No matches";
+    }
+    function showPads() {
+      const sources = tlSources();
+      const key = "showPads."+tl.show.name;
+      let order = [];
+      try { order = JSON.parse(storageGet(key)||"[]"); } catch {}
+      const id = s => s.kind+"/"+s.ref;
+      if (Array.isArray(order)) sources.sort((a,b)=>(order.indexOf(id(a))+1||999)-(order.indexOf(id(b))+1||999));
+      showDesk.pads = sources;
+      return sources.map((s,i)=>`<button data-pad="${i}" class="${s.kind}" onclick="showPad(${i})" ${tl.mode==="blind"?"disabled":""}>
+          <small>${s.kind.toUpperCase()}</small>${looksEsc(s.ref)}</button>`).join("");
+    }
+    function showPad(i) {
+      const pad = showDesk.pads[i];
+      if (!pad) return;
+      if (showDesk.arrange) {
+        const list = showDesk.pads.slice();
+        list.unshift(...list.splice(i,1));
+        storageSet("showPads."+tl.show.name,JSON.stringify(list.map(s=>s.kind+"/"+s.ref)));
+        showOpen("perform");
+      } else if (tl.mode!=="blind") {
+        if (pad.kind==="look") looksGo(pad.ref); else chasersGo(pad.ref);
+      }
+    }
+    const labPages = {rehearse:"Rehearse", compare:"Compare audio", report:"Readiness report", patch:"Smart patch", limits:"Output limits", history:"Versions"};
+    const lab = {page:"rehearse", seq:0, pending:{}, ms:0, playing:false};
+    function stopLab() {
+      clearInterval(lab.timer);
+      lab.playing=false;
+      lab.token={};
+      lab.pending={};
+      lab.waiting=false;
+    }
+    function openLab(page) {
+      if (!tl.show || !labPages[page]) return;
+      lab.page=page;
+      showOpen("lab");
+    }
+    function labSend(action, extra={}) {
+      const request=++lab.seq;
+      lab.pending[action]=request;
+      if (!sendMsg({type:"production",action,request,boot:tl.boot,rev:tl.rev,...extra})) {
+        labStatus("Offline. Reconnect and retry.");
+        return false;
+      }
+      return true;
+    }
+    function labStatus(message) {
+      const bar=showEl("labStatus");
+      if (bar) bar.textContent=message;
+    }
+    function labTransport(length) {
+      return `<div class="show-line">
+        <button id="labPlay" onclick="labPlay()">Simulate</button>
+        <input id="labSeek" type="range" aria-label="Simulation position" min="0" max="${length-1}" value="0" oninput="labSeek(+this.value)">
+        <output id="labClock">${tlTimeText(0)}</output></div>`;
+    }
+    function renderLab() {
+      stopLab();
+      lab.ms=0;
+      lab.plan=null;
+      lab.frames=null;
+      const page=lab.page, esc=looksEsc;
+      showEl("showBody").innerHTML=`<nav class="lab-nav" aria-label="Production tools">${Object.entries(labPages).map(([k,label])=>
+        `<button aria-pressed="${k===page}" onclick="openLab('${k}')">${label}</button>`).join("")}</nav>
+        <section id="labContent"></section><div id="labStatus" role="status"></div>`;
+      const box=showEl("labContent");
+      if (page==="rehearse") {
+        box.innerHTML=`<h3>${esc(tl.show.name)} · Timeline simulation</h3>
+          <p>Independent playhead · no DMX writes. Any live show continues separately. Blackout all still controls the rig.</p>
+          ${labTransport(tl.show.length_ms)}
+          <label>Inspect <select id="labFixture" onchange="labDraw()"><option value="">All patched fixtures</option></select></label>
+          <div class="lab-grid" id="labFixtures"></div>
+          <details><summary>Timeline DMX values</summary><pre id="labReport"></pre></details>`;
+        (state.fixtures||[]).forEach((fx,i)=>showEl("labFixture").add(new Option(fx.label || fx.id,String(i))));
+        lab.values={};
+        labSeek(0);
+      } else if (page==="compare") {
+        box.innerHTML=`<h3>Compare Auto DJ personalities</h3>
+          <p>Choose a local file up to 10 minutes. Your browser decodes it silently. Only three band levels per 100 ms go to the engine. Set the tempo for the beat grid.</p>
+          <div class="show-line"><input type="file" id="labFile" accept="audio/*" aria-label="Reference audio">
+          <label>BPM <input id="labBpm" type="number" min="30" max="240" value="${tl.show.bpm}"></label>
+          <button onclick="labAnalyze()">Analyze</button></div>
+          <div id="labCompare"></div><p>Estimates use neutral genre, bass as the beat accent and the current Auto DJ intensity cap. No audio playback or device output.</p>`;
+      } else if (page==="report") {
+        box.innerHTML=`<h3>${esc(tl.show.name)} · Pre-show checks</h3>
+          <div class="show-line"><button onclick="openLab('report')">Refresh</button>
+          <button id="labExport" disabled onclick="labExport()">Download report</button></div>
+          <pre id="labReport">Checking timeline and patch…</pre>`;
+        labSend("report");
+      } else if (page==="patch") {
+        box.innerHTML=`<h3>Resolve fixture addresses</h3>
+          <p>Keep valid assignments and move conflicts into free space on their existing universe. Protected addresses are reserved. No settings are saved automatically.</p>
+          <div class="show-line"><label><input type="checkbox" id="labCompact" onchange="showEl('applyPlan').disabled=true"> Repack all fixtures</label>
+          <button onclick="labSend('plan',{compact:showEl('labCompact').checked})">Calculate plan</button></div>
+          <pre id="labReport"></pre>
+          <p>Physical addresses, saved cues, channel copies and node mappings need separate review. Black out and stop other writers first.</p>
+          <button id="applyPlan" disabled onclick="labApply()">Apply reviewed addresses</button>`;
+        labSend("plan",{compact:false});
+      } else if (page==="limits") {
+        const cfg=state.controller_limits||{};
+        box.innerHTML=`<h3>Session limits · controller writes</h3>
+          <label><input type="checkbox" id="limit_enabled" ${cfg.enabled?"checked":""}> Enable limits until engine restart</label>
+          <p>Exclude travel outside this coarse DMX window for all moving heads. Check each head’s calibration. These controls cannot enforce physical clearance.</p>
+          <div class="lab-grid">${Object.entries({pan_min:"Pan min",pan_max:"Pan max",tilt_min:"Tilt min",tilt_max:"Tilt max",brightness:"Ceiling %",rise_ms:"Rise interval ms"}).map(([key,label])=>
+            `<label>${label}<input type="number" id="limit_${key}" min="0" max="${key==="brightness"?100:key==="rise_ms"?3000:255}" value="${Number(cfg[key]||0)}"></label>`).join("")}</div>
+          <label><input type="checkbox" id="labZone" ${cfg.zone?"checked":""}> Block moves crossing a DMX rectangle</label>
+          <div class="lab-grid">${["Pan from","Pan to","Tilt from","Tilt to"].map((name,i)=>`<label>${name}<input type="number" id="zone${i}" min="0" max="255" value="${Number(cfg.zone?.[i]??[110,145,110,145][i])}"></label>`).join("")}</div>
+          <p>Applies to all heads with both axes. Unknown starting positions and moves from inside the rectangle are held. Verify current positions before enabling.</p>
+          <label><input type="checkbox" id="limit_lock_shutter" ${cfg.lock_shutter?"checked":""}> Lock recognized shutter / strobe channels to profile defaults (${Number(state.shutter_count||0)})</label>
+          <p>Rise interval spaces large intensity pulses. Zero disables it. Verify shutter defaults on your hardware. Limits affect subsequent writes only. Protected holds, external controls and passthrough can bypass them.</p>
+          <button onclick="labLimits()">Apply session limits</button>`;
+      } else {
+        box.innerHTML=`<h3>Automatic timeline versions</h3>
+          <p>Restore a separate copy. The current show stays open. Looks and chasers are resolved from the current library.</p>
+          <label>Saved before <select id="labVersion" onchange="labNames()"></select></label>
+          <label>Show <select id="labSavedShow"></select></label>
+          <button id="labRestore" disabled onclick="labSend('restore',{key:showEl('labVersion').value,name:showEl('labSavedShow').value})">Restore as new show</button>`;
+        labSend("versions");
+      }
+    }
+    function labNames() {
+      showEl("labRestore").disabled=true;
+      labSend("list_version",{key:showEl("labVersion").value});
+    }
+    function labApply() {
+      if (lab.plan?.length && window.confirm("Apply these addresses to the current session? Check physical fixtures and saved references before playback.")) {
+        showEl("applyPlan").disabled=true;
+        labSend("patch",{compact:showEl("labCompact").checked,changes:lab.plan});
+      }
+    }
+    function labLimits() {
+      const settings={};
+      for (const input of showEl("labContent").querySelectorAll("input")) {
+        if (!input.checkValidity() || input.value==="") return labStatus("Check the range of each limit.");
+        if (input.id.startsWith("limit_")) settings[input.id.slice(6)] = input.type==="checkbox"?input.checked:Number(input.value);
+      }
+      if (showEl("labZone").checked) settings.zone=[0,1,2,3].map(i=>Number(showEl("zone"+i).value));
+      labSend("limits",{settings});
+    }
+    function labPlay() {
+      const seek=showEl("labSeek"), button=showEl("labPlay");
+      clearInterval(lab.timer);
+      lab.playing=!lab.playing;
+      button.textContent=lab.playing?"Pause":"Simulate";
+      if (!lab.playing) return;
+      if (lab.ms>=+seek.max) labSeek(0);
+      lab.anchor=performance.now()-lab.ms;
+      lab.timer=setInterval(()=>{
+        const ms=Math.min(+seek.max,Math.round(performance.now()-lab.anchor));
+        labSeek(ms,true);
+        if (ms>=+seek.max) labPlay();
+      },125);
+    }
+    function labSeek(ms,tick=false) {
+      lab.ms=ms;
+      if (!tick) lab.anchor=performance.now()-ms;
+      showEl("labSeek").value=ms;
+      showEl("labClock").textContent=tlTimeText(ms);
+      if (lab.page==="compare") return labDraw();
+      if (!lab.waiting) lab.waiting=labSend("frame",{ms});
+    }
+    function labDraw() {
+      const grid=showEl("labFixtures");
+      if (!grid) return;
+      if (lab.page==="compare") {
+        grid.innerHTML=Object.entries(lab.frames).map(([name,frames])=>{
+          const [section,level,motion,r,g,b]=frames[Math.floor(lab.ms/100)];
+          return `<article style="border-top:4px solid rgb(${+r},${+g},${+b})"><strong>${looksEsc(name)}</strong>
+            <small>${looksEsc(section)}</small>Light ${+level}%<meter max="100" value="${+level}"></meter>
+            Travel ${+motion}%<meter max="100" value="${+motion}"></meter></article>`;
+        }).join("");
+        return;
+      }
+      const selected=showEl("labFixture").value, frames=[];
+      for (const [i,fx] of (state.fixtures||[]).entries()) {
+        if (selected!=="" && i!==+selected) continue;
+        const base=512*(fx.universe-1)+fx.start_addr;
+        const values=Array.from({length:getChannelFootprint(fx.mode)},(_,j)=>lab.values[base+j]??"–");
+        const roles=fixtureProfile(fx.mode).roles||{};
+        const keys=roles.dimmer==null?["r","g","b","w"]:["dimmer"];
+        const peak=Math.max(0,...keys.map(k=>+values[roles[k]]||0));
+        frames.push(`<article><strong>${looksEsc(fx.label||fx.id)}</strong><small>U${+fx.universe} / ${+fx.start_addr} · ${looksEsc(fx.mode)}</small>
+          <meter max="255" value="${peak}"></meter><small>${values.map(looksEsc).join(" · ")}</small></article>`);
+      }
+      grid.innerHTML=frames.join("")||"No fixtures patched.";
+      showEl("labReport").textContent=Object.entries(lab.values).map(([ch,v])=>"U"+(1+Math.floor((ch-1)/512))+" / "+((ch-1)%512+1)+"  "+v).join("\n")||"No timeline output here.";
+    }
+    function labReply(msg) {
+      if (showDesk.page!=="lab" || !showEl("showDialog")?.open || lab.pending[msg.action]!==msg.request) return;
+      delete lab.pending[msg.action];
+      if (msg.action==="frame") lab.waiting=false;
+      if (msg.error) {
+        if (lab.playing) labPlay();
+        labStatus(msg.error);
+        return;
+      }
+      labStatus(msg.notice || "");
+      const report=showEl("labReport");
+      if (msg.action==="frame") {
+        lab.values=msg.values;
+        labDraw();
+        if (msg.ms!==lab.ms) lab.waiting=labSend("frame",{ms:lab.ms});
+      } else if (msg.action==="report") {
+        const health=showDesk.health;
+        const warnings=new Set([...showIssues(tl.show,tlSources()),...msg.issues]);
+        if (!state.fixtures?.length) warnings.add("No fixtures patched.");
+        if (!health) warnings.add("No engine health sample available.");
+        else {
+          const routes=health.health.routes;
+          for (const w of patchWarnings(state.fixtures||[],routes,getChannelFootprint)) warnings.add(w);
+          for (const {universe,output,input} of routes) {
+            if (output.error || output.connected===false) warnings.add("Universe "+universe+" · "+(output.error || "disconnected"));
+            if (input.error || (input.plugin!=="none" && input.live===false)) warnings.add("Universe "+universe+" · input unavailable");
+          }
+          if (health.master===0 || health.audio_paused_by_blackout) warnings.add("Master at zero or blackout active.");
+          if (health.health.frame?.late) warnings.add("Engine reported late frames.");
+          if (health.audio_enabled && (!health.audio_available || health.health.audio_age_ms==null || health.health.audio_age_ms>1000)) warnings.add("Audio samples missing.");
+          if (health.config_error) warnings.add(health.config_error);
+        }
+        report.textContent=[tl.show.name+" · "+new Date().toLocaleString(),
+          msg.clips+" clips checked · "+(state.fixtures||[]).length+" fixtures",
+          state.controller_limits?.enabled?"Session limits enabled":"Session limits disabled",
+          "", ...([...warnings].length?[...warnings]:["No issues detected by these checks."]),
+          msg.count>100?"Timeline findings truncated to 100.":"",
+          "Review intentional gaps, shared channels and dark steps. Confirm real output separately."].join("\n");
+        showEl("labExport").disabled=false;
+      } else if (msg.action==="plan") {
+        lab.plan=msg.changes;
+        report.textContent=msg.changes.map(m=>m.label+" · U"+m.universe+" / "+m.old+" → "+m.new+" ("+m.width+" ch)").join("\n")||"No address changes needed.";
+        showEl("applyPlan").disabled=!msg.changes.length;
+      } else if (msg.action==="versions") {
+        showEl("labVersion").replaceChildren(...msg.keys.map(key=>new Option(new Date(Number(key.slice(0,-6))).toLocaleString(),key)));
+        if (msg.keys.length) labNames();
+        else labStatus("No prior timeline versions yet. Backups start on the next save of an existing timeline file.");
+      } else if (msg.action==="list_version") {
+        showEl("labSavedShow").replaceChildren(...msg.names.map(n=>new Option(n,n)));
+        showEl("labRestore").disabled=!msg.names.length;
+      } else if (msg.action==="compare") {
+        lab.frames=msg.frames;
+        const length=Object.values(msg.frames)[0].length*100;
+        showEl("labCompare").innerHTML=labTransport(length)+'<div class="lab-grid" id="labFixtures"></div>';
+        labSeek(0);
+      }
+    }
+    function labExport() {
+      const url=URL.createObjectURL(new Blob([showEl("labReport").textContent],{type:"text/plain;charset=utf-8"}));
+      const link=document.createElement("a");
+      link.href=url; link.download="readiness.txt"; link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    async function labAnalyze() {
+      const file=showEl("labFile").files[0], bpm=Number(showEl("labBpm").value);
+      if (!file || file.size>64*1024*1024 || bpm<30 || bpm>240) return labStatus("Choose audio up to 64 MB and 30–240 BPM.");
+      stopLab();
+      const token=lab.token;
+      showEl("labCompare").replaceChildren();
+      labStatus("Analyzing local audio…");
+      try {
+        const decoder=new OfflineAudioContext(1,1,12000);
+        const audio=await decoder.decodeAudioData(await file.arrayBuffer());
+        if (token!==lab.token) return;
+        if (audio.duration>600 || audio.duration<.1) return labStatus("Choose 0.1 seconds to 10 minutes of audio.");
+        const channels=Array.from({length:audio.numberOfChannels},(_,i)=>audio.getChannelData(i));
+        const samples=[], peaks=[.001,.001,.001];
+        // Two low-pass filters separate bass, mids and residual treble.
+        let low=0, mid=0;
+        const a=1-Math.exp(-2*Math.PI*180/audio.sampleRate), b=1-Math.exp(-2*Math.PI*2400/audio.sampleRate);
+        const size=Math.round(audio.sampleRate/10);
+        for (let from=0;from<audio.length;from+=size) {
+          const sums=[0,0,0], end=Math.min(audio.length,from+size);
+          for (let i=from;i<end;i++) {
+            let x=0;
+            for (const c of channels) x+=c[i];
+            x/=channels.length;
+            low+=a*(x-low); mid+=b*(x-mid);
+            sums[0]+=low*low; sums[1]+=(mid-low)**2; sums[2]+=(x-mid)**2;
+          }
+          samples.push(sums.map((v,k)=>{
+            const rms=Math.sqrt(v/(end-from));
+            peaks[k]=Math.max(peaks[k]*.989,rms,.005);
+            return rms<.001?0:Math.round(255*rms/peaks[k]);
+          }));
+          if (samples.length%150===0) {
+            await new Promise(resolve=>setTimeout(resolve,0));
+            if (token!==lab.token) return;
+          }
+        }
+        labSend("compare",{samples,bpm});
+      } catch {
+        if (token===lab.token) labStatus("Could not decode this file. Try a supported local audio format.");
+      }
+    }
+    window.addEventListener("keydown",e=>{
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && e.key.toLowerCase()==="r" && !MODE_LOCKED &&
+          !e.target.closest("input,textarea,select,[contenteditable]")) {
+        e.preventDefault(); openLab("rehearse");
+      }
+    });
+    function showOpen(page) {
+      if (showDesk.page==="lab" && page!=="lab") stopLab();
+      const dialog = showEl("showDialog"), body = showEl("showBody"), s = tl.show;
+      if (!s && page!=="search") return;
+      showDesk.page = page;
+      showEl("showStatus").textContent = liveConnected ? tl.mode.toUpperCase()+" · "+tl.state : "Offline";
+      dialog.classList.toggle("perform",page==="perform");
+      showEl("showTitle").textContent = {perform:s?.name,program:"Program show",sync:"Audio & sync",check:"Show check",lab:"Production tools",search:"Find a workspace or fixture"}[page];
+      showEl("showNotice").textContent = "";
+      const esc = looksEsc;
+      const options = items => items.map(x=>`<option>${esc(x.name)}</option>`).join("");
+      function remove(pool,i) {
+        return `<button onclick="showRemove('${pool}',${i})">Remove</button>`;
+      }
+      if (page==="lab") {
+        renderLab();
+      } else if (page==="search") {
+        body.innerHTML = `<input id="showQuery" type="search" placeholder="Search…" aria-label="Search commands" oninput="showSearch(this.value)" onkeydown="if(event.key==='Enter') showEl('showResults').querySelector('button')?.click()"><div id="showResults" class="show-pads"></div>`;
+        showSearch("");
+      } else if (page==="check") {
+        const issues = showIssues(s,tlSources());
+        body.innerHTML = `<section><h3>${esc(s.name)} · ${s.tracks.length} tracks · ${s.cues.length} cues</h3>
+          ${issues.map(m=>`<p>${esc(m)}</p>`).join("")||"No missing sources, empty steps or clips past the end."}
+          </section><section id="engineHealth"></section><section id="showRecovery"></section>`;
+        renderHealth();
+        renderRecovery();
+      } else if (page==="sync") {
+        const wave = showDesk.wave;
+        body.innerHTML = `<section><h3>Local audio reference</h3>
+          <p>Choose a file on this device for this session. Click the waveform to seek. Monitoring follows playback, including Blind.</p>
+          <input type="file" accept="audio/*" onchange="showAudio(this.files[0])">
+          ${wave?`<p>${esc(wave.name)} · ${tlTimeText(wave.ms)}</p><div class="show-line">
+            <label><input type="checkbox" ${showDesk.monitor?"checked":""} onchange="showDesk.monitor=this.checked;showMonitor()">Monitor audio</label>
+            <button onclick="showEdit(s=>{s.length_ms=showDesk.wave.ms});tlShowAll();tlRender()">Match show length</button>
+            <button onclick="showDetach();showOpen('sync');tlRender()">Detach</button></div>`:""}</section>
+          <section><h3>MIDI timecode</h3><p>Connect MIDI under Settings. Press Play to follow incoming forward quarter frames. On signal loss the internal clock continues. Stop before changing sources.</p>
+          <div class="show-line"><label>Start offset (seconds) <input type="number" min="0" max="86400" value="${(showDesk.offset||0)/1000}" onchange="showDesk.offset=1000*Number(this.value)"></label>
+          <label><input type="checkbox" ${showDesk.mtc?"checked":""} onchange="Object.assign(showDesk,{mtc:this.checked,parts:[],port:null,last:0,offset:showDesk.offset||0})">Follow MTC</label></div></section>
+          <section><h3>Markers</h3>${s.markers.map((m,i)=>`<div class="show-line"><span>${tlTimeText(m.ms)} · ${esc(m.name)}</span>${remove("markers",i)}</div>`).join("")||"Use + Marker at the playhead."}</section>`;
+      } else if (page==="program") {
+        body.innerHTML = `<section><h3>Cue stack · ${s.cues.length}</h3>
+          <div class="show-line"><select aria-label="Look" id="showLook">${options(state.looks||[])}</select>
+          <select aria-label="Palette" id="showPalette"><option value="">No palette</option>${options(s.palettes)}</select>
+          <button class="show-go" onclick="showAppend()">Add cue</button></div>
+          <p>GO recalls each Look with its saved fade. A linked palette overrides its channels.</p>
+          ${s.cues.map((c,i)=>`<div class="show-line"><span>${i+1} · ${esc(c.ref)} ${esc(c.palette)}</span>
+          ${i?`<button onclick="showEdit(s=>s.cues.splice(${i-1},0,...s.cues.splice(${i},1)))">Move up</button>`:""}${remove("cues",i)}</div>`).join("")}</section>
+          <section><h3>Fixture groups &amp; palettes</h3>
+          <div class="show-line" id="showFixtures">${(state.fixtures||[]).map(f=>`<label><input type="checkbox" value="${esc(f.id)}">${esc(f.label||f.id)}</label>`).join("")}</div>
+          <p>Select fixtures, name a group or capture their current output as a reusable palette.</p>
+          <div class="show-line"><input id="showName" maxlength="40" placeholder="Name" aria-label="Group or palette name">
+          <button onclick="showSave('groups')">Save group</button>
+          <select id="showAttr" aria-label="Attributes"><option>colour</option><option>position</option><option>beam</option></select>
+          <button onclick="showSave('palettes')">Capture palette</button></div>
+          ${s.groups.map((g,i)=>`<div class="show-line"><span>Group · ${esc(g.name)} (${g.ids.length})</span><button onclick="showGroup(${i})">Select</button>${remove("groups",i)}</div>`).join("")}
+          ${s.palettes.map((p,i)=>`<div class="show-line"><span>Palette · ${esc(p.name)} (${Object.keys(p.channels).length} channels)</span>${remove("palettes",i)}</div>`).join("")}</section>`;
+      } else {
+        const next = s.cues[showDesk.next];
+        body.innerHTML = `<section class="show-transport"><div class="show-line">
+          <strong id="showClock">${tlTimeText(tlPos())}</strong>
+          <span id="showNow">Ready</span><button onclick="showOpen('check')">Diagnostics</button>
+          </div><div class="show-line">
+          <button id="showGoBtn" class="show-go" onclick="showGo()" ${!next||tl.mode==="blind"?"disabled":""}>GO ${next?showDesk.next+1:""}</button>
+          <span id="showNext">${next?"Next · "+esc(next.ref)+" "+esc(next.palette):s.cues.length?"End of stack":"Add cues in Cue stack & groups"}</span>
+          <button onclick="showDesk.next=0;showOpen('perform')">Reset stack</button>
+          <button onclick="tlCmd('toggle')">Play / pause</button><button onclick="tlCmd('stop')">Stop timeline</button>
+          <button onclick="chasersStop()">Stop chaser</button><button onclick="looksRelease()">Release desk</button></div></section>
+          <section><h3>Master & groups</h3><div class="show-line"><label>Master <input type="range" min="0" max="100" id="showMaster" value="${showEl('masterLevel').value}" oninput="setMasterLevel(this.value/100)"><output id="showMasterReadout"></output></label>
+          ${s.groups.map((g,i)=>`<label>${esc(g.name)} <input type="range" min="0" max="255" value="0" oninput="showLevel(${i},this.value)" ${tl.mode==="blind"?"disabled":""}></label><button onclick="showLevel(${i},null)">Release ${esc(g.name)}</button>`).join("")}
+          </div><p>Group faders write dimmers or all RGBW channels together. Release returns control to the show.</p></section>
+          <section><h3>Track levels</h3><div class="show-pads">${s.tracks.map(t=>
+            `<label>${esc(t.name)}${t.enabled?"":" · Hidden"}<input type="range" min="0" max="100" value="${Math.round(t.level*100)}"
+            data-show-track="${esc(t.id)}" oninput="tlFader(this.dataset.showTrack,this.value,false)" onchange="tlFader(this.dataset.showTrack,this.value,true)"></label>`).join("")}</div></section>
+          <section class="show-bank"><div class="show-line"><span>Playback pads · recall replaces timeline output</span>
+          <button onclick="showDesk.arrange=!showDesk.arrange;showOpen('perform')">${showDesk.arrange?"Done · tap a pad to move it first":"Arrange pads"}</button></div>
+          <div class="show-pads" style="margin-top:12px">${showPads()}</div></section>`;
+      }
+      if (page==="perform") {
+        const rows = [...body.children];
+        const key = "showRows."+s.name;
+        let order = [];
+        try { order = JSON.parse(storageGet(key)||"[]"); } catch {}
+        if (!Array.isArray(order) || order.length!==rows.length || new Set(order).size!==rows.length || order.some(i=>!Number.isInteger(i)||!rows[i])) order=rows.map((_,i)=>i);
+        for (const i of order) {
+          const row = rows[i];
+          body.append(row);
+          if (!showDesk.arrange) continue;
+          const move = document.createElement("button");
+          move.textContent = "Move section to top";
+          move.onclick = ()=>{
+            storageSet(key,JSON.stringify([i,...order.filter(n=>n!==i)]));
+            showOpen("perform");
+          };
+          row.prepend(move);
+        }
+      }
+      if (!dialog.open) {
+        dialog.showModal();
+        showEl("showTitle").focus();
+      }
+      if (page==="search") showEl("showQuery").focus();
+    }
+    function showAppend() {
+      const ref = showEl("showLook").value, palette = showEl("showPalette").value;
+      if (!ref || tl.show.cues.length>=128) return showNotice("Choose a Look. Maximum 128 cues.");
+      showEdit(s=>s.cues.push({ref,palette}));
+    }
+    function showRemove(pool,i) {
+      if (pool==="palettes" && tl.show.cues.some(c=>c.palette===tl.show.palettes[i].name))
+        return showNotice("Remove cues using this palette first.");
+      showEdit(s=>s[pool].splice(i,1));
+    }
+    function patchWarnings(fixtures,routes,width) {
+      const used = new Map(), problems = new Set();
+      const outputs = new Set(routes.filter(r=>r.output.running && r.output.plugin!=="none").map(r=>Number(r.universe)));
+      for (const fx of fixtures) {
+        const u = Number(fx.universe || 1), start = Number(fx.start_addr), end = start + width(fx.mode) - 1;
+        const name = String(fx.label || fx.id);
+        if (!outputs.has(u)) problems.add("Universe "+u+" has fixtures but no active output.");
+        if (!Number.isInteger(start) || start < 1 || end > 512) {
+          problems.add(name+" exceeds universe "+u+" ("+start+"–"+end+").");
+          continue;
+        }
+        const conflicts = new Set();
+        for (let ch=start;ch<=end;ch++) {
+          const key=u+"/"+ch;
+          if (used.has(key)) {
+            const other=used.get(key);
+            if (!conflicts.has(other)) problems.add(name+" overlaps "+other+" at "+key+".");
+            conflicts.add(other);
+          } else used.set(key,name);
+        }
+      }
+      return [...problems];
+    }
+    function renderHealth() {
+      const box = showEl("engineHealth"), msg = showDesk.health;
+      if (!box) return;
+      if (!liveConnected || !msg) {
+        box.textContent = liveConnected ? "Waiting for engine diagnostics..." : "Offline - diagnostics unavailable.";
+        return;
+      }
+      const {frame:f,routes,audio_age_ms:age} = msg.health, warnings = [];
+      if (!state.fixtures?.length) warnings.push("No fixtures patched.");
+      else warnings.push(...patchWarnings(state.fixtures,routes,getChannelFootprint));
+      if (msg.audio_paused_by_blackout) warnings.push("Blackout active.");
+      if (msg.master === 0) warnings.push("Master is at zero.");
+      if (msg.config_error) warnings.push(msg.config_error);
+      if (msg.nodes_fault) warnings.push("Node graph fault. Check the Nodes tab.");
+      if (msg.audio_enabled && (!msg.audio_available || age==null || age>1000))
+        warnings.push(msg.audio_error || "Audio samples missing. Check the selected device.");
+      if (f.late) warnings.push(f.late+" late frames in the last sample.");
+      if (!routes.length) warnings.push("No output routes.");
+      const links = routes.map(({universe,output:o,input:i})=>{
+        const label = "Universe "+universe+" / "+o.plugin;
+        if (o.error || !o.running || o.connected===false) warnings.push(label+" - "+(o.error || (o.running?"disconnected":"inactive")));
+        if (i.plugin && i.plugin!=="none" && (i.error || !i.live)) warnings.push("Universe "+universe+" / "+i.plugin+" input - "+(i.error||"no signal"));
+        return label+" - "+(o.error?"error":!o.running?"off":o.connected===false?"offline":o.connected?"connected":"sender running");
+      });
+      const metrics = [["Loop",msg.loop_hz+" Hz"],["Frame p95",f.p95==null?"...":f.p95+" ms"],["Peak",f.peak==null?"...":f.peak+" ms"],["Master",Math.round(msg.master*100)+"%"],["Audio age",!msg.audio_enabled?"Off":age==null?"N/A":age+" ms"]];
+      metrics.push(["Send peak",(f.send_peak??"…")+" ms"],["Lock wait peak",(f.lock_peak??"…")+" ms"]);
+      metrics.push(["Engine CPU",msg.health.cpu==null?"…":msg.health.cpu+"%"],["Memory",msg.health.memory==null?"N/A":msg.health.memory+" MiB"]);
+      const history = showDesk.history || [];
+      const chart = history.map(sample=>'<i class="'+(sample.late || sample.peak>sample.budget?"over":"")+'" style="height:'+Math.min(100,Math.max(4,100*sample.peak/sample.budget))+'%" title="'+Number(sample.peak)+' ms"></i>').join("");
+      box.innerHTML = '<h3>Engine &amp; signal</h3><div class="health-grid">'+metrics.map(([k,v])=>'<div>'+k+'<strong>'+looksEsc(v)+'</strong></div>').join("")+'</div>'+
+        '<div class="show-meter" aria-hidden="true">'+chart+'</div><small>Peak processing time · last '+history.length+' samples · amber indicates overrun or late frame. CPU is relative to one core.</small>'+
+        warnings.map(w=>'<p class="health-warn">'+looksEsc(String(w))+'</p>').join("")+
+        '<p>'+links.map(looksEsc).join("<br>")+'</p><small>Frame processing excludes sleep. 95% of frames finished within the p95 time. Target interval '+(f.budget??"...")+' ms. Confirm delivery at the fixtures.</small>';
+    }
+    function playbackKey() { return "lc.position."+tl.show.name; }
+    function rememberPlayback(status) {
+      if (!tl.show || !tl.boot || !status || tl.rev<0) return;
+      const key = playbackKey();
+      if (status.state==="stopped") {
+        if (showDesk.recording===key) {
+          storageSet(key,"");
+          if (showDesk.page==="check") renderRecovery();
+        }
+        const restore = showDesk.restoreRequest;
+        if (restore && status.mode==="blind" && restore.name===tl.show.name && restore.pos_ms===status.pos_ms) {
+          showDesk.restoreRequest = null;
+          showNotice("Restored "+tlTimeText(status.pos_ms)+" in Blind. Playback is stopped.");
+        }
+        showDesk.recording = null;
+        return;
+      }
+      if (showDesk.recording===key && status.state===showDesk.lastState &&
+          (status.state==="paused" ? showDesk.savedPos===status.pos_ms : performance.now()<showDesk.saveAt)) return;
+      showDesk.savedPos = status.pos_ms;
+      showDesk.recording = key;
+      showDesk.lastState = status.state;
+      showDesk.saveAt = performance.now()+2000;
+      storageSet(key,JSON.stringify({pos:status.pos_ms,length:tl.show.length_ms,at:Date.now()}));
+    }
+    function savedPosition() {
+      if (!tl.show) return null;
+      try {
+        const mark = JSON.parse(storageGet(playbackKey()));
+        if (mark?.length===tl.show.length_ms && Number.isInteger(mark.pos) && mark.pos>=0 && mark.pos<mark.length && Number.isFinite(mark.at)) return mark;
+      } catch {}
+      return null;
+    }
+    function renderRecovery() {
+      const box = showEl("showRecovery");
+      if (!box) return;
+      const mark = savedPosition();
+      box.innerHTML = "<h3>Playback recovery</h3>";
+      if (!mark || tl.state!=="stopped") {
+        box.append(tl.state==="stopped"?"No interrupted playback saved on this device.":"Playback in progress. Positions are saved locally every two seconds when storage is available.");
+        return;
+      }
+      box.append(tlTimeText(mark.pos)+" / "+new Date(mark.at).toLocaleString()+" ");
+      const request = {type:"timeline_transport",action:"recover",boot:tl.boot,rev:tl.rev,name:tl.show.name,pos_ms:mark.pos};
+      const button = document.createElement("button");
+      button.textContent = "Restore position in Blind";
+      button.disabled = tl.mode==="live" || !liveConnected;
+      button.onclick = ()=>{
+        if (sendMsg(request)) showDesk.restoreRequest = request;
+        else showNotice("Offline. Reconnect to recover.");
+      };
+      const clear = document.createElement("button");
+      clear.textContent = "Dismiss";
+      clear.onclick = ()=>{ storageSet("lc.position."+request.name,""); renderRecovery(); };
+      box.append(button,clear);
+    }
+    function showTelemetry(msg) {
+      rememberPlayback(msg.timeline);
+      if (msg.health) {
+        showDesk.health = msg;
+        if (msg.health.frame?.budget) {
+          const history = showDesk.history ||= [];
+          history.push(msg.health.frame);
+          if (history.length>30) history.shift();
+        }
+        if (showDesk.page==="check" && showEl("showDialog")?.open) renderHealth();
+      }
+      showMonitor();
+      if (performance.now() < (showDesk.refreshAt||0)) return;
+      showDesk.refreshAt = performance.now()+150;
+      const mtc = showDesk.mtc ? (performance.now()-showDesk.last<500 && showDesk.last ? " · MTC locked" : " · MTC waiting") : "";
+      const link = state.output_backend==="none" ? "No output" :
+        state.output_backend && state.output_backend!=="qlc" ? OUTPUT_NAMES[state.output_backend]||state.output_backend : msg.qlc_connected?"QLC+":"QLC+ offline";
+      const health = link+" · "+(msg.loop_hz||0)+" Hz · "+(msg.late_frames||0)+" late"+mtc;
+      if (showEl("showHealth").textContent!==health) showEl("showHealth").textContent=health;
+      if (showEl("showDialog").open) {
+        document.querySelectorAll("[data-show-track]").forEach(input=>{
+          const track = tlTrack(input.dataset.showTrack);
+          if (track && !input.matches(":active")) input.value=Math.round(track.level*100);
+        });
+        document.querySelectorAll("#showBody .show-pads button[data-pad]").forEach(button=>{
+          const src = showDesk.pads[+button.dataset.pad];
+          button.setAttribute("aria-pressed",String(msg[src.kind]?.name===src.ref));
+        });
+        showEl("showStatus").textContent = tl.mode.toUpperCase()+" · "+tl.state+" · "+health;
+        const master = showEl("showMaster");
+        if (showEl("showClock")) {
+          showEl("showClock").textContent = tlTimeText(tlPos());
+          showEl("showMasterReadout").textContent = Math.round(msg.master*100)+"%";
+          showEl("showNow").textContent = [
+            msg.audio_paused_by_blackout?"Blackout":null,
+            msg.look?.name, msg.chaser?.name, tl.state==="playing"?tl.show.name:null,
+            djCurrent?.mode==="live"?"Auto DJ · "+djCurrent.section:null
+          ].filter(Boolean).join(" / ") || "Ready";
+        }
+        if (master && !master.matches(":active,:focus")) master.value = Math.round(msg.master*100);
+      }
+    }
+    window.addEventListener("keydown", e=>{
+      if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="k" && !MODE_LOCKED) {
+        e.preventDefault();
+        showOpen("search");
+      }
+    },true);
+    showEl("showDialog")?.addEventListener("close",()=>{showDesk.arrange=false; stopLab();});
+    showEl("showDialog")?.addEventListener("keydown",e=>{
+      if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase()==="b"
+          && !e.target.closest("input,textarea,select")) triggerBlackoutAll();
+      e.stopPropagation();
+    });
+
+    // --- State from the engine ---
+    function tlOnPayload(p, force = false) {
+      if (!p || !p.show) return;
+      tlOnStatus(p.status);
+      // An echo of an older edit must not undo a newer one still on its way.
+      if (!force && p.boot === tl.boot && p.rev < tl.rev) return;
+      const sameShow = tl.show && tl.show.name === p.show.name;
+      if (p.rev !== tl.rev || p.boot !== tl.boot) { tl.undo = []; tl.redo = []; }
+      tl.boot = p.boot;
+      tl.rev = p.rev;
+      tl.shows = p.shows;
+      const programChanged = sameShow && ["groups","palettes","markers","tracks"].some(key =>
+        key==="tracks" ? JSON.stringify(tl.show.tracks.map(t=>[t.id,t.name,t.enabled]))!==JSON.stringify(p.show.tracks.map(t=>[t.id,t.name,t.enabled]))
+                       : JSON.stringify(tl.show[key])!==JSON.stringify(p.show[key]));
+      const newStack = !sameShow || JSON.stringify(tl.show.cues) !== JSON.stringify(p.show.cues);
+      if (!sameShow) { showDetach(); showDesk.mtc = false; showDesk.offset = 0; showDesk.arrange = false; }
+      if (newStack) showDesk.next = 0;
+      tl.show = p.show;
+      if (showDesk.page==="check" && showEl("showDialog")?.open) renderRecovery();
+      if (showEl("showDialog")?.open && (force || !sameShow || newStack || programChanged)) showOpen(showDesk.page);
+      if (tl.fading) { const t = tlTrack(tl.fading.id); if (t) t.level = tl.fading.level; }
+      if (!sameShow) tlShowAll();
+      tlRender();
+    }
+    function tlOnConnect() { tl.rev = -1; showDesk.pending = false; showDesk.history = []; }
+    function tlOnResult(msg) {
+      showDesk.restoreRequest = null;
+      tlOnPayload(msg, true);
+      showNotice(msg.error || "Could not do that.");
+    }
+    function tlOnStatus(status) {
+      if (!status) return;
+      const now = performance.now();
+      const changed = status.state !== tl.state || status.mode !== tl.mode;
+      const was = tlPos();
+      tl.state = status.state;
+      const modeChanged = tl.mode !== status.mode;
+      tl.mode = status.mode;
+      if (changed && showDesk.page==="check" && showEl("showDialog")?.open) renderRecovery();
+      if (modeChanged && showEl("showDialog")?.open && showDesk.page==="perform") showOpen("perform");
+      if (now >= tl.holdPos) {
+        // Telemetry arrives unevenly: steer the playhead, jump only when far off.
+        const off = status.pos_ms - was;
+        tl.pos = tl.state === "playing" && !changed && Math.abs(off) < 150 ? was + off * 0.1 : status.pos_ms;
+        tl.at = now;
+      }
+      if (activeTab !== "timeline") return;
+      if (changed) tlRender();
+      if (tl.state === "playing") tlStartTick(); else tlDrawPlayhead();
+    }
+    function tlPos() { return tl.state === "playing" ? tl.pos + (performance.now() - tl.at) : tl.pos; }
+    function tlTabShown() { tlRender(); tlStartTick(); }
+    function tlStartTick() {
+      if (!tl.raf && activeTab === "timeline") tl.raf = requestAnimationFrame(tlTick);
+    }
+    function tlTick() {
+      tl.raf = 0;
+      if (activeTab !== "timeline") return;
+      tlDrawPlayhead();
+      if (tl.state === "playing") tlStartTick();
+    }
+
+    function tlSay(text, isErr = false) {
+      const el = document.getElementById("tlMsg");
+      if (!el) return;
+      el.textContent = text || "";
+      el.classList.toggle("is-err", isErr);
+      clearTimeout(tl.sayTimer);
+      if (text) tl.sayTimer = setTimeout(() => tlSay(""), 6000);
+    }
+    function tlTrack(id) { return tl.show ? tl.show.tracks.find((t) => t.id === id) || null : null; }
+    function tlSelTrack() { return tlTrack(tl.track) || (tl.show && tl.show.tracks[0]) || null; }
+    function tlFind(show, id) {
+      for (const track of show.tracks) {
+        const clip = track.clips.find((c) => c.id === id);
+        if (clip) return { track, clip };
+      }
+      return null;
+    }
+    function tlSources() {
+      const all = [
+        ...(state.looks || []).map((l) => ({ kind: "look", ref: l.name, count: l.count, fade: l.fade_ms })),
+        ...(state.chasers || []).map((c) => ({ kind: "chaser", ref: c.name, fade: 0, chaser: c })),
+      ];
+      return all.map((s, i) => ({ ...s, colour: TL_COLOURS[i % TL_COLOURS.length] }));
+    }
+    function tlSourceOf(clip) {
+      return tlSources().find((s) => s.kind === clip.kind && s.ref.toLowerCase() === clip.ref.toLowerCase()) || null;
+    }
+
+    // --- Edits: change a copy, send it, keep the old one for Undo ---
+    function tlCommit(change) {
+      if (!tl.show) return false;
+      if (tl.mode === "live") { tlSay("Live: switch to EDIT or Blind to change the show.", true); return false; }
+      const before = JSON.stringify(tl.show);
+      const next = JSON.parse(before);
+      if (change(next) === false || JSON.stringify(next) === before || !tlSend(next)) { tlRender(); return false; }
+      tl.undo.push(before);
+      if (tl.undo.length > 100) tl.undo.shift();
+      tl.redo = [];
+      tlRender();
+      return true;
+    }
+    function tlSend(next) {
+      if (!sendMsg({ type: "timeline_edit", rev: tl.rev, show: next })) {
+        tlSay("Not connected. Nothing changed.", true);
+        return false;
+      }
+      tl.rev++;
+      if (JSON.stringify(tl.show.cues)!==JSON.stringify(next.cues)) showDesk.next = 0;
+      tl.show = next;
+      return true;
+    }
+    function tlStep(from, to) {
+      if (!from.length || tl.mode === "live") return;
+      const next = JSON.parse(from[from.length - 1]);
+      // Mixer moves are not edits: undo leaves the faders where they are.
+      next.tracks.forEach((t) => { const now = tlTrack(t.id); if (now) { t.level = now.level; t.enabled = now.enabled; } });
+      const before = JSON.stringify(tl.show);
+      if (!tlSend(next)) return;
+      from.pop();
+      to.push(before);
+      tlRender();
+    }
+    function tlUndo() { tlStep(tl.undo, tl.redo); }
+    function tlRedo() { tlStep(tl.redo, tl.undo); }
+    // The show grows when a clip is put past its end marker.
+    function tlGrow(show, clip) { show.length_ms = Math.max(show.length_ms, Math.min(TL_MAX_MS, clip.start_ms + clip.length_ms)); }
+    function tlNewId(prefix) { return prefix + Math.random().toString(36).slice(2, 10); }
+    function tlNewClip(source) {
+      const length = tl.grid === "beats" ? 16 * 60000 / tl.show.bpm : 8000;
+      return {
+        id: "new", kind: source.kind, ref: source.ref, start_ms: 0, length_ms: Math.round(length),
+        fade_in_ms: Math.min(source.fade, length), fade_out_ms: 0, colour: source.colour,
+      };
+    }
+    function tlPlace(clip, trackId, start) {
+      const id = tlNewId("c");
+      const ok = tlCommit((show) => {
+        const track = show.tracks.find((t) => t.id === trackId);
+        if (!track || track.locked) { tlSay("That track is locked.", true); return false; }
+        const placed = { ...clip, id, start_ms: tlFit(track.clips, start, clip.length_ms, null) };
+        track.clips.push(placed);
+        tlGrow(show, placed);
+      });
+      if (ok) { tl.track = trackId; tl.clip = id; tlRender(); tlFocusClip(); }
+    }
+    // Keys act on the focused clip, so the focus goes where the selection went.
+    function tlFocusClip() {
+      const el = [...document.querySelectorAll("#tlRows .tl-clip")].find((c) => c.dataset.clip === tl.clip);
+      if (el) el.focus({ preventScroll: true });
+    }
+    function tlAddSource(i) {
+      const source = tlSources()[i];
+      const track = tlSelTrack();
+      if (!source) return;
+      if (!track) { tlSay("Add a track first.", true); return; }
+      tlPlace(tlNewClip(source), track.id, tlPos());
+    }
+    // Change the selected clip; false when it is gone or its track is locked.
+    function tlEditClip(id, change) {
+      return tlCommit((show) => {
+        const hit = tlFind(show, id);
+        if (!hit) return false;
+        if (hit.track.locked) { tlSay("That track is locked.", true); return false; }
+        return change(hit.clip, hit.track, show);
+      });
+    }
+    function tlDeleteClip(id) {
+      if (tlEditClip(id, (clip, track) => { track.clips = track.clips.filter((c) => c !== clip); })) tl.clip = null;
+      tlRender();
+    }
+    function tlCopy() { const hit = tl.show && tlFind(tl.show, tl.clip); if (hit) tl.copied = { ...hit.clip }; return !!hit; }
+    function tlPaste() { const track = tlSelTrack(); if (tl.copied && track) tlPlace(tl.copied, track.id, tlPos()); }
+    function tlDuplicate() {
+      const hit = tlFind(tl.show, tl.clip);
+      if (hit) tlPlace(hit.clip, hit.track.id, hit.clip.start_ms + hit.clip.length_ms);
+    }
+    function tlNudge(dir, fine) {
+      const { minor } = tlGridNow();
+      tlEditClip(tl.clip, (clip, track, show) => {
+        clip.start_ms = tlFit(track.clips, clip.start_ms + dir * (fine ? 10 : minor), clip.length_ms, clip.id);
+        tlGrow(show, clip);
+      });
+    }
+    function tlShiftTrack(dir) {
+      tlEditClip(tl.clip, (clip, track, show) => {
+        const to = show.tracks[show.tracks.indexOf(track) + dir];
+        if (!to || to.locked) return false;
+        track.clips = track.clips.filter((c) => c !== clip);
+        clip.start_ms = tlFit(to.clips, clip.start_ms, clip.length_ms, clip.id);
+        to.clips.push(clip);
+        tl.track = to.id;
+      });
+    }
+    function tlEditTrack(id, change) {
+      return tlCommit((show) => {
+        const i = show.tracks.findIndex((t) => t.id === id);
+        return i < 0 ? false : change(show.tracks[i], show, i);
+      });
+    }
+    function tlAddTrack() {
+      const id = tlNewId("t");
+      tlCommit((show) => {
+        if (show.tracks.length >= 32) { tlSay("At most 32 tracks.", true); return false; }
+        show.tracks.push({ id, name: `Track ${show.tracks.length + 1}`, enabled: true, locked: false, level: 1, clips: [] });
+        tl.track = id;
+      });
+    }
+    function tlToggleLoop() { tlCommit((show) => { show.loop = !show.loop; }); }
+    function tlSetBpm(value) {
+      const bpm = Number(value);
+      if (!(bpm >= 20 && bpm <= 300)) { tlSay("BPM is 20 to 300.", true); tlRender(); return; }
+      tlCommit((show) => { show.bpm = Math.round(bpm * 10) / 10; });
+    }
+    function tlSetGrid(value) { tl.grid = value === "beats" ? "beats" : "time"; storageSet(LS_TL_GRID, tl.grid); tlRender(); }
+    function tlToggleSnap() { tl.snap = !tl.snap; storageSet(LS_TL_SNAP, tl.snap ? "1" : "0"); tlRender(); }
+
+    // --- Transport, mixer, shows ---
+    function tlCmd(action, extra = {}) {
+      if (tl.show && (action==="play" || (action==="toggle" && tl.state!=="playing"))) {
+        const issues = showIssues(tl.show,tlSources());
+        if (issues.length) {
+          showOpen("check");
+          const proceed = document.createElement("button");
+          proceed.textContent = "Play anyway";
+          const rev = tl.rev;
+          proceed.onclick = ()=>{
+            if (tl.rev !== rev) return showNotice("Show changed. Check again before playback.");
+            showEl("showDialog").close();
+            sendMsg({type:"timeline_transport",action:"play"});
+          };
+          showEl("showBody").append(proceed);
+          return;
+        }
+      }
+      if (!sendMsg({ type: "timeline_transport", action, ...extra })) showNotice("Not connected.");
+    }
+    function tlMode(mode) { tlCmd("mode", { mode }); }
+    function tlSeek(ms) {
+      tl.pos = Math.max(0, Math.min(tl.show.length_ms, Math.round(ms)));
+      tl.at = performance.now();
+      tl.holdPos = tl.at + 200; // telemetry still carries the old spot
+      tlCmd("seek", { pos_ms: tl.pos });
+      tlDrawPlayhead();
+    }
+    function tlSetTrackOn(id) {
+      const track = tlTrack(id);
+      if (track && sendMsg({ type: "timeline_track", show: tl.show.name, track: id, enabled: !track.enabled })) track.enabled = !track.enabled;
+      tlRender();
+    }
+    function tlFader(id, value, final) {
+      const track = tlTrack(id);
+      if (!track) return;
+      track.level = Math.max(0, Math.min(1, Number(value) / 100));
+      tl.fading = final ? null : { id, level: track.level };
+      const now = performance.now();
+      if (final || now - (tl.faderAt || 0) > 40) {
+        tl.faderAt = now;
+        sendMsg({ type: "timeline_track", show: tl.show.name, track: id, level: track.level, final });
+      }
+      tlSyncFaders();
+    }
+    function tlShowPicked(select) {
+      const value = select.value;
+      select.value = tl.show.name;
+      const [act, name] = [value.slice(0, 1), value.slice(1)];
+      if (act !== "@") { sendMsg({ type: "timeline_open", name: value.slice(1) }); return; }
+      if (name === "new") {
+        const wanted = window.prompt("Name of the new show");
+        if (wanted && wanted.trim()) sendMsg({ type: "timeline_new", name: wanted.trim() });
+      } else if (name === "rename") {
+        const wanted = window.prompt("New name for this show", tl.show.name);
+        if (wanted && wanted.trim() && wanted.trim() !== tl.show.name) sendMsg({ type: "timeline_rename", new_name: wanted.trim() });
+      } else if (window.confirm(`Delete the show "${tl.show.name}"? This cannot be undone.`)) {
+        sendMsg({ type: "timeline_delete", name: tl.show.name });
+      }
+    }
+
+    // --- Drawing ---
+    // Replace a box only when its content changed, keeping focus and half-typed text.
+    function tlFill(box, html) {
+      if (!box || box.tlHtml === html) return;
+      const el = document.activeElement;
+      const key = el && box.contains(el) ? el.dataset.fk : null;
+      const typed = key && el.type === "text" && el.value !== el.defaultValue ? el.value : null;
+      box.innerHTML = html;
+      box.tlHtml = html;
+      const back = key && [...box.querySelectorAll("[data-fk]")].find((e) => e.dataset.fk === key);
+      if (!back) return;
+      tl.filling = true; // not the person moving to another clip
+      back.focus({ preventScroll: true });
+      tl.filling = false;
+      if (typed !== null) back.value = typed;
+    }
+    function tlIcon(name) { return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`; }
+    function tlPct(ms) { return (ms - tl.a) / (tl.b - tl.a) * 100; }
+    function tlLast() { return Math.max(tl.show.length_ms, ...tl.show.tracks.flatMap((t) => t.clips.map((c) => c.start_ms + c.length_ms))); }
+    function tlViewMax() { return Math.min(TL_MAX_MS * 1.05, tlLast() * 1.25 + 2000); }
+    function tlSetView(a, b) {
+      const max = tlViewMax();
+      const span = Math.max(500, Math.min(max, b - a));
+      tl.a = Math.max(0, Math.min(max - span, a));
+      tl.b = tl.a + span;
+      tlRender();
+    }
+    function tlShowAll() { tl.a = 0; tl.b = tl.show.length_ms * 1.02; }
+    function tlLaneBox() { return document.getElementById("tlRuler").getBoundingClientRect(); }
+    function tlGridNow() { return tlTicks(tl.a, tl.b, tlLaneBox().width || 1000, tl.grid, tl.show.bpm); }
+    function tlClipHtml(clip) {
+      const source = tlSourceOf(clip);
+      const inPct = clip.fade_in_ms / clip.length_ms * 100;
+      const outPct = 100 - clip.fade_out_ms / clip.length_ms * 100;
+      const fades = (inPct > 0 ? `<polygon points="0,100 ${inPct},0 ${inPct},100"/><polyline points="0,100 ${inPct},0"/>` : "")
+        + (outPct < 100 ? `<polygon points="${outPct},0 100,100 ${outPct},100"/><polyline points="${outPct},0 100,100"/>` : "");
+      const notches = source && source.chaser
+        ? tlNotches(source.chaser, clip.length_ms, tl.show.bpm).map((p) => `<i class="tl-notch" style="left:${p}%"></i>`).join("") : "";
+      // Keep the name in sight when the clip starts left of the view.
+      const pad = Math.max(0, (tl.a - clip.start_ms) / clip.length_ms * 100);
+      const dragging = tl.drag && tl.drag.preview && tl.drag.preview.clip.id === clip.id;
+      const name = looksEsc(clip.ref) + (source ? "" : " (deleted)");
+      const id = looksEsc(clip.id);
+      return `<div class="tl-clip${clip.id === tl.clip ? " is-sel" : ""}${dragging ? " is-drag" : ""}${source ? "" : " is-missing"}"
+        role="button" tabindex="0" data-clip="${id}" data-fk="clip:${id}"
+        aria-label="${name}, ${tlTimeText(clip.start_ms)}, length ${tlTimeText(clip.length_ms)}"
+        style="--c:${clip.colour};left:${tlPct(clip.start_ms)}%;width:${clip.length_ms / (tl.b - tl.a) * 100}%">
+        <div class="tl-clip-top" style="padding-left:${pad}%"><span>${name}</span></div>
+        ${fades ? `<svg class="tl-fade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${fades}</svg>` : ""}
+        <div class="tl-clip-len" style="padding-left:${pad}%"><span>${tlTimeText(clip.length_ms)}</span></div>${notches}
+        <i class="tl-grip" data-grip="left"></i><i class="tl-grip" data-grip="right"></i>
+        <i class="tl-fadegrip" data-grip="fadein" style="left:clamp(12px, ${inPct}%, calc(100% - 26px))"></i>
+        <i class="tl-fadegrip" data-grip="fadeout" style="left:clamp(26px, ${outPct}%, calc(100% - 12px))"></i></div>`;
+    }
+    function tlRowHtml(track, i) {
+      const preview = tl.drag && tl.drag.preview;
+      let clips = track.clips;
+      if (preview) {
+        clips = clips.filter((c) => c.id !== preview.clip.id);
+        if (preview.track === track.id) clips = [...clips, preview.clip];
+      }
+      const id = looksEsc(track.id);
+      const name = looksEsc(track.name);
+      const own = track.name === `Track ${i + 1}` ? "" : `<small>${name}</small>`;
+      return `<div class="tl-row${track.id === (tlSelTrack() || {}).id ? " is-sel" : ""}${track.enabled ? "" : " is-off"}${track.locked ? " is-locked" : ""}" data-track="${id}">
+        <div class="tl-trackhead"><button class="tl-open" data-act="open" data-fk="open:${id}" aria-label="Edit ${name}" title="Edit this track: name, level, exact clip times">&#9654;</button>
+        <button class="tl-tracknum" data-act="select" data-fk="sel:${id}" aria-label="Select ${name}">${i + 1}${own}</button>
+        <div class="tl-trackbtns"><button data-act="on" data-fk="on:${id}" aria-pressed="${!track.enabled}" aria-label="Hide ${name}" title="Hide: its clips stop playing">${tlIcon(track.enabled ? "eye" : "eye-off")}</button>
+        <button data-act="lock" data-fk="lock:${id}" aria-pressed="${track.locked}" aria-label="Lock ${name}" title="Lock: its clips cannot be changed">${tlIcon("lock")}</button></div></div>
+        <div class="tl-lane">${clips.filter((c) => c.start_ms < tl.b && c.start_ms + c.length_ms > tl.a).map(tlClipHtml).join("")}</div></div>`;
+    }
+    function tlRender() {
+      if (!tl.show || activeTab !== "timeline") return;
+      const byId = (id) => document.getElementById(id);
+      const track = tlSelTrack();
+      const live = tl.mode === "live";
+      showTools();
+      byId("tl").classList.toggle("is-live", live);
+      document.querySelectorAll("#tlBar [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === tl.mode)));
+      const play = byId("tlPlayBtn");
+      play.classList.toggle("is-on", tl.state === "playing");
+      play.classList.toggle("is-held", tl.state === "paused");
+      play.setAttribute("aria-label", tl.state === "playing" ? "Pause" : "Play");
+      tlFill(play, tlIcon(tl.state === "playing" ? "pause" : "play"));
+      byId("tlLoopBtn").setAttribute("aria-pressed", String(tl.show.loop));
+      byId("tlSnapBtn").setAttribute("aria-pressed", String(tl.snap));
+      byId("tlLoopBtn").disabled = byId("tlBpm").disabled = live;
+      byId("tlUndoBtn").disabled = live || !tl.undo.length;
+      byId("tlRedoBtn").disabled = live || !tl.redo.length;
+      byId("tlGrid").value = tl.grid;
+      if (document.activeElement !== byId("tlBpm")) byId("tlBpm").value = tl.show.bpm;
+      tlFill(byId("tlShow"), tl.shows.map((n) => `<option value="=${looksEsc(n)}"${n === tl.show.name ? " selected" : ""}>${looksEsc(n)}</option>`).join("")
+        + '<hr><option value="@new">New show...</option><option value="@rename">Rename...</option><option value="@delete">Delete...</option>');
+      byId("tlShow").value = `=${tl.show.name}`;
+      byId("tlTab-edit").textContent = `Clips · ${track ? track.name : "no track"}`;
+      ["edit", "timeline", "mixer"].forEach((v) => {
+        byId(`tlView-${v}`).hidden = v !== tl.view;
+        byId(`tlTab-${v}`).setAttribute("aria-selected", String(v === tl.view));
+      });
+      if (tl.view === "mixer") tlRenderMixer();
+      else if (tl.view === "edit") setTimeout(tlRenderEdit, 0); // after Tab has moved the focus
+      else tlRenderTimeline();
+      tlDrawPlayhead();
+    }
+    function tlRenderTimeline() {
+      const byId = (id) => document.getElementById(id);
+      showWaveDraw();
+      const { ticks } = tlGridNow();
+      const at = (t) => `left:${tlPct(t)}%`;
+      const end = tl.drag && tl.drag.end !== undefined ? tl.drag.end : tl.show.length_ms;
+      tlFill(byId("tlRuler"), ticks.map((t) => `<i class="tl-tick${t.major ? " is-major" : ""}" style="${at(t.t)}">${t.label ? `<span>${t.label.replace("m",":").replace("s",".").replace(/\.00$/,"")}</span>` : ""}</i>`).join("")
+        + (tl.show.markers || []).map(m=>`<i class="show-marker" style="${at(m.ms)}"><b>${looksEsc(m.name)}</b></i>`).join("")
+        + `<i class="tl-end" data-grip="end" title="End of the show. Drag to move it." style="${at(end)}"></i>`);
+      tlFill(byId("tlGridLines"), ticks.map((t) => `<i class="tl-line${t.major ? " is-major" : ""}" style="${at(t.t)}"></i>`).join("")
+        + (tl.show.markers || []).map(m=>`<i class="show-marker" style="${at(m.ms)}"></i>`).join("")
+        + (end < tl.b ? `<i class="tl-past" style="left:${Math.max(0, tlPct(end))}%"></i>` : ""));
+      tlFill(byId("tlRows"), tl.show.tracks.map(tlRowHtml).join("")
+        + (tl.mode === "live" ? "" : '<div class="tl-addrow"><button data-act="add" data-fk="add">+ Track</button></div>'));
+      const sources = tlSources();
+      tlFill(byId("tlLib"), sources.length
+        ? sources.map((s, i) => `<button class="tl-chip" data-source="${i}" data-fk="src:${i}" style="--c:${s.colour}" title="Drag onto a track, or click to add at the playhead"><i></i><span>${looksEsc(s.ref)}</span><small>${s.kind === "look" ? "Look" : "Chaser"}</small></button>`).join("")
+        : '<span class="tl-lib-title">No Looks or Chasers yet. Clips play those.</span><button onclick="activateTab(\'scenes\')">Make one in Scenes</button>');
+      const max = tlViewMax();
+      byId("tlRangeBar").style.left = `${tl.a / max * 100}%`;
+      byId("tlRangeBar").style.width = `${(tl.b - tl.a) / max * 100}%`;
+    }
+    function tlRenderMixer() {
+      tlFill(document.getElementById("tlMixer"), tl.show.tracks.map((t) => {
+        const id = looksEsc(t.id);
+        const name = looksEsc(t.name);
+        return `<div class="tl-strip" data-track="${id}"><h3>${name}</h3><div class="tl-now"></div>
+          <input type="range" min="0" max="100" step="1" data-act="level" data-fk="lvl:${id}" aria-label="${name} level">
+          <output></output>
+          <button data-act="on" data-fk="on:${id}" aria-pressed="${!t.enabled}">${t.enabled ? "Hide" : "Hidden"}</button></div>`;
+      }).join("") || '<p class="muted">This show has no tracks.</p>');
+      tlSyncFaders();
+    }
+    function tlSyncFaders() {
+      document.querySelectorAll("#tlMixer .tl-strip").forEach((strip) => {
+        const track = tlTrack(strip.dataset.track);
+        if (!track) return;
+        const pct = Math.round(track.level * 100);
+        const input = strip.querySelector("input");
+        if (Number(input.value) !== pct) input.value = pct;
+        strip.querySelector("output").textContent = `${pct}%`;
+      });
+    }
+    function tlRenderEdit() {
+      const box = document.getElementById("tlEdit");
+      const track = tlSelTrack();
+      if (tl.view !== "edit" || !box) return;
+      if (!track) { tlFill(box, '<p class="muted">This show has no tracks. Add one in TIMELINE.</p>'); return; }
+      const i = tl.show.tracks.indexOf(track);
+      const frozen = tl.mode === "live" ? " disabled" : "";
+      const locked = track.locked || frozen ? " disabled" : "";
+      const sources = tlSources();
+      const time = (c, key, label) => `<td><input type="text" data-act="time" data-key="${key}" data-fk="${key}:${looksEsc(c.id)}" value="${tlTimeText(c[key])}" aria-label="${label} of ${looksEsc(c.ref)}"${locked}></td>`;
+      const rows = [...track.clips].sort((x, y) => x.start_ms - y.start_ms).map((c) => {
+        const mine = tlSourceOf(c);
+        const pick = (mine ? "" : `<option selected value="">${looksEsc(c.ref)} (deleted)</option>`)
+          + sources.map((s, k) => `<option value="${k}"${mine && s.kind === mine.kind && s.ref === mine.ref ? " selected" : ""}>${looksEsc(s.ref)} (${s.kind === "look" ? "Look" : "Chaser"})</option>`).join("");
+        const id = looksEsc(c.id);
+        return `<tr data-clip="${id}" class="${c.id === tl.clip ? "is-sel" : ""}"><td><input type="color" data-act="colour" data-fk="col:${id}" value="${c.colour}" aria-label="Colour"${locked}></td>
+          <td><select data-act="source" data-fk="src:${id}" aria-label="Plays"${locked}>${pick}</select></td>
+          ${time(c, "start_ms", "Start")}${time(c, "length_ms", "Length")}${time(c, "fade_in_ms", "Fade in")}${time(c, "fade_out_ms", "Fade out")}
+          <td><button data-act="delete" data-fk="del:${id}"${locked}>Delete</button></td></tr>`;
+      }).join("");
+      tlFill(box, `<div class="tl-edit-form">
+        <label>Name <input type="text" maxlength="40" data-act="name" data-fk="name" value="${looksEsc(track.name)}"${frozen}></label>
+        <label><input type="checkbox" data-act="on" data-fk="on"${track.enabled ? "" : " checked"}> Hidden</label>
+        <label><input type="checkbox" data-act="lock" data-fk="lock"${track.locked ? " checked" : ""}${frozen}> Locked</label>
+        <button data-act="up" data-fk="up"${i === 0 ? " disabled" : frozen}>Move up</button>
+        <button data-act="down" data-fk="down"${i === tl.show.tracks.length - 1 ? " disabled" : frozen}>Move down</button>
+        <button data-act="drop" data-fk="drop" class="danger-text"${locked}>Delete track</button></div>
+        ${rows ? `<table><thead><tr><th></th><th>Plays</th><th>Start</th><th>Length</th><th>Fade in</th><th>Fade out</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="hint">Type times as 8.8 (seconds), 1:08.8 or 01m08s80. The top track wins where tracks use the same channels.</p>`
+          : '<p class="hint">No clips on this track. Drag a Look or Chaser onto it in TIMELINE.</p>'}`);
+    }
+    function tlDrawPlayhead() {
+      if (!tl.show) return;
+      const pos = Math.min(tlPos(), tl.show.length_ms);
+      const clock = document.getElementById("tlClock");
+      const text = tlTimeText(pos).replace("m",":").replace("s",".");
+      if (clock.textContent !== text) clock.textContent = text;
+      if (tl.view === "mixer") {
+        document.querySelectorAll("#tlMixer .tl-strip").forEach((strip) => {
+          const track = tlTrack(strip.dataset.track);
+          const clip = track && track.clips.find((c) => pos >= c.start_ms && pos < c.start_ms + c.length_ms);
+          const el = strip.querySelector(".tl-now");
+          const name = clip ? clip.ref : "-";
+          if (el.textContent === name) return;
+          el.textContent = name;
+          el.classList.toggle("is-on", !!clip);
+          if (clip) el.style.setProperty("--c", clip.colour);
+        });
+      }
+      if (tl.view !== "timeline") return;
+      const inView = pos >= tl.a && pos <= tl.b;
+      if (tl.state === "playing" && !inView && tl.inView && !tl.drag) {
+        // Playing past the edge turns the page; a view moved by hand is left alone.
+        const span = tl.b - tl.a;
+        tl.inView = true;
+        tl.a = Math.max(0, pos - span * 0.04);
+        tl.b = tl.a + span;
+        tlRenderTimeline();
+      } else tl.inView = inView;
+      const head = document.getElementById("tlPlayhead");
+      head.hidden = pos < tl.a || pos > tl.b;
+      head.style.transform = `translateX(${tlPct(pos)}%)`;
+    }
+    function tlView(name) { tl.view = name; tlRender(); }
+
+    // --- Pointer: clips, handles, ruler, library, range bar ---
+    function tlTimeAt(x) { const box = tlLaneBox(); return tl.a + (x - box.left) / Math.max(1, box.width) * (tl.b - tl.a); }
+    function tlEdges(ignoreId) {
+      return [0, tl.show.length_ms, tlPos(), ...(tl.show.markers||[]).map(m=>m.ms), ...tl.show.tracks.flatMap((t) => t.clips.filter((c) => c.id !== ignoreId).flatMap((c) => [c.start_ms, c.start_ms + c.length_ms]))];
+    }
+    function tlSnapped(t, e, ignoreId) {
+      if (tl.snap === e.altKey) return Math.max(0, Math.round(t));
+      const { minor } = tlGridNow();
+      return Math.round(tlSnapTime(t, tlEdges(ignoreId), 7 * (tl.b - tl.a) / Math.max(1, tlLaneBox().width), minor));
+    }
+    // Snap whichever end of a moving clip is closer to something.
+    function tlSnappedStart(start, length, e, ignoreId) {
+      const s = tlSnapped(start, e, ignoreId);
+      const t = tlSnapped(start + length, e, ignoreId) - length;
+      return t >= 0 && Math.abs(t - start) < Math.abs(s - start) ? t : s;
+    }
+    function tlRowAt(y) {
+      const row = [...document.querySelectorAll("#tlRows .tl-row")].find((r) => { const b = r.getBoundingClientRect(); return y >= b.top && y < b.bottom; });
+      return row ? tlTrack(row.dataset.track) : null;
+    }
+    function tlDown(e) {
+      if (e.button !== 0 || !tl.show || tl.drag || e.target.closest("dialog")) return;
+      const grip = e.target.closest("[data-grip]");
+      const clipEl = e.target.closest(".tl-clip");
+      const chip = e.target.closest("[data-source]");
+      const start = { x: e.clientX, y: e.clientY, moved: false };
+      if (e.target.closest("#tlRange")) {
+        const end = e.target.closest("[data-end]");
+        tl.drag = { ...start, type: "range", end: undefined, side: end ? end.dataset.end : "both", a: tl.a, b: tl.b, max: tlViewMax() };
+      } else if (e.target.closest("#tlRuler")) {
+        tl.drag = grip && tl.mode !== "live" ? { ...start, type: "end" } : { ...start, type: "seek", sent: 0 };
+        if (tl.drag.type === "seek") tlSeek(tlTimeAt(e.clientX));
+      } else if (chip) {
+        const source = tlSources()[Number(chip.dataset.source)];
+        if (source) tl.drag = { ...start, type: "new", clip: tlNewClip(source), grab: 0, index: Number(chip.dataset.source) };
+      } else if (clipEl) {
+        const hit = tlFind(tl.show, clipEl.dataset.clip);
+        if (!hit) return;
+        tl.clip = hit.clip.id;
+        tl.track = hit.track.id;
+        tlRender();
+        tlFocusClip();
+        if (tl.mode === "live" || hit.track.locked) { e.preventDefault(); return; }
+        tl.drag = { ...start, type: grip ? grip.dataset.grip : "move", clip: hit.clip, track: hit.track.id, grab: tlTimeAt(e.clientX) - hit.clip.start_ms };
+      } else if (e.target.closest(".tl-lane")) {
+        tl.track = e.target.closest(".tl-row").dataset.track;
+        tl.clip = null;
+        tlRender();
+        return;
+      }
+      if (tl.drag) e.preventDefault();
+    }
+    function tlMove(e) {
+      const d = tl.drag;
+      if (!d) return;
+      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+      d.moved = true;
+      if (d.type === "range") {
+        const box = document.getElementById("tlRange").getBoundingClientRect();
+        const by = (e.clientX - d.x) / Math.max(1, box.width) * d.max;
+        if (d.side === "both") tlSetView(d.a + by, d.b + by);
+        else if (d.side === "a") tlSetView(Math.min(Math.max(0, d.a + by), d.b - 500), d.b);
+        else tlSetView(d.a, Math.min(d.max, Math.max(d.a + 500, d.b + by)));
+        return;
+      }
+      const t = tlTimeAt(e.clientX);
+      if (d.type === "seek") {
+        if (performance.now() - d.sent > 40) { d.sent = performance.now(); tlSeek(t); }
+        return;
+      }
+      if (d.type === "end") d.end = Math.max(1000, Math.min(TL_MAX_MS, tlSnapped(t, e, null)));
+      else if (d.type === "move" || d.type === "new") {
+        const over = tlRowAt(e.clientY);
+        const box = tlLaneBox();
+        const track = over && !over.locked && (d.type === "move" || (e.clientX >= box.left && e.clientX <= box.right)) ? over : tlTrack(d.track);
+        if (track) {
+          const start = tlFit(track.clips, tlSnappedStart(t - d.grab, d.clip.length_ms, e, d.clip.id), d.clip.length_ms, d.clip.id);
+          d.preview = { track: track.id, clip: { ...d.clip, start_ms: start } };
+        }
+        if (d.type === "new") {
+          if (!over || over.locked) d.preview = null;
+          tlGhost(d.preview ? null : d.clip, e);
+        }
+      } else {
+        const clip = d.clip;
+        const track = tlTrack(d.track);
+        if (!track) return;
+        let next;
+        if (d.type === "fadein") next = { ...clip, fade_in_ms: Math.round(Math.max(0, Math.min(clip.length_ms - clip.fade_out_ms, tlSnapped(t, e, null) - clip.start_ms))) };
+        else if (d.type === "fadeout") next = { ...clip, fade_out_ms: Math.round(Math.max(0, Math.min(clip.length_ms - clip.fade_in_ms, clip.start_ms + clip.length_ms - tlSnapped(t, e, null)))) };
+        else next = tlResized(track.clips, clip, d.type, tlSnapped(t, e, clip.id));
+        d.preview = { track: track.id, clip: next };
+        tlSay(d.type.startsWith("fade") ? `${d.type === "fadein" ? "Fade in" : "Fade out"} ${tlTimeText(d.type === "fadein" ? next.fade_in_ms : next.fade_out_ms)}` : "");
+      }
+      tlRenderTimeline();
+    }
+    function tlUp(e) {
+      const d = tl.drag;
+      if (!d) return;
+      tl.drag = null;
+      tlGhost(null);
+      if (d.type.startsWith("fade")) tlSay("");
+      if (e.type === "pointercancel") { tlRender(); return; }
+      if (d.type === "seek") { if (d.moved) tlSeek(tlTimeAt(e.clientX)); return; }
+      if (d.type === "new" && !d.moved) { tlAddSource(d.index); return; }
+      if (d.type === "end" && d.end !== undefined) { tlCommit((show) => { show.length_ms = d.end; }); return; }
+      if (!d.preview) { tlRender(); return; }
+      if (d.type === "new") { tlPlace(d.preview.clip, d.preview.track, d.preview.clip.start_ms); return; }
+      tlCommit((show) => {
+        const from = tlFind(show, d.clip.id);
+        const to = show.tracks.find((t) => t.id === d.preview.track);
+        if (!from || !to) return false;
+        from.track.clips = from.track.clips.filter((c) => c !== from.clip);
+        to.clips.push(d.preview.clip);
+        if (d.type === "move" || d.type === "right") tlGrow(show, d.preview.clip);
+        tl.track = to.id;
+      });
+    }
+    function tlGhost(clip, e) {
+      let el = document.querySelector(".tl-ghost");
+      if (!clip) { if (el) el.remove(); return; }
+      if (!el) { el = document.createElement("div"); el.className = "tl-ghost"; document.body.appendChild(el); }
+      el.textContent = clip.ref;
+      el.style.setProperty("--c", clip.colour);
+      el.style.left = `${e.clientX + 10}px`;
+      el.style.top = `${e.clientY + 8}px`;
+    }
+    function tlWheel(e) {
+      if (!tl.show) return;
+      const span = tl.b - tl.a;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const at = tlTimeAt(e.clientX);
+        const k = Math.max(500 / span, Math.min(tlViewMax() / span, Math.exp(e.deltaY * 0.0015)));
+        tlSetView(at - (at - tl.a) * k, at + (tl.b - at) * k);
+      } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        e.preventDefault();
+        const by = (e.deltaX || e.deltaY) / Math.max(1, tlLaneBox().width) * span;
+        tlSetView(tl.a + by, tl.b + by);
+      }
+    }
+    // Buttons and fields inside the rows, the mixer and the Edit view.
+    function tlAct(e) {
+      const el = e.target.closest("[data-act]");
+      if (!el || !tl.show) return;
+      const act = el.dataset.act;
+      const field = el.matches("input, select");
+      if (field !== (e.type !== "click")) return; // fields on change, buttons on click
+      const row = el.closest("[data-track]");
+      const id = row ? row.dataset.track : (tlSelTrack() || {}).id;
+      const clipRow = el.closest("tr[data-clip]");
+      const clipId = clipRow && clipRow.dataset.clip;
+      if (act === "level") { tlFader(id, el.value, e.type === "change"); return; }
+      if (e.type === "input") return;
+      if (act === "select") { tl.track = id; tl.clip = null; tlRender(); }
+      else if (act === "open") { tl.track = id; tlView("edit"); }
+      else if (act === "on") tlSetTrackOn(id);
+      else if (act === "lock") tlEditTrack(id, (t) => { t.locked = !t.locked; });
+      else if (act === "add") tlAddTrack();
+      else if (act === "name") tlEditTrack(id, (t) => { t.name = el.value.trim() || t.name; });
+      else if (act === "up" || act === "down") tlEditTrack(id, (t, show, i) => { show.tracks.splice(i, 1); show.tracks.splice(i + (act === "up" ? -1 : 1), 0, t); });
+      else if (act === "drop") { if (tlEditTrack(id, (t, show, i) => { show.tracks.splice(i, 1); })) { tl.track = null; tlRender(); tlSay("Track deleted. Ctrl+Z brings it back."); } }
+      else if (act === "delete") tlDeleteClip(clipId);
+      else if (act === "colour") tlEditClip(clipId, (c) => { c.colour = el.value; });
+      else if (act === "source") tlEditClip(clipId, (c) => { const s = tlSources()[Number(el.value)]; if (!s) return false; c.kind = s.kind; c.ref = s.ref; c.colour = s.colour; return true; });
+      else if (act === "time") {
+        const ms = tlParseTime(el.value);
+        const key = el.dataset.key;
+        const ok = ms !== null && tlEditClip(clipId, (c, track, show) => {
+          if (key === "start_ms") c.start_ms = tlFit(track.clips, ms, c.length_ms, c.id);
+          else if (key === "length_ms") Object.assign(c, tlResized(track.clips, c, "right", c.start_ms + ms));
+          else c[key] = Math.min(ms, c.length_ms - c[key === "fade_in_ms" ? "fade_out_ms" : "fade_in_ms"]);
+          tlGrow(show, c);
+        });
+        if (ms === null) tlSay("Type a time like 8.8, 1:08.8 or 01m08s80.", true);
+        if (!ok) { const hit = tlFind(tl.show, clipId); if (hit) el.value = tlTimeText(hit.clip[key]); }
+      }
+    }
+    function tlKey(e) {
+      if (activeTab !== "timeline" || !tl.show || MODE_LOCKED) return;
+      const el = e.target;
+      if (el && el.closest && el.closest("input, select, textarea, [contenteditable='true']")) return;
+      const clipEl = el && el.closest && el.closest(".tl-clip");
+      const key = e.key.toLowerCase();
+      if (key === "escape" && tl.drag) { tl.drag = null; tlGhost(null); tlRender(); return; }
+      let act = null;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        act = { z: e.shiftKey ? tlRedo : tlUndo, y: tlRedo, c: tlCopy, v: tlPaste, d: tl.clip && tlDuplicate, x: () => { if (tlCopy()) tlDeleteClip(tl.clip); } }[key];
+        // Ctrl+C with text selected stays a text copy.
+        if ((key === "c" || key === "x") && !tl.clip) act = null;
+      } else if (!e.altKey) {
+        const onControl = !clipEl && el && el.closest && el.closest("button, a, [role='tab'], [role='slider']");
+        if (key === " ") act = onControl ? null : () => tlCmd("toggle");
+        else if (key === "home") act = () => { tl.a = 0; tl.b = Math.max(500, tl.b - tl.a); tlSeek(0); tlRender(); };
+        else if (key === "s" && !e.repeat) act = tlToggleSnap;
+        else if (key === "l" && !e.repeat) act = tlToggleLoop;
+        else if (tl.clip && !onControl) {
+          act = {
+            delete: () => tlDeleteClip(tl.clip), backspace: () => tlDeleteClip(tl.clip),
+            arrowleft: () => tlNudge(-1, e.shiftKey), arrowright: () => tlNudge(1, e.shiftKey),
+            arrowup: () => tlShiftTrack(-1), arrowdown: () => tlShiftTrack(1),
+            enter: clipEl && (() => tlView("edit")),
+          }[key];
+        }
+      }
+      if (!act) return;
+      e.preventDefault();
+      act();
+    }
+    (function tlInit() {
+      const root = document.getElementById("tl");
+      if (!root) return;
+      root.addEventListener("pointerdown", tlDown);
+      window.addEventListener("pointermove", tlMove);
+      window.addEventListener("pointerup", tlUp);
+      window.addEventListener("pointercancel", tlUp);
+      document.getElementById("tlView-timeline").addEventListener("wheel", tlWheel, { passive: false });
+      ["click", "input", "change"].forEach((ev) => root.addEventListener(ev, tlAct));
+      // Enter or Space on a library chip adds it (a mouse click ends in tlUp).
+      root.addEventListener("click", (e) => { const chip = e.target.closest("[data-source]"); if (chip && e.detail === 0) tlAddSource(Number(chip.dataset.source)); });
+      // Tabbing onto a clip selects it.
+      root.addEventListener("focusin", (e) => {
+        const el = e.target.closest(".tl-clip");
+        if (!el || tl.filling || el.dataset.clip === tl.clip) return;
+        const hit = tlFind(tl.show, el.dataset.clip);
+        if (hit) { tl.clip = hit.clip.id; tl.track = hit.track.id; tlRender(); }
+      });
+      root.addEventListener("dblclick", (e) => { if (e.target.closest(".tl-clip")) tlView("edit"); });
+      // A clicked button keeps no focus, so Space plays instead of pressing it again.
+      root.addEventListener("pointerup", () => setTimeout(() => { const a = document.activeElement; if (a && root.contains(a) && a.matches("button")) a.blur(); }, 0));
+      document.addEventListener("keydown", tlKey);
+      window.addEventListener("resize", () => { if (activeTab === "timeline") tlRender(); });
+    })();
+    // TIMELINE-UI-END
+
     // --- Built-in Chasers (chasers.py on the engine) ---
     const CHASE_COLOURS = [
       ["Red", "#ff0000"], ["Amber", "#ff7a00"], ["Yellow", "#ffd000"], ["Green", "#00ff00"],
@@ -13232,7 +15600,13 @@
       // Colour patterns look best with a soft crossfade, light patterns snap.
       const p = (document.getElementById("chasePattern") || {}).value;
       const fade = document.getElementById("chaseFade");
-      if (fade) fade.value = p === "colours" || p === "rotate" ? 50 : 0;
+      const motion = ["circle","figure8","spiral","pendulum"].includes(p);
+      const smooth = motion || p === "gradient";
+      if (fade) fade.value = smooth ? 100 : p === "colours" || p === "rotate" ? 50 : 0;
+      document.getElementById("motionSettings").hidden = !motion;
+      document.getElementById("chaseMakeBtn").disabled = motion;
+      document.getElementById("chaseColours").style.display = motion ? "none" : "";
+      if (smooth) document.getElementById("chaseBeats").value = "0.25";
     }
     function chaseMakerSettings() {
       const val = (id) => (document.getElementById(id) || {}).value;
@@ -13241,7 +15615,7 @@
         wave: val("chaseWave") || "off", wave_ms: Number(val("chaseWaveMs") || 300),
       };
     }
-    function chaseMake() {
+    function chaseMake(go = false) {
       const msg = {
         type: "make_chaser",
         name: String(val0("chaseName")).trim(),
@@ -13250,7 +15624,9 @@
         trusses: chaseMaker.bars.slice(),
         colours: chaseMaker.colours.slice(),
         sync: "music",
-        go: true,
+        go,
+        size: Number(val0("motionSize") || 16),
+        spread: Number(val0("motionSpread") || 360),
         ...chaseMakerSettings(),
       };
       if (!sendMsg(msg)) chasersSay("Not connected.", true);
@@ -15494,6 +17870,7 @@
         scenesDirty = false;
         renderScenes();
       }
+      if (next === "timeline") tlTabShown();
       if (next === "settings" && protectedRenderedJson === null) {
         renderProtectedChannels();
       }
@@ -15634,7 +18011,7 @@
       }
       if (event.key === "-" || event.key === "_") { event.preventDefault(); nudgeMaster(-0.1); return; }
       if (event.key === "=" || event.key === "+") { event.preventDefault(); nudgeMaster(0.1); return; }
-      // 1..8 follow the tab bar order, so Aim is 2.
+      // 1..9 follow the tab bar order, so Aim is 2.
       const idx = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
       if (idx >= 0 && idx < TAB_ORDER.length && !MODE_LOCKED) {
         event.preventDefault();
@@ -20501,6 +22878,7 @@
       stage3dPeople: ["People", "People for scale, and to see how light falls on faces."],
       stage3dPhoto: ["Photo", "Saves this view as a large PNG picture, without the buttons."],
       stage3dRec: ["Record", "Films the 3D view until you press Stop, then saves the video. No sound."],
+      stage3dHouse: ["House light", "How much of the hall you see without stage light. Only this preview changes, never the real lights."],
       btnStage3d: ["3D view", "The same plan in 3D, lit live by the DMX output. Drag to orbit, Shift or middle drag to pan, scroll to zoom. Click a light to select it, right-click for its menu, click empty space to deselect. Haze sets how much the beams show.", "Front, Top, Side reset the camera"],
       btnStageEdit: ["Edit stage", "Top-down plan of the room in metres. Drag the stage edges, hall walls, seating, podium, bars and lights. Right-click a light to rotate it, set where it lands or lock it. Scroll to zoom, Ctrl+Z undoes.", "Drag FOH 1 to 9.5 m"],
       stageEditUndo: ["Undo", "Takes back the last stage edit: a move, turn, landing, lock or room size. Also Ctrl+Z while the editor is open."],

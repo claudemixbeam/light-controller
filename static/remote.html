@@ -80,6 +80,7 @@
   const st = { trusses: [], looks: [], fixtures: [], master: 1, white: [], look: null, tap: null, chasers: [], chaser: null };
   let ws = null;
   let live = false;
+  if (location.search) history.replaceState(null, "", location.pathname);
   let masterDrag = false;
   let masterTimer = null;
   let pendingMaster = 1;
@@ -104,7 +105,14 @@
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
     ws.onopen = () => setStatus(true, "Connected");
-    ws.onclose = () => { setStatus(false, "Reconnecting..."); setTimeout(connect, 1500); };
+    ws.onclose = (event) => {
+      if (event.code === 4403) {
+        setStatus(false, "Access ended. Scan the current QR code.");
+        return;
+      }
+      setStatus(false, "Reconnecting...");
+      setTimeout(connect, 1500);
+    };
     ws.onerror = () => {};
     ws.onmessage = (event) => {
       let msg;
@@ -208,7 +216,7 @@
       return;
     }
     $("chasers").innerHTML = st.chasers.map((c) =>
-      `<button type="button" class="chaser" data-name="${esc(c.name)}">${esc(c.name)}<small>${c.steps.length} steps</small></button>`).join("");
+      `<button type="button" class="chaser" data-name="${esc(c.name)}">${esc(c.name)}<small>${c.step_count ?? c.steps?.length ?? 0} steps</small></button>`).join("");
     document.querySelectorAll(".chaser").forEach((b) => b.addEventListener("click", () => {
       const running = st.chaser && st.chaser.name === b.dataset.name;
       send(running ? { type: "stop_chaser" } : { type: "go_chaser", name: b.dataset.name });

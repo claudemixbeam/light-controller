@@ -12,8 +12,8 @@ What ends up in the exe
 * ``run.py``, ``app.py``, ``web.py`` and the other root scripts are shipped as
   data files next to the bundle, so ``Path(__file__).parent`` still finds
   ``static/`` and ``config/`` in the same folder for every process.
-* ``static/`` (the whole UI) and ``config/`` (default config, saved presets,
-  node graph and the ``.R20`` fixture personalities) are bundled as data.
+* The UI and two factory fixture profiles are bundled. The engine creates
+  fresh settings from defaults on first launch.
 * The optional ML stack (torch, TensorFlow, PANNs, BeatNet, madmom, docling,
   ...) is deliberately excluded: it is several GB and the app reports those
   parts as "Not installed" in the Audio tab, exactly as it does without them.
@@ -37,7 +37,8 @@ for extra in sorted(p.name for p in ROOT.glob("*.py")):
 
 datas = [
     (str(ROOT / "static"), "static"),
-    (str(ROOT / "config"), "config"),
+    (str(ROOT / "config" / "fixtures" / "BEAMSD.R20"), "config/fixtures"),
+    (str(ROOT / "config" / "fixtures" / "LEDPAR.R20"), "config/fixtures"),
 ]
 datas += [(str(ROOT / name), ".") for name in SCRIPT_NAMES if (ROOT / name).is_file()]
 
@@ -60,6 +61,8 @@ hiddenimports = [Path(name).stem for name in SCRIPT_NAMES if name != "setup_ml.p
     "uvicorn.protocols.websockets",
     "uvicorn.protocols.websockets.auto",
     "uvicorn.protocols.websockets.websockets_impl",
+    "uvicorn.protocols.websockets.websockets_sansio_impl",
+    "websockets.asyncio.client",
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
     "websockets.legacy",
@@ -130,6 +133,11 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+factory_files = {"config/fixtures/BEAMSD.R20", "config/fixtures/LEDPAR.R20"}
+config_files = {Path(dest).as_posix() for dest, _, _ in a.datas
+                if Path(dest).parts[0].lower() == "config"}
+if config_files != factory_files:
+    raise ValueError(f"Unexpected configuration manifest: {config_files ^ factory_files}")
 pyz = PYZ(a.pure)
 
 exe = EXE(

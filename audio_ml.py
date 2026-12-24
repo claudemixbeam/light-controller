@@ -97,7 +97,9 @@ PANNS_CHECKPOINT_URL = "https://zenodo.org/records/3987831/files/Cnn14_mAP=0.431
 PANNS_CHECKPOINT_MIRROR_URL = "https://huggingface.co/thelou1s/panns-inference/resolve/main/Cnn14_mAP%3D0.431.pth"
 PANNS_CHECKPOINT_SOURCES = (PANNS_CHECKPOINT_MIRROR_URL, PANNS_CHECKPOINT_URL)
 PANNS_CHECKPOINT_MD5 = "541141fa2ee191a88f24a3219fff024e"
-PANNS_LABELS_URL = "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
+PANNS_LABELS_URL = "https://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
+PANNS_LABELS_SHA256 = "cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429"
+PANNS_MODEL_SHA256 = "0dc499e40e9761ef5ea061ffc77697697f277f6a960894903df3ada000e34b31"
 PANNS_CHECKPOINT_MIN_BYTES = 300_000_000
 YAMNET_URL = "https://tfhub.dev/google/yamnet/1"
 
@@ -826,6 +828,13 @@ def use_project_tfhub_cache() -> Path:
     return Path(os.environ["TFHUB_CACHE_DIR"])
 
 
+def verify_panns():
+    for path, expected in ((PANNS_LABELS_CSV, PANNS_LABELS_SHA256), (PANNS_CHECKPOINT, PANNS_MODEL_SHA256)):
+        with path.open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
+                raise RuntimeError(f"Unexpected SHA-256 for {path.name}. Replace it before enabling PANNs.")
+
+
 def fetch_panns(
     on_progress: Callable[[str], None] | None = None,
     stop: threading.Event | None = None,
@@ -1028,6 +1037,7 @@ class PannsBackend:
         if not panns_ready():
             on_status("downloading")
             fetch_panns(on_progress=on_status, stop=stop)
+        verify_panns()
         on_status("loading")
         # Labels come from models/panns, not panns_inference's ~/panns_data.
         install_panns_config()
@@ -1116,6 +1126,7 @@ class MusicAnalyzer:
         self._bar_pos: int | None = None
         self._last_beat = -math.inf
         self._label_scores: dict[str, float] = {}
+        self._label_time = -math.inf
         self._top_labels: list[tuple[str, float]] = []
         self._energy_fast = 0.0
         self._energy_peak = 1e-3
@@ -1248,6 +1259,26 @@ class MusicAnalyzer:
     def labels(self) -> dict[str, float]:
         with self._lock:
             return dict(self._label_scores)
+
+    def dj_genre(self, now: float) -> str:
+        with self._lock:
+            if not 0 <= now - self._label_time <= 5.0:
+                return "Neutral"
+            groups = {"EDM": ("electronic dance music", "electronic music", "techno", "house music"),
+                      "Rock": ("rock music", "heavy metal", "punk rock"),
+                      "Acoustic": ("acoustic guitar", "folk music", "classical music")}
+            scores = {name: max(self._label_scores.get(tag, 0.) for tag in tags)
+                      for name, tags in groups.items()}
+            best = max(scores, key=scores.get)
+            return best if scores[best] >= .15 else "Neutral"
+
+    def speech_dominant(self, now: float) -> bool:
+        with self._lock:
+            if not 0 <= now - self._label_time <= 5.0:
+                return False
+            scores = self._label_scores
+            voice = max(scores.get(k, 0.) for k in ("speech", "conversation", "narration, monologue"))
+            return voice >= .35 and voice > scores.get("music", 0.) + .1
 
     def poll_scene(self, now: float) -> dict[str, Any] | None:
         """The scene rule to apply now, or None (asyncio side, ~2 Hz)."""
@@ -1471,11 +1502,13 @@ class MusicAnalyzer:
             order = np.argsort(smoothed)[::-1]
             table = {backend.labels[i].lower(): float(smoothed[i]) for i in order[:40]}
             top = [(backend.labels[i], float(smoothed[i])) for i in order[:5] if smoothed[i] >= 0.05]
-            self._set_labels(stop, table, top)
+            self._set_labels(stop, table, top, _t_end)
 
-    def _set_labels(self, stop: threading.Event, table: dict[str, float], top: list[tuple[str, float]]) -> None:
+    def _set_labels(self, stop: threading.Event, table: dict[str, float], top: list[tuple[str, float]],
+                    sample_time: float = -math.inf) -> None:
         if stop.is_set():
             return
         with self._lock:
             self._label_scores = table
+            self._label_time = sample_time
             self._top_labels = top

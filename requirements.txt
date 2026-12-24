@@ -1,18 +1,22 @@
 # Runtime dependencies for app.py (python -m pip install -r requirements.txt)
-fastapi
-uvicorn
-websockets
-numpy
-soundcard
-pydantic
+fastapi==0.168.4
+uvicorn==0.58.0
+websockets==17.4
+numpy==2.5.5
+soundcard==0.4.6
+pydantic==2.14.4
 # USB DMX dongles only (output.backend enttec_pro or open_dmx)
-pyserial
+pyserial==3.5
 # Lowest-latency band filters (audio.band_mode auto/iir); without it the app
 # falls back to FFT band analysis
-scipy
+scipy==1.18.1
 # Phone remote QR code in Settings > Connection (pure Python, no build)
-segno
+segno==1.6.6
 # Optional: `python run.py --window` shows the UI in its own app window
 # (uses the WebView2 runtime on Windows). Without it, --window falls back
 # to the default browser.
-pywebview
+pywebview==6.2.1
+# Reviewed web-stack dependencies
+starlette==1.11.2
+anyio==4.16.0
+idna==3.22

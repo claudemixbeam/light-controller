@@ -72,6 +72,24 @@ class MakerTests(unittest.TestCase):
         self.assertEqual(set(steps[0]["channels"]), set(range(1, 10)))
         self.assertEqual(steps[0]["channels"][1], 255)
 
+    def test_gradient_blends_and_reverses(self):
+        palette = [(255, 0, 0), (0, 0, 255)]
+        steps = chasers.make_steps(self.fx, "gradient", palette)
+        self.assertEqual(len(steps), 16)
+        self.assertEqual([steps[i]["channels"][1] for i in (0, 4, 8)], [255, 128, 0])
+        self.assertEqual(chasers.make_steps(self.fx, "gradient", palette, "rtl")[0]["channels"][7], 255)
+
+    def test_motion_targets_axes_only_and_respects_phase(self):
+        heads = [rgb("a", 0.2, 1, mode="MOVING"), rgb("b", 0.8, 8, mode="MOVING")]
+        for pattern in chasers.MOTION_PATTERNS:
+            steps = chasers.motion_steps(heads + self.fx, pattern, "ltr", lambda fx: (126, 122))
+            self.assertEqual(len(steps), 32)
+            for step in steps:
+                values = step["channels"]
+                self.assertEqual(set(values), {1, 2, 8, 9})
+                self.assertTrue(all(106 <= byte <= 142 for byte in values.values()))
+            self.assertEqual(steps[0]["channels"][9], steps[16]["channels"][2])
+
     def test_right_to_left_and_centre_out(self):
         rtl = chasers.make_steps(self.fx, "chase", [(255, 0, 0)], "rtl")
         self.assertEqual([self.lit(s) for s in rtl], [["c"], ["b"], ["a"]])
@@ -219,6 +237,15 @@ class EngineChaserTests(unittest.TestCase):
         released = dict(app.chaser_frame([], now + 0.02))
         self.assertEqual(released, {ch: 0 for ch in range(1, 7)})
         self.assertEqual(app.chaser_frame([], now + 0.03), [])
+
+    def test_motion_is_save_only(self):
+        self.assertFalse(self.run_msg("make_chaser", pattern="circle")["ok"])
+        app.state.fixtures = [rgb("a", 0.2, 1, mode="MOVING")]
+        result = self.run_msg("make_chaser", pattern="circle", go=True, size=1000)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["steps"], 32)
+        self.assertIsNone(app.state.chaser_player.chaser)
+        self.assertEqual(app.state.chasers[0]["steps"][0]["channels"][2], 188)
 
     def test_make_by_bar_and_bad_input(self):
         self.assertTrue(self.run_msg("make_chaser", trusses=["back"], pattern="colours", colours=["00f", "f00"])["ok"])

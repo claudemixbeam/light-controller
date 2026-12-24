@@ -8,7 +8,57 @@ itself over Art-Net, sACN or a USB DMX dongle, with no QLC+ needed (see
 
 Features include audio-reactive looks (system audio loopback), manual faders,
 presets, saved Looks, beat-synced chasers (Scenes tab: pick lights, a pattern
-and colours, then Make and go), moving-head aiming, and a node graph editor.
+and colours, then Make and go), a multi-track [timeline](#timeline), moving-head
+aiming, and a node graph editor.
+
+## Dashboard and phone access
+
+Open the dashboard on the controller at `http://127.0.0.1:8000` (or your
+configured port). Only direct loopback clients get administrative access.
+Browser writes and WebSocket connections require a matching Origin, including
+the port. Local automation must supply that header too.
+
+### Phone access over HTTPS
+
+With no certificate the listener stays on loopback, even if an older
+configuration enabled the LAN. To enable phones, install a trusted server
+certificate whose subject alternative names cover 127.0.0.1 and the
+controller's LAN IP. Both the PC and phones must trust its issuer. Keep
+the PEM private key outside the project and restrict access to the user
+running the controller. Set these variables before starting either launcher.
+
+```powershell
+$env:LC_TLS_CERT = 'C:\lighting-certs\controller-chain.pem'
+$env:LC_TLS_KEY = 'C:\lighting-certs\controller-key.pem'
+.\.venv\Scripts\python.exe run.py --window
+```
+
+The dashboard now uses HTTPS. Enable **Settings > Connection > Phone remote**
+and restart the web listener when prompted. Each QR link pairs one phone and
+expires after two minutes. Use **Refresh pairing** for another device.
+The browser gets a separate eight-hour Secure, HttpOnly cookie. Restarting
+the public listener ends all sessions. **Revoke all devices** invalidates
+links and active sessions without a restart. Pair only on a trusted network.
+Server settings survive rig imports and the exported config omits the key.
+
+### Lighting network inputs
+
+In **Input/Output**, set the local interface IPv4 and the approved sender IPv4
+for each Art-Net or sACN input. Both default to 127.0.0.1, including for old
+patches. Configure these before relying on external input or passthrough.
+All inputs of a protocol use the same adapter. Prefer unicast to that adapter.
+Broadcast and multicast reception depend on the OS and network. A sender IP
+filter does not authenticate packets. Keep lighting traffic on a dedicated
+network with inbound firewall rules for the intended sources.
+
+### Resource limits
+
+HTTP writes accept up to 4 MiB. Socket messages allow 4 MiB plus 64 KiB for
+the envelope. Each socket allows 150 commands/s with a burst of 250, with
+a separate blackout budget. Excess bursts close the socket so the client
+can resynchronize. Only spectrum subscriptions are retained during engine
+restarts. Offline show files are limited to 32 MiB. Import validates all
+included libraries before replacing any file.
 
 ## Requirements
 
@@ -108,6 +158,7 @@ All runtime data lives in `config/`:
 | `config/config.json` | Server, QLC+ WebSocket URL, DMX output backend, audio settings, trusses and fixtures (universe, start address, mode) |
 | `config/presets.json` | Saved looks |
 | `config/looks.json`, `config/chasers.json` | Built-in Looks and Chasers (created on first save, git-ignored) |
+| `config/timelines.json` | Timeline shows (created on first edit, git-ignored) |
 | `config/nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch), `DIMMER` (1 ch on a
@@ -121,6 +172,102 @@ engine drives dimmer, red/green/blue/white and pan/tilt (+ fine) channels and
 holds every other channel at the file's ON value (shutter open, wheels home,
 lamp and reset idle). Drop another `.R20` in that folder and restart the engine
 to add a mode.
+
+## Timeline
+
+The Timeline tab plays a whole show from a clock: drag your saved Looks and
+Chasers from the bar at the bottom onto tracks. It works on every output, and
+the engine keeps the time, so a show goes on if the page is closed.
+
+- **Clips**: drag to move (also to another track), drag an end to change the
+  length, drag the white dots for fade in and out. Notches mark where a chaser
+  starts over. Double-click opens the exact times.
+- **Tracks**: where two tracks use the same channels, the upper one wins. The
+  eye hides a track (its clips stop playing), the padlock protects it.
+- **EDIT / blind / LIVE**: Edit shows changes on the lights while the timeline
+  plays or is paused. Blind moves the timeline on screen only. Live locks
+  editing, including Looks and Chasers referenced by the current show.
+  The Mixer and playback controls still work.
+- **Play, Stop**: Pause holds the lights. Stop gives them back to the show
+  (audio, nodes); Stop again goes to the start. Recalling a Look, starting a
+  chaser or Blackout also stops the timeline. Desk faders, Master, Flash and
+  White work on top of it.
+- **BPM and Grid**: BPM sets the beat grid and the speed of chasers that follow
+  the music, so a show plays the same every time. It does not follow the
+  detected beat.
+- **Fades** move brightness. Shutters and wheels jump at the start of a clip;
+  pan, tilt and colour glide only when something was already using them, so a
+  dark light is in place before it comes up.
+
+### Programming a show
+
+1. Save Looks in Scenes. In Timeline, choose **Blind** to edit without
+   sending timeline frames. Master, Blackout and independent Desk controls
+   still control the rig.
+2. **Audio & sync** reads a local audio file for this browser session
+   (1 second to 4 hours, up to 100 MB). Match the end marker to the file,
+   select the Beats grid and set the BPM. Monitoring is optional. If audio
+   loopback is enabled it can pick up monitored sound. The audio file stays
+   on this device. Reattach it after reopening the page or changing shows.
+3. Use **+ Marker** at the playhead. Drag clips to snap to a marker, or
+   jump with the marker list. Remove markers under Audio & sync.
+4. **Cue stack & groups** saves named selections of fixtures. Capture colour,
+   position or beam channels from current output on selected fixtures.
+   Palette channels use the current patch. Review them after repatching.
+   Add Looks with an optional linked palette. Recapturing the same name
+   updates every linked cue in this show.
+5. **Check show** lists missing sources, empty steps and clips past the
+   end. Click the engine status or search for diagnostics with Ctrl+K.
+   The panel samples frame processing time, audio age and route status
+   once a second. The toolbar counts late frames since engine start.
+   A running network sender cannot confirm physical delivery.
+   During playback the browser saves the position about every two seconds
+   when local storage is available. A normal stop clears it. After a
+   disconnect, check the show name, duration and timestamp before choosing
+   **Restore position in Blind**. This only moves the stopped playhead.
+   A different show with the same name and duration can match.
+6. Open **Perform** for playback. GO takes over from the timeline and advances
+   the local cue pointer on success. Reset stack selects cue one. Group
+   levels write Desk overrides. On RGB-only lights the fader sets all colour
+   channels equally. Release the group to hand those channels back.
+   Arrange pads moves a pad or section to the front. Layout is browser-local.
+   Ctrl+K finds fixtures, scenes and workspaces.
+
+In Scenes, **Save only** builds a reusable chaser without starting it.
+Flowing gradient needs at least two colours. Circle, figure eight, spiral
+and pendulum save 32 pan/tilt steps around the current focus of each
+moving head, falling back to pan 128 and tilt 140. Size is measured in DMX
+units. Phase spreads the heads across a cycle in the selected direction.
+Check the patch, travel and speed before pressing Go. Regenerate the steps
+after changing the patch or focus.
+
+Under Settings > MIDI, learn GO or map continuous controllers to track
+positions 1–8. For external sync, enable Follow MTC in Audio & sync on one
+computer, enter the starting timecode in seconds and press Play. Forward
+MIDI quarter frames correct drift above 80 ms within the show. Missing or
+out-of-range timecode leaves the internal clock running. Reconnection
+disarms sync. Reverse and full-frame locate messages are unsupported.
+
+### Backups and show transfer
+
+The app keeps up to 20 previous versions per JSON file in
+`config/backups/`. To restore, close the controller, copy the desired
+backup over the matching file in `config/` and restart. Treat backups as
+private because a config backup can contain the LAN key.
+
+With Python installed and the controller closed, use a new export filename.
+
+```bash
+python showfiles.py export concert.show
+python showfiles.py import concert.show --replace
+```
+
+Import only trusted files. This replaces included JSON files individually,
+including the patch, presets, nodes and show libraries. Missing files stay
+as they are. Server, QLC+ and output settings remain local. Transfer custom
+fixture profiles separately. Verify the patch in Blind before going live.
+
+See the [lighting console workflow comparison](docs/console-workflows.md).
 
 ## Beat timing
 
@@ -152,6 +299,66 @@ track (uneven kicks, off-beat bass, a breakdown; `--pattern clap` adds claps
 on 2 and 4, `--pattern halftime` has snares alone on 2 and 4) and prints how
 far flashes land from the kicks, and how many land on snares. Direct output (Art-Net, sACN, USB) adds the least extra
 jitter; through QLC+ each frame also waits for QLC+'s own 50 Hz timer.
+
+## Auto DJ
+
+Open **Audio → Auto DJ**. Each engine session starts with Auto DJ off.
+Use **Preview** to watch the estimated section, energy and reason while
+the existing show continues. Preview does not mute existing outputs.
+**Go live** takes over the standard audio look on audio-synced fixtures.
+Enable audio first and turn Nodes off. Preview or Off returns control to
+the normal audio layer. Use Blackout to stop output.
+
+* Sensitivity changes how readily rising energy or a bass return triggers
+  a change. The engine compares short and long averages of the existing
+  bass, mid and high bands. A drop needs a recent build and has a cooldown.
+  Motion follows tempo when available. Colours and movement ease between
+  sections. Intro, verse, chorus and breakdown are estimates from dynamics.
+  Loud verses can register as choruses. Speech requires fresh, dominant
+  speech tags from an optional classifier.
+* The intensity cap starts at 70% and respects the lower audio maximum.
+  It applies only to Auto DJ. Aim, chasers, timeline, Looks, desk controls
+  and protected channels keep their existing priority.
+* After music has started, silence below the noise gate fades to dark or
+  the selected Look after the delay. Only brightness and colour are read
+  from that Look. A stalled stream suppresses the silence Look.
+* Live pauses Auto scenes. Blackout, audio off, capture device loss,
+  enabling Nodes or loading a manual preset returns Live to Preview.
+  Other controls and saved shows remain independent.
+* Choose Subtle, Balanced, Energetic or Festival to set intensity, beat
+  emphasis and movement. Movement scales travel and limits travel speed.
+  Fresh music tags select EDM, Rock or Acoustic accents. Neutral works
+  without a classifier. Confidence describes how stable a section estimate
+  has been. It cannot verify the actual song structure.
+* Adaptive sensitivity adjusts the detection setting by up to 15 points
+  based on a rolling energy average. Change on beat waits for the next
+  valid clock beat after a sustained section change. Drops, speech,
+  silence and new signals can take effect immediately after detection.
+* Remember settings saves a preference on this browser. Recall settings
+  applies it to the shared engine. Neither action stores the playback
+  mode or silence Look.
+
+### Record an Auto DJ take
+
+In Live, choose **Record**, then **Stop recording**. The engine samples
+the generated lighting at 10 Hz before Aim, desk, timeline, other overrides
+and master. Audio is never included. This is a sampled version of the
+effect, so brief flashes may be missed. A patch change or leaving Live
+ends capture. Save before restarting the engine.
+
+Stop timeline playback, leave timeline Live mode, enter a new name and
+choose **Save timeline**. The open show is preserved. Open the new show in
+Timeline to edit the clips and section markers. Its fixed-tempo chasers
+can also be edited in Scenes. One chaser stores up to 25.6 seconds.
+Recording stops at five minutes, 300,000 channel samples or the available
+chaser capacity, whichever comes first. Review fixture addresses before
+playing a take after a repatch. The engine prepares files in a worker.
+If the library changes during a save, retry after reviewing the edit.
+
+**Check show** now lists patch overlaps and missing routes. It charts the
+last 30 peak processing samples and reports peak output time and frame
+lock wait separately. The Perform view puts the playhead, active sources
+and master level beside the playback controls.
 
 ## Music analysis (optional ML)
 

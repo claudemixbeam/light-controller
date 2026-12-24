@@ -135,7 +135,8 @@ def server_address() -> tuple[str, int, int]:
 def dashboard_url() -> str:
     """http://host:port of the web UI."""
     host, port, _ = server_address()
-    return f"http://{host}:{port}"
+    scheme = "https" if os.getenv("LC_TLS_CERT") else "http"
+    return f"{scheme}://{host}:{port}"
 
 
 def ports_in_use() -> list[int]:
@@ -299,7 +300,7 @@ def show_window(webview, url: str, stop: threading.Event) -> None:
     import appwindow
 
     appwindow.set_app_user_model_id()
-    api = appwindow.WindowApi()
+    api = appwindow.WindowApi(url)
     window = webview.create_window(
         WINDOW_TITLE,
         html=splash_html(),

@@ -6,8 +6,7 @@ to it. The build does not change the application code; everything in this
 folder is build tooling.
 
 ```powershell
-python -m pip install -r requirements.txt      # runtime deps (soundcard is Windows)
-python -m pip install pyinstaller
+python -m pip install --require-hashes -r packaging/windows.lock
 python -m PyInstaller packaging/LightController.spec --noconfirm
 ```
 
@@ -62,9 +61,10 @@ per-user folder instead:
     fixtures\      .R20 fixture personalities (drop new ones here)
 ```
 
-* On start-up that folder is copied into the bundle, so the app reads what was
-  saved last; the copies shipped in the exe only fill in files that are missing
-  (first run).
+* On startup the app restores the per-user folder. The only files shipped
+  under `config/` are the factory BEAMSD and LEDPAR profiles. The engine
+  creates fresh defaults on first use. The build checks the configuration
+  manifest before producing an executable.
 * While the app runs, the boot script copies `config/` back to that folder
   whenever the app writes it, plus once more when the process exits.
 

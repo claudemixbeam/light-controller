@@ -434,10 +434,10 @@ class AudioTap:
             data = self._range(start, self._written)
             return data, (generation, self._written), self._rate, False, self._t_end
 
-    def latest(self, seconds: float) -> tuple[np.ndarray, int, float]:
-        """The newest ``seconds`` of audio, its rate and its end time."""
+    def latest(self, seconds: float, *, previous_end: float | None = None) -> tuple[np.ndarray, int, float]:
+        """Skip copying a window that this worker already processed."""
         with self._lock:
-            if self._rate <= 0:
+            if self._rate <= 0 or self._t_end == previous_end:
                 return np.zeros(0, dtype=np.float32), 0, 0.0
             n = min(self._written, self._buf.size, int(seconds * self._rate))
             return self._range(self._written - n, self._written), self._rate, self._t_end
@@ -956,13 +956,14 @@ class BeatNetBackend:
 
     def step(self, frame: np.ndarray) -> list[bool]:
         """Process one hop; returns one entry per new beat (True = downbeat)."""
-        self.window = np.concatenate((self.window[frame.size:], frame.astype(np.float32)))
+        self.window[:-frame.size] = self.window[frame.size:]
+        self.window[-frame.size:] = frame
         self.frames += 1
         if self.frames <= 5:
             pred = np.zeros((1, 2), dtype=np.float32)
         else:
             torch = self._torch
-            with torch.no_grad():
+            with torch.inference_mode():
                 feats = self.proc.process_audio(self.window).T[-1]
                 feats = torch.from_numpy(np.ascontiguousarray(feats)).unsqueeze(0).unsqueeze(0).to(self.device)
                 out = self.net.model(feats)[0]
@@ -1002,7 +1003,7 @@ class MadmomBackend:
 
     def analyze(self, samples: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Beat times (s from window start) and bar positions."""
-        signal = self._signal(samples.astype(np.float32), sample_rate=self.rate, num_channels=1)
+        signal = self._signal(np.asarray(samples, dtype=np.float32), sample_rate=self.rate, num_channels=1)
         activations = self.rnn(signal)
         beats = np.asarray(self.dbn(activations), dtype=np.float64)
         if beats.ndim != 2 or beats.shape[0] == 0:
@@ -1045,9 +1046,11 @@ class PannsBackend:
 
         self.labels = [str(item) for item in labels]
         self.model = AudioTagging(checkpoint_path=str(PANNS_CHECKPOINT), device=device)
+        self._torch = torch
 
     def scores(self, samples: np.ndarray) -> np.ndarray:
-        clipwise, _embedding = self.model.inference(samples.astype(np.float32)[None, :])
+        with self._torch.inference_mode():
+            clipwise, _embedding = self.model.inference(np.asarray(samples, dtype=np.float32)[None, :])
         return np.asarray(clipwise, dtype=np.float64).reshape(-1)
 
 
@@ -1079,7 +1082,7 @@ class YamnetBackend:
             self.labels = [row["display_name"] for row in csv.DictReader(handle)]
 
     def scores(self, samples: np.ndarray) -> np.ndarray:
-        waveform = self._tf.constant(samples.astype(np.float32))
+        waveform = self._tf.constant(np.asarray(samples, dtype=np.float32))
         scores, _embeddings, _spectrogram = self.model(waveform)
         return np.asarray(scores.numpy(), dtype=np.float64).mean(axis=0)
 
@@ -1453,10 +1456,12 @@ class MusicAnalyzer:
     def _madmom_loop(self, stop: threading.Event, backend: MadmomBackend, cfg: dict[str, Any]) -> None:
         interval = float(cfg["madmom_interval_sec"])
         window_sec = float(cfg["madmom_window_sec"])
+        previous_end = None
         while not stop.wait(interval):
-            samples, rate, t_end = self.tap.latest(window_sec)
+            samples, rate, t_end = self.tap.latest(window_sec, previous_end=previous_end)
             if rate <= 0 or samples.size < int(3.0 * rate):
                 continue
+            previous_end = t_end
             if float(np.sqrt(np.mean(np.square(samples, dtype=np.float64)))) < SILENCE_RMS:
                 self._clear_grid(stop)
                 continue
@@ -1505,10 +1510,12 @@ class MusicAnalyzer:
         interval = float(cfg["classify_interval_sec"])
         window_sec = float(cfg["classify_window_sec"])
         smoothed: np.ndarray | None = None
+        previous_end = None
         while not stop.wait(interval):
-            samples, rate, _t_end = self.tap.latest(window_sec)
+            samples, rate, _t_end = self.tap.latest(window_sec, previous_end=previous_end)
             if rate <= 0 or samples.size < int(0.5 * rate):
                 continue
+            previous_end = _t_end
             if float(np.sqrt(np.mean(np.square(samples, dtype=np.float64)))) < SILENCE_RMS:
                 smoothed = None
                 self._set_labels(stop, {}, [])

@@ -198,11 +198,11 @@ def _engine_request(
         conn.close()
 
 
-async def engine_listening() -> bool:
+async def engine_listening(timeout: float = ENGINE_CONNECT_TIMEOUT_SEC) -> bool:
     """True when the engine accepts a connection (see ENGINE_CONNECT_TIMEOUT_SEC)."""
     try:
         _reader, writer = await asyncio.wait_for(
-            asyncio.open_connection("127.0.0.1", ENGINE_PORT), ENGINE_CONNECT_TIMEOUT_SEC
+            asyncio.open_connection("127.0.0.1", ENGINE_PORT), timeout
         )
     except (OSError, asyncio.TimeoutError):
         return False
@@ -305,10 +305,14 @@ async def proxy_ws(ws: WebSocket) -> None:
 
     reader = asyncio.create_task(browser_to_engine())
     announced: bool | None = None
+    # A refused local connection can take seconds on Windows. Probe briefly
+    # while both processes start, then back off during a longer outage.
+    startup_until = time.monotonic() + 3
     try:
         while not closed.is_set():
+            starting = time.monotonic() < startup_until
             try:
-                if not await engine_listening():
+                if not await engine_listening(0.1 if starting else ENGINE_CONNECT_TIMEOUT_SEC):
                     raise ConnectionRefusedError("engine is not listening")
                 headers = None
                 if phone_key:
@@ -323,7 +327,7 @@ async def proxy_ws(ws: WebSocket) -> None:
                     await ws.send_text(engine_status_message(False))
                     announced = False
                 try:
-                    await asyncio.wait_for(closed.wait(), ENGINE_RETRY_SEC)
+                    await asyncio.wait_for(closed.wait(), 0.075 if starting else ENGINE_RETRY_SEC)
                 except asyncio.TimeoutError:
                     pass
                 continue

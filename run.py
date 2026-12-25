@@ -210,6 +210,16 @@ def ports_in_use() -> list[int]:
     host, port, engine_port = server_address()
 
     def answers(where: tuple[str, int]) -> bool:
+        # Windows delays refused connections. A successful exclusive bind
+        # proves the local port is free without waiting for that timeout.
+        if sys.platform == "win32" and where[0] == "127.0.0.1" and 0 < where[1] <= 65535:
+            try:
+                with socket.socket() as probe:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    probe.bind(where)
+                    return False
+            except OSError:
+                pass  # A bound port may have no listener. Confirm as before.
         try:
             with socket.create_connection(where, timeout=0.5):
                 return True
@@ -408,12 +418,7 @@ def show_window(webview, url: str, stop: threading.Event) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args, window = split_window_flag(list(sys.argv[1:] if argv is None else argv))
-    with ThreadPoolExecutor(1) as pool:
-        # Load the window backend during the port check, so the window (with
-        # its loading screen) is up as early as possible.
-        probe = pool.submit(ports_in_use)
-        webview, reason = load_webview() if window else (None, "")
-        busy = probe.result()
+    busy = ports_in_use()
     if busy:
         report_already_running(busy)
         raise SystemExit(1)
@@ -429,6 +434,8 @@ def main(argv: list[str] | None = None) -> None:
     threading.Thread(target=Watchdog(children[0]).run, args=(closing,), name="watchdog", daemon=True).start()
     try:
         if window:
+            # Keep GUI imports on the main thread while both servers initialize.
+            webview, reason = load_webview()
             run_window(children, dashboard_url(), webview, reason)
         else:
             stop = threading.Event()

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress test · Light Controller</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;background:#0b1016;color:#edf4fa;font:15px/1.3 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{--gap:clamp(8px,1.6dvh,16px);width:min(900px,94%);margin:auto;display:grid;gap:var(--gap);padding-block:var(--gap)}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:3px 10px;flex-wrap:wrap}
+header{font-weight:600}
+small,footer{color:#a7b6c7;font-size:14px}
+#state{color:#62e5c1;background:#62e5c112;border-radius:20px;padding:5px 12px}
+#state.warn,.warn{color:#ffc276}
+section,article{background:#141e29;border:1px solid #283545;border-radius:16px;padding:clamp(10px,3dvh - 3px,30px) clamp(12px,3vw,30px)}
+section{display:grid;gap:var(--gap);background:linear-gradient(115deg,#152b34,#141e29 80%)}
+h1{font-size:20px;font-weight:500;margin:0}
+#clock{font-size:clamp(44px,min(13vw,11dvh),104px);font-weight:600;letter-spacing:-.045em;line-height:1.05}
+progress{appearance:none;width:100%;height:8px;border:0;border-radius:9px;overflow:hidden}
+progress::-webkit-progress-bar{background:#344656}progress::-webkit-progress-value{background:#62e5c1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--gap)}
+article b{display:block;font-size:clamp(22px,4.4dvh,36px);font-weight:600;margin-block:clamp(2px,0.5dvh,6px)}
+footer{border-top:1px solid #283545;padding-top:var(--gap)}
+@media(max-width:620px),(max-height:540px){
+  body,header{font-size:13px}
+  small,footer{font-size:12px}
+  main{--gap:clamp(6px,1.2dvh,12px)}
+  h1{font-size:16px}
+  #state{padding:4px 8px}
+  section,article{border-radius:12px;padding:clamp(6px,3dvh - 11px,18px) 10px}
+  article small{display:block}
+  .grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:440px){#brand{display:none}}
+@media(max-width:559px) and (max-height:565px){
+  main{--gap:5px}
+  section,article{padding:5px 9px}
+  article b{line-height:1.15;margin-block:1px}
+  #clock{font-size:38px}
+  footer{line-height:1.15}
+}
+@media(min-width:560px) and (max-height:540px){
+  main{width:min(1080px,96%);grid-template-columns:2fr 3fr}
+  header,footer{grid-column:1/-1}
+  section{align-content:space-evenly}
+  .grid{grid-template-columns:repeat(3,1fr)}
+  article{display:flex;flex-direction:column;justify-content:center}
+  article b{font-size:clamp(20px,3vw,30px)}
+}
+</style>
+<main>
+<header><span><span id="brand">Light Controller &nbsp; / &nbsp; </span>Stress test</span><span id="state" role="status">Connecting…</span></header>
+<section>
+<div class="row"><h1 id="rig">Isolated engine</h1><small>4 universes · Outputs off</small></div>
+<div id="clock">––:––</div>
+<div class="row"><span id="label">Time remaining</span><small id="end"></small></div>
+<progress id="bar" max="1" value="0" aria-label="Test progress"></progress>
+<div class="row"><small id="elapsed"></small><small id="percent"></small></div>
+</section>
+<div class="grid">
+<article><small>Frame rate</small><b id="hz">—</b><small id="avg">Hz · current</small></article>
+<article><small>Frame time · p95</small><b id="frame">—</b><small id="budget">ms per frame</small></article>
+<article><small>Late frames</small><b id="late">—</b><small>Since start</small></article>
+<article><small>Blackout checks</small><b id="checks">—</b><small>Passed</small></article>
+<article><small>Scheduler gaps</small><b id="gaps">—</b><small>Over 3 seconds</small></article>
+<article><small>Memory · MB</small><b id="mem">—</b><small id="peak">Engine process</small></article>
+</div>
+<footer><span id="note" role="status">Waiting for engine data…</span><span id="stamp"></span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const put=(id,v)=>el(id).textContent=v??'—';
+const duration=s=>[Math.floor(s/3600)||null,Math.floor(s/60)%60,s%60].filter(x=>x!==null).map(n=>String(n).padStart(2,'0')).join(':');
+const local=t=>new Date(t).toLocaleTimeString();
+let report,offline=false;
+function draw(){
+ const d=report, running=d?.status==='running', done=d?.status==='finished';
+ const stale=running && Date.now()-Date.parse(d.updated)>15000;
+ const paused=offline||stale;
+ const state=offline?'Reconnecting…':stale?'Updates delayed':({running:'● Running',finished:'Finished',stopped:'Stopped',failed:'Failed',starting:'Starting…'})[d?.status]||'Connecting…';
+ put('state',state);
+ el('state').classList.toggle('warn',paused||d?.status==='failed');
+ if(!d)return;
+ const total=Math.round(d.hours*3600);
+ const drift=running&&!paused?Math.max(0,(Date.now()-Date.parse(d.updated))/1000):0;
+ const elapsed=done?total:Math.min(total,Math.floor((d.seconds||0)+drift));
+ put('clock',duration(total-elapsed));
+ put('label',paused?'Last reported time remaining':running&&elapsed===total?'Waiting for final report':done?'Test finished':'Time remaining');
+ put('end',running&&d.expected_end?'Expected finish '+local(d.expected_end):'');
+ el('bar').value=elapsed/total;
+ put('elapsed',duration(elapsed)+' elapsed of '+duration(total));
+ put('percent',Math.floor(100*elapsed/total)+'%');
+ put('note',paused?'Last saved values shown. Retrying automatically.':d.status==='failed'?'Test failed. See the local report.':(d.samples||0)+' samples · '+(d.telemetry||0).toLocaleString()+' telemetry packets');
+}
+async function poll(){
+ try{
+  const response=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+  if(!response.ok)throw Error();
+  const d=await response.json(), r=d.latest||{}, count=d.fixtures||d.focus;
+  report=d; offline=false;
+  if(count)put('rig',count+' simulated fixtures');
+  put('hz',r.hz);put('frame',r.p95);put('late',d.late_total?.toLocaleString());
+  put('checks',d.blackout_checks);put('gaps',d.gaps);put('mem',r.rss_mb);
+  if(r.budget)put('budget','Budget '+r.budget+' ms');
+  if(r.fixtures)put('avg','Mean '+d.tiers[r.fixtures].mean_hz+' Hz');
+  if(d.max_rss_mb)put('peak','Peak '+d.max_rss_mb+' MB');
+  el('frame').classList.toggle('warn',r.p95>r.budget);
+  el('gaps').classList.toggle('warn',d.gaps>0);
+  put('stamp','Updated '+local(d.updated));
+ }catch{offline=true}
+ draw();
+ if(offline||!['finished','stopped','failed'].includes(report.status))setTimeout(poll,1500);
+}
+poll();setInterval(draw,250);
+</script>
+</html>

@@ -21,20 +21,18 @@ tuned as "per 1024-sample block at 48 kHz", meaning the same thing at any hop.
 
 from __future__ import annotations
 
+import importlib.util
 import math
 from typing import Any
 
 import numpy as np
 
-try:  # SciPy is optional: without it the FFT mode is used.
-    from scipy.signal import butter as _butter
-    from scipy.signal import sosfilt as _sosfilt
-
-    SCIPY_AVAILABLE = True
-except Exception:  # noqa: BLE001 - any import failure means "no IIR mode"
-    _butter = None
-    _sosfilt = None
+# Listing a capability in the dashboard must not load the entire signal stack.
+try:
+    SCIPY_AVAILABLE = importlib.util.find_spec("scipy") is not None
+except (ImportError, ValueError):
     SCIPY_AVAILABLE = False
+_butter = _sosfilt = None
 
 # The envelope knobs were tuned for one step per 1024 samples at 48 kHz.
 REF_STEP_SEC = 1024.0 / 48000.0
@@ -88,6 +86,21 @@ def normalize_mode(value: Any) -> str:
     return mode
 
 
+def prepare_mode(value: Any) -> str:
+    """Resolve optional filters on the capture thread, before opening the recorder."""
+    global _butter, _sosfilt, SCIPY_AVAILABLE
+    mode = normalize_mode(value)
+    if mode == "iir" and _butter is None:
+        try:
+            from scipy.signal import butter, sosfilt
+        except Exception:  # Broken native dependencies also fall back to FFT.
+            SCIPY_AVAILABLE = False
+            return "fft"
+        _sosfilt = sosfilt
+        _butter = butter
+    return mode
+
+
 def normalize_hop(value: Any, block_size: int) -> int:
     try:
         hop = int(float(value))
@@ -109,7 +122,7 @@ class BandAnalyzer:
     ) -> None:
         self.rate = float(rate)
         self.block_size = int(block_size)
-        self.mode = normalize_mode(mode)
+        self.mode = prepare_mode(mode)
         self.window = np.hanning(self.block_size)
         self.freqs = np.fft.rfftfreq(self.block_size, d=1.0 / self.rate)
         # Last ``block_size`` mono samples, oldest first (gate RMS, FFT mode).
@@ -224,7 +237,7 @@ class KickDetector:
 
     def __init__(self, rate: float, block_size: int = 1024, mode: str = "iir") -> None:
         self.rate = float(rate)
-        self.mode = normalize_mode(mode)
+        self.mode = prepare_mode(mode)
         self.block_size = int(block_size)
         nyq = self.rate / 2.0
         self.history = np.zeros(self.block_size, dtype=np.float64)

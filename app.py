@@ -7,12 +7,14 @@ import math
 import os
 import tempfile
 import secrets
+import sys
 import threading
 import time
 import traceback
 import warnings
 import webbrowser
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -787,6 +789,22 @@ def normalize_band(raw: Any, default: tuple[float, float]) -> tuple[float, float
     return low, high
 
 
+def clamp_noise_gate(value: Any, default: float) -> float:
+    """Quiet cutoff as a 0..1 level; 0.1 is -20 dB, louder would mute music."""
+    return max(0.0, min(0.1, finite_float(value, default)))
+
+
+def edited_band(raw: Any) -> tuple[float, float] | None:
+    """A band from the Audio tab, 20 Hz to 20 kHz, or None when it is unusable."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None
+    low, high = finite_float(raw[0], -1.0), finite_float(raw[1], -1.0)
+    if low < 0.0:
+        return None
+    low, high = max(spectrum.MIN_HZ, low), min(spectrum.MAX_HZ, high)
+    return (low, high) if high >= low * 1.25 else None
+
+
 def qlc_poll_hz() -> float:
     """Poll rate: 5 Hz while audio drives 45 Hz writes, 10 Hz when it is off.
 
@@ -1431,6 +1449,11 @@ class RigState:
         self.flash: dict[str, float] = {}
         # Channels the flash lit on the last frame (released ones go to 0).
         self.flash_lit: set[int] = set()
+        # Audio tab: input RMS, and running counts of the kicks heard and the
+        # snares ignored (they go through the Light delay like the lights).
+        self.input_level: float = 0.0
+        self.kick_hits: int = 0
+        self.snare_hits: int = 0
         self.beat_bpm: float | None = None
         # "locked" (flashes on the grid), "hold" (breakdown, grid kept) or "".
         self.beat_lock: str = ""
@@ -1708,7 +1731,23 @@ class RigState:
             print(f"[Config] {err}")
             return False, err
 
+    def set_bands(self, raw: Any) -> bool:
+        """Change the bass / mid / high ranges; all of the edit or none of it."""
+        if not isinstance(raw, dict):
+            return False
+        names = [name for name in ("bass_hz", "mid_hz", "high_hz") if name in raw]
+        edited = {name: edited_band(raw[name]) for name in names}
+        if not edited or None in edited.values():
+            return False
+        for name, band in edited.items():
+            setattr(self, name, band)
+        return True
+
     def persist_runtime_to_config(self, write_to_disk: bool = True) -> None:
+        self.config["audio"]["bands"] = {
+            name: [round(hz) for hz in getattr(self, name)]
+            for name in ("bass_hz", "mid_hz", "high_hz")
+        }
         self.config["audio"]["noise_gate"] = round(self.noise_gate, 4)
         self.config["audio"]["attack_rate"] = round(self.attack_rate, 3)
         self.config["audio"]["band_mode"] = self.band_mode_setting
@@ -1985,8 +2024,12 @@ class QlcBridge:
         protected = self.protected_map()
         updates = state.output_limits.exclude(updates, state.channels)
         for ch, val in updates:
-            clamped_ch = max(1, min(2048, int(ch)))
-            clamped_val = max(0, min(255, int(val)))
+            clamped_ch = int(ch)
+            clamped_val = int(val)
+            if not 1 <= clamped_ch <= 2048:
+                clamped_ch = 1 if clamped_ch < 1 else 2048
+            if not 0 <= clamped_val <= 255:
+                clamped_val = 0 if clamped_val < 0 else 255
             if state.output_limits.settings["enabled"]:
                 clamped_val = state.output_limits.apply(clamped_ch, clamped_val, now,
                                                         state.channels.get(clamped_ch, 0))
@@ -2008,7 +2051,7 @@ class QlcBridge:
             # Direct Art-Net/sACN output takes every value exactly; the
             # dead-band below only thins QLC+ WebSocket traffic.
             direct_output.set_channel(clamped_ch, clamped_val)
-            if direct_output.uses_qlc and not direct_output.qlc_carries(clamped_ch):
+            if not direct_output.qlc_carries(clamped_ch):
                 # Input/Output tab: this universe's output is not QLC+.
                 continue
             observed = self._observed_at.get(clamped_ch)
@@ -2498,6 +2541,8 @@ class QlcBridge:
 qlc = QlcBridge()
 # Per-universe outputs/inputs from the Input/Output tab (output.universes).
 direct_output = universe_io.UniverseRouter()
+# Keep the default bridge route until lifespan loads the user's patch.
+direct_output.configure(DEFAULT_CONFIG["output"])
 
 
 def get_merged_channels(now: float | None = None) -> dict[int, int]:
@@ -2670,6 +2715,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     last_logged_audio_device: str | None = None
     # Beats are counted here and published through the Light delay line.
     beat_total = state.beat_count
+    kick_total, snare_total = state.kick_hits, state.snare_hits
     delay_line = audio_bands.DelayLine()
     # Beat clock (PLL): onsets and ML beats only steer it; once locked, the
     # kick flash comes from the grid so its timing is the same every beat.
@@ -2681,7 +2727,14 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
     while not stop_event.is_set():
         try:
             speaker = pick_capture_speaker()
-            loopback = sc.get_microphone(id=str(speaker.name), include_loopback=True)
+            # SoundCard also fuzzy-matches microphone names. Prefer the exact
+            # WASAPI endpoint and never accept an input marked as a microphone.
+            endpoint = getattr(speaker, "id", None) if sys.platform == "win32" else None
+            loopback = sc.get_microphone(id=endpoint or str(speaker.name), include_loopback=True)
+            if not getattr(loopback, "isloopback", True) or (
+                endpoint and loopback.id != endpoint
+            ):
+                raise RuntimeError("No matching speaker loopback")
             state.audio_device_name = str(speaker.name)
             if state.audio_available:
                 state.audio_error = None
@@ -2699,12 +2752,14 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
 
         stream_ok = False
         last_open_error: Exception | None = None
+        audio_bands.prepare_mode(state.band_mode_setting)
         for active_rate in rates_to_try:
             if stop_event.is_set():
                 break
             cached_version = -1
             band_mode = ""
             bands: audio_bands.BandAnalyzer | None = None
+            cached_bands: tuple = ()
             hop_dt = hop / float(active_rate)
             peak_fall = audio_bands.per_ref_factor(0.992, hop_dt)
             last_spectrum_at = 0.0
@@ -2712,6 +2767,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
             # analysis above is deliberately left untouched. Reset it when the
             # capture rate changes so old samples never cross rates.
             spectrum_ring = np.zeros(spectrum.WINDOW_SAMPLES, dtype=np.float64)
+            ordered = np.empty_like(spectrum_ring)
             spectrum_pos = 0
             spectrum_analyzer = spectrum.SpectrumAnalyzer()
 
@@ -2729,6 +2785,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         last_logged_audio_device = device_name
                     while not stop_event.is_set():
                         wanted_mode = audio_bands.normalize_mode(state.band_mode_setting)
+                        wanted_bands = (state.bass_hz, state.mid_hz, state.high_hz)
                         if (
                             bands is None
                             or cached_version != state.config_version
@@ -2739,17 +2796,32 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                             bands = audio_bands.BandAnalyzer(
                                 active_rate,
                                 block_size,
-                                (state.bass_hz, state.mid_hz, state.high_hz),
+                                wanted_bands,
                                 band_mode,
                             )
+                            cached_bands = wanted_bands
                             kicks = audio_bands.KickDetector(active_rate, block_size, band_mode)
                             kick_wait = None
+                        elif wanted_bands != cached_bands:
+                            # Edges moved in the Audio tab: only the band
+                            # filters restart, so the kick levels and the beat
+                            # lock carry on. The jump in level is not a kick.
+                            cached_bands = wanted_bands
+                            bands.set_bands(wanted_bands)
+                            peak_bass = peak_mid = peak_high = 0.05
+                            last_kick_time = time.monotonic()
 
                         data = mic.record(numframes=hop)
                         if data is None or len(data) != hop:
                             continue
 
-                        mono = np.mean(data, axis=1)
+                        # Stereo WASAPI blocks are floats. Avoid a generic
+                        # reduction over hundreds of two-element rows per hop.
+                        if data.shape[1] == 2 and data.dtype.kind == "f":
+                            mono = data[:, 0] + data[:, 1]
+                            mono *= 0.5
+                        else:
+                            mono = np.mean(data, axis=1)
                         # Raw band levels and the gate RMS over the last
                         # block_size samples, refreshed every hop.
                         raw_bass, raw_mid, raw_high, rms = bands.process(mono)
@@ -2781,9 +2853,9 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 bins = (0,) * int(state.spectrum_config["bins"])
                                 spectrum_analyzer.reset()
                             else:
-                                ordered = np.concatenate(
-                                    (spectrum_ring[spectrum_pos:], spectrum_ring[:spectrum_pos])
-                                )
+                                split = spectrum_ring.size - spectrum_pos
+                                ordered[:split] = spectrum_ring[spectrum_pos:]
+                                ordered[split:] = spectrum_ring[:spectrum_pos]
                                 bins = tuple(
                                     spectrum_analyzer.process(
                                         ordered,
@@ -2809,6 +2881,7 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                         now = time.monotonic()
                         last_audio_time = now
                         state.audio_hop_at = now
+                        state.input_level = rms
                         if audio_clock is None or abs(now - audio_clock) > 0.25:
                             audio_clock = now
                         else:
@@ -2901,8 +2974,11 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                     tracker.driving and tracker.on_grid(kick_wait[0])
                                 ):
                                     kick_hit = kick_wait
+                                else:
+                                    snare_total += 1
                                 kick_wait = None
                             if kick_hit is not None:
+                                kick_total += 1
                                 hit_at, pulse = kick_hit
                                 was_locked = tracker.locked
                                 holding = tracker.holding
@@ -2985,6 +3061,8 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 if clock_value is not None
                                 else shape_envelope_curve(ml_env if ml_driving else kick_env, curve),
                                 beat_total,
+                                kick_total,
+                                snare_total,
                             ),
                             max(0.0, state.light_delay_ms) / 1000.0,
                         )
@@ -2995,6 +3073,8 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
                                 state.high,
                                 state.beat,
                                 state.beat_count,
+                                state.kick_hits,
+                                state.snare_hits,
                             ) = published
                         state.presence = presence
                         if DEBUG_KICK:
@@ -3358,16 +3438,39 @@ def update_auto_dj(now: float, dt: float) -> None:
         dj.fallback = ""
 
 
-def dj_fixture_channels(fx: dict[str, Any], index: int) -> list[tuple[int, int]]:
+def dj_fixture_channels(fx: dict[str, Any], index: int, rgb_cache=None) -> list[tuple[int, int]]:
     dj = state.dj
     level, pulse, width, _speed, _colour = dj.style
     place = float(fx.get("x", 0.5))
+    limit = min(dj.limit / 100, auto_dj.unit(state.max_brightness))
+    cap = round(limit * 255)
+    if fx.get("mode") == "RGB":
+        # Only the pre-fallback colour is shared, and only within this frame.
+        delay = state.wave_delays.get(str(fx.get("id")), 0.) if state.beat_wave != "off" else 0.
+        key = (place, delay)
+        rgb = rgb_cache.get(key) if rgb_cache is not None else None
+        if rgb is None:
+            beat, _ = wave_beat_bass(fx)
+            dim = min(limit, level + pulse * auto_dj.unit(beat))
+            values = (dim, *dj.colour_at(place), 0., 0., 0.)
+            rgb = tuple(min(value, cap) for _, value in nodegraph.fixture_channels_from_values(fx, values))
+            if rgb_cache is not None:
+                rgb_cache[key] = rgb
+        base = fixture_profiles.base_channel(fx)
+        frame = []
+        for offset, value in enumerate(rgb):
+            ch = base + offset
+            if dj.mix:
+                saved = min(dj.fallback_channels.get(ch, 0), cap)
+                value = round(value + (saved - value) * dj.mix)
+            frame.append((ch, value))
+        return frame
     colour = dj.colour_at(place)
     beat, _bass = wave_beat_bass(fx)
-    limit = min(dj.limit / 100, auto_dj.unit(state.max_brightness))
     dim = min(limit, level + pulse * auto_dj.unit(beat))
     pan, tilt = 128., 140.
-    if fixture_profiles.is_moving(fx.get("mode")):
+    profile = fixture_profiles.get(fx.get("mode"))
+    if profile.moving:
         home = mover_home_bytes(fx)
         if home:
             pan, tilt = home
@@ -3376,15 +3479,13 @@ def dj_fixture_channels(fx: dict[str, Any], index: int) -> list[tuple[int, int]]
         pan += width * state.mh_pan_range * across
         tilt += width * state.mh_tilt_range * up
         pan, tilt = dj.position(fixture_profiles.base_channel(fx), pan, tilt)
-    profile = fixture_profiles.get(fx.get("mode"))
-    if "dimmer" not in profile.roles and fx.get("mode") != "RGB":
+    if "dimmer" not in profile.roles:
         colour = tuple(component * dim for component in colour)
     values = (dim, *colour, 0., auto_dj.unit(pan / 255), auto_dj.unit(tilt / 255))
     frame = nodegraph.fixture_channels_from_values(fx, values)
     # R20 RGB fixtures without a dimmer also need their colour bytes limited.
     intensity = master_channels_for_fixture(fx)
     light = all_white_channels_for_fixture(fx)
-    cap = round(limit * 255)
     out = []
     for ch, value in frame:
         if ch in light:
@@ -3433,31 +3534,42 @@ def master_channels_for_fixture(fixture: dict[str, Any]) -> tuple[int, ...]:
     return tuple(base + roles[role] for role in ("r", "g", "b", "w") if role in roles)
 
 
-_master_cache: tuple[Any, frozenset[int]] = (None, frozenset())
+_patch_cache = (None, frozenset(), frozenset())
+
+
+def patch_channels(fixtures):
+    """Cache the two channel masks together, including in-place repatches."""
+    global _patch_cache
+    key = tuple((fx.get("universe", 1), fx.get("start_addr", 1), fx.get("mode"))
+                for fx in fixtures)
+    if _patch_cache[0] != key:
+        levels = frozenset(ch for fx in fixtures for ch in master_channels_for_fixture(fx))
+        motion = frozenset(moving_head_motion_channels(fixtures))
+        _patch_cache = (key, levels, motion)
+    return _patch_cache[1], _patch_cache[2]
+
+
+@lru_cache(maxsize=1)
+def master_levels(level):
+    return tuple(round(value * level) for value in range(256))
 
 
 def apply_master(
     updates: list[tuple[int, int]],
     fixtures: list[dict[str, Any]],
     level: float,
+    chans: frozenset[int] | None = None,
 ) -> list[tuple[int, int]]:
     """Scale intensity channels in a DMX frame by the Grand Master level."""
     if level >= 1.0 or not updates:
         return updates
-    global _master_cache
-    # Keyed on the patch itself: fixtures can be edited in place.
-    key = tuple(
-        (fx.get("universe", 1), fx.get("start_addr", 1), fx.get("mode")) for fx in fixtures
-    )
-    if _master_cache[0] != key:
-        chans: set[int] = set()
-        for fixture in fixtures:
-            chans.update(master_channels_for_fixture(fixture))
-        _master_cache = (key, frozenset(chans))
-    chans = _master_cache[1]
+    if chans is None:
+        chans, _ = patch_channels(fixtures)
     level = max(0.0, level)
+    levels = master_levels(level)
     return [
-        (ch, int(round(value * level)) if ch in chans else value)
+        (ch, value if ch not in chans else
+         levels[value] if type(value) is int and 0 <= value <= 255 else round(value * level))
         for ch, value in updates
     ]
 
@@ -3688,9 +3800,13 @@ def build_engine_updates(now: float, phase: float) -> list[tuple[int, int]]:
             nodes.latch_fault(exc)
 
     updates: list[tuple[int, int]] = state.nodes.take_raw_release()
+    rgb_cache = {} if state.dj.rendering else None
     for idx, fx in enumerate(state.fixtures):
         if fx.get("audio_sync", True):
-            updates.extend(compute_fixture_channels(fx, idx, phase))
+            if rgb_cache is not None:
+                updates.extend(dj_fixture_channels(fx, idx, rgb_cache))
+            else:
+                updates.extend(compute_fixture_channels(fx, idx, phase))
     return updates
 
 
@@ -3763,6 +3879,11 @@ def log_aim_head_status(
 
 # A frame moved onto a beat must be at least this far after the previous one.
 BEAT_FRAME_MIN_GAP_SEC = 0.01
+
+
+def frame_wakeup(deadline: float, started: float, finished: float) -> float:
+    """Keep absolute timing, but never burst after a delayed event-loop wakeup."""
+    return max(deadline, started + BEAT_FRAME_MIN_GAP_SEC, finished)
 
 
 def beat_clock_offset() -> float:
@@ -4047,7 +4168,8 @@ async def dmx_loop() -> None:
                 state.show_channels = dict(updates)
                 # Grand Master dims everything this app drives (engine, Aim,
                 # desk); All White below still means full white.
-                updates = apply_master(updates, state.fixtures, state.master)
+                levels, motion = patch_channels(state.fixtures)
+                updates = apply_master(updates, state.fixtures, state.master, levels)
                 # Flash buttons: full white while held, over the master.
                 updates = flash_frame(updates, now)
                 # All White runs last: it beats engine, Aim, manual and holds.
@@ -4079,8 +4201,7 @@ async def dmx_loop() -> None:
                     send_start = time.monotonic()
                     await qlc.set_channels(
                         updates,
-                        aim_channels=state.aim_layer.last_channels
-                        | moving_head_motion_channels(state.fixtures),
+                        aim_channels=state.aim_layer.last_channels | motion,
                     )
                     # Direct outputs send this frame now instead of waiting for
                     # their own refresh tick (one sampling delay less).
@@ -4107,14 +4228,11 @@ async def dmx_loop() -> None:
             next_frame = beat_at
         finished = time.monotonic()
         durations.append((finished - sample_now) * 1000)
-        delay = next_frame - finished
-        if delay > 0:
-            await asyncio.sleep(delay)
-        else:
-            # We missed one or more slots (slow send/blackout). Resume from now
-            # instead of bursting to catch up.
+        if finished >= next_frame:
             state.late_frames += 1
-            next_frame = time.monotonic()
+        next_frame = frame_wakeup(next_frame, sample_now, finished)
+        # Always yield to blackout, telemetry and watchdog tasks, even on overrun.
+        await asyncio.sleep(next_frame - finished)
 
 
 def aim_telemetry_payload() -> dict[str, Any] | None:
@@ -4199,6 +4317,7 @@ async def telemetry_loop() -> None:
                 cpu = round(100 * (used - cpu_used) / (now - cpu_at), 1) if now - cpu_at >= .5 else None
                 cpu_at, cpu_used = now, used
                 payload["health"] = {
+                    "iir_available": audio_bands.SCIPY_AVAILABLE,
                     "cpu": cpu, "memory": production.memory_mb(),
                     "frame": state.frame_stats,
                     "routes": direct_output.status(state.qlc_connected),
@@ -4231,6 +4350,10 @@ async def telemetry_loop() -> None:
             if spectrum_active and spectrum_bins and spectrum_bins != last_spectrum:
                 payload["spectrum"] = list(spectrum_bins)
                 last_spectrum = spectrum_bins
+            if state.spectrum_wanted:
+                fresh = state.audio_available and now - state.audio_hop_at < 1.0
+                payload["input_level"] = round(state.input_level, 5) if fresh else 0.0
+                payload["hits"] = [state.kick_hits, state.snare_hits]
             # ML status changes a few times per second at most; send on change.
             ml_status = ml_status_payload(now)
             if ml_status != last_ml:
@@ -4241,9 +4364,8 @@ async def telemetry_loop() -> None:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the UI live
             note_loop_error("Telemetry", exc)
-        delay = next_push - time.monotonic()
-        if delay > 0:
-            await asyncio.sleep(delay)
+        # Even when serialization takes a whole slot, yield to DMX and controls.
+        await asyncio.sleep(max(0., next_push - time.monotonic()))
 
 
 def ml_status_payload(now: float | None = None) -> dict[str, Any]:
@@ -5902,7 +6024,9 @@ async def dashboard_ws(ws: WebSocket):
                     if "decay_curve" in msg:
                         state.decay_curve = str(msg["decay_curve"])
                     if "noise_gate" in msg:
-                        state.noise_gate = finite_float(msg["noise_gate"], state.noise_gate)
+                        state.noise_gate = clamp_noise_gate(msg["noise_gate"], state.noise_gate)
+                    if "bands" in msg:
+                        state.set_bands(msg["bands"])
                     if "band_mode" in msg:
                         mode = str(msg["band_mode"]).strip().lower()
                         if mode in ("auto",) + audio_bands.BAND_MODES:

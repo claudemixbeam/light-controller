@@ -26,6 +26,35 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
+// A static rig needs no repeated upload. Colour changes update the texture,
+// while a wider lens must also invalidate the spatial light list.
+{
+  let uploads = 0, builds = 0;
+  const stage = { cfg:{lamp:1}, box:{}, shared:{
+    data:new Float32Array(16), lightRow:new Float32Array(16),
+    tex:{set needsUpdate(value){if(value)uploads++;}},
+    gridKey:"{}", grid:{nx:1,ny:1,nz:1}, cellCache:new Map(),
+    cellTex:{},cellData:new Uint8Array(4)
+  }};
+  const upload = new Function("stage3d","stage3dReal","stage3dLightCells",
+    "STAGE3D_MAX_LIGHTS","STAGE3D_CELL_LIGHTS",
+    extractFunction("stage3dUpdateCells")+extractFunction("stage3dUploadLights")+";return stage3dUploadLights;")(
+      stage,()=>false,()=>{builds++;return [0];},1,4);
+  const vector = {x:.1,y:1,z:0};
+  const lamp = {id:"a",o:vector,d:vector,ax:vector,k:.25,r0:.1,r:1,g:0,b:0,cd:10,soft:.7,cell:-1};
+  upload([lamp]);
+  upload([lamp]);
+  assert.deepStrictEqual([uploads,builds],[1,1]);
+  lamp.g=.6;
+  upload([lamp]);
+  assert.deepStrictEqual([uploads,builds],[2,1]);
+  lamp.r0=.2;
+  upload([lamp]);
+  assert.deepStrictEqual([uploads,builds],[3,2]);
+  upload([]);
+  assert.strictEqual(stage.shared.cellData[0],255);
+}
+
 // No GPU required. The mixer must see cleared textures for empty beam passes.
 {
   const calls = [];
@@ -48,6 +77,22 @@ function extractFunction(name) {
   stage.washes.children[0].visible=true;
   draw();
   assert.deepStrictEqual(calls, ["room","clear","wash"]);
+}
+
+// 3D and 2D both contribute to the displayed rolling frame rate.
+{
+  for (const renderer of ["drawStageFrame", "stage3dDraw"]) {
+    assert.ok(extractFunction(renderer).includes("recordStageDraw(now,"),renderer);
+  }
+  const measure = new Function(`
+    let stageDrawMs=0,stageDrawMsSum=0,stageDrawMsN=0,stageDrawMsMax=0;
+    const stageDrawTimes=[],PERF_MODE=false;
+    ${extractFunction("recordStageDraw")}
+    ${extractFunction("computeAchievedFps")}
+    for(let i=0;i<=60;i++) recordStageDraw(i*1000/30,2);
+    return [Math.round(computeAchievedFps(2000)),stageDrawMsN,stageDrawMsSum,stageDrawMsMax];
+  `);
+  assert.deepStrictEqual(measure(),[30,61,122,2]);
 }
 
 function extractConst(name) {

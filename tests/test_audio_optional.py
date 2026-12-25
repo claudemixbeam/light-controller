@@ -140,6 +140,17 @@ class AudioAvailabilityTests(unittest.TestCase):
         app.state.mark_audio_available("Speakers")
         self.assertFalse(app.state.audio_enabled)
 
+    def test_capture_rejects_a_physical_microphone(self):
+        card = mock.Mock()
+        card.get_microphone.return_value.isloopback = False
+        stop = threading.Event()
+        with mock.patch.object(app, "sc", card), mock.patch.object(
+            app.time, "sleep", lambda _: stop.set()
+        ):
+            app.audio_capture_thread(stop)
+        card.get_microphone.return_value.recorder.assert_not_called()
+        self.assertFalse(app.state.audio_available)
+
     def test_capture_thread_marks_missing_device_unavailable(self):
         class NoDevice:
             def default_speaker(self):

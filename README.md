@@ -316,6 +316,26 @@ shows how it was understood before anything is made.
 
 It works offline with fixed rules, so the same words always give the same light.
 
+## Audio tab
+
+The strip at the top always shows the input, the tempo, a four-beat counter and
+whether the beat is locked, with tap tempo beside it. The counter only knows the
+real first beat of the bar when music analysis is installed; it is then outlined.
+Below the strip are two views, **Reaction** and **Auto DJ**.
+
+**Reaction** follows the sound to the lights, top to bottom:
+
+* **Spectrum**: drag an edge to choose what counts as bass, mid and high. The
+  lights change when you let go. The same edges can be typed under **Advanced**.
+* **Input**: how loud the sound coming in is. Drag the white line to set the
+  quiet cutoff; anything under it counts as silence.
+* **Kick / Snare**: kicks that were heard, and snares that were heard and ignored.
+* **Output**: brightness of the wash lights on the same time axis.
+
+Band edges and the quiet cutoff are kept like the other audio sliders: they
+survive an engine restart, but are only written to `config/config.json` when the
+app next saves its config (for example when output settings are applied).
+
 ## Auto DJ
 
 Open **Audio → Auto DJ**. Each engine session starts with Auto DJ off.
@@ -566,6 +586,24 @@ node tests/js/test_client_help_tips.js
 
 `tests/js/test_playwright_node_value.cjs` is an optional browser check that needs a
 running server and Playwright.
+
+### Watch a stress test in the browser
+
+Run these commands in separate terminals from the project root. Use a new
+run name in both commands each time. The first starts a 15-minute test
+with simulated audio features, 512 fixtures and all hardware outputs off.
+The second serves a read-only dashboard at <http://127.0.0.1:8765/> on
+the same computer. Neither command needs a running controller.
+
+```powershell
+python tools/overnight_soak.py --hours 0.25 --focus 512 --steady --name stress-01
+python tools/soak_monitor.py stress-01
+```
+
+The countdown pauses if the monitor loses contact or the report goes stale.
+The runner records the final result in `build/stress-01/status.json`.
+To finish early, create an empty `STOP` file in that directory.
+The dashboard closes automatically about 30 minutes after the test ends.
 
 ## Project layout
 

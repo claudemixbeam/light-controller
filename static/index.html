@@ -1262,10 +1262,27 @@
 
     /* Audio */
     #tab-audio { display: flex; padding: var(--gap); overflow: hidden; }
-    .aud { flex: 1 1 auto; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: var(--gap); }
+    .aud { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+    .aud-strip { flex: 0 0 auto; display: flex; align-items: center; gap: 10px 22px; padding: 8px 14px; min-width: 0; }
+    .aud-strip-src { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; font-size: 12px; }
+    .aud-strip-beat { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; }
+    .aud-bpm { font-size: 26px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+    .aud-bpm-unit { font-size: 11px; color: var(--muted); }
+    .aud-beats { display: inline-flex; gap: 6px; }
+    .aud-beats i { width: 14px; height: 14px; border-radius: 4px; background: #2a2a32; transition: background-color 0.18s ease-out; }
+    .aud-beats i.is-on { background: var(--amber); transition: none; }
+    .aud-beats.has-bar i:first-child { box-shadow: 0 0 0 2px var(--card), 0 0 0 3px #71717a; }
+    .aud-lock { min-width: 62px; font-size: 12px; color: var(--muted); }
+    .aud-lock[data-lock="locked"], .aud-lock[data-lock="tap"] { color: var(--text); }
+    .aud-presets.aud-views { flex: 0 0 230px; grid-template-columns: 1fr 1.4fr; }
+    .aud-badge { margin-left: 6px; padding: 1px 6px; border-radius: 99px; font-size: 10px; background: #26262d; color: var(--text); }
+    .aud-badge[data-mode="live"] { background: var(--amber); color: #201301; }
+    .aud-view { flex: 1 1 auto; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--gap); }
+    .aud-view[hidden] { display: none; }
     .aud-main { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--gap); }
     .aud-card { padding: 10px 12px 12px; min-width: 0; flex: 0 0 auto; }
-    .aud-spectrum { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+    /* Grows into spare height but never shrinks under its own content. */
+    .aud-spectrum { flex: 1 0 auto; display: flex; flex-direction: column; }
     .aud-head { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 22px; margin-bottom: 8px; }
     .aud-head h2 { margin: 0; font-size: 13px; font-weight: 600; flex: 0 0 auto; }
     .aud-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
@@ -1275,27 +1292,65 @@
     .aud-state[data-state="live"] { color: var(--text); }
     .aud-state[data-state="live"]::before { background: var(--emerald); }
     .aud-state[data-state="paused"]::before, .aud-state[data-state="na"]::before { background: var(--amber); }
-    .aud-tempo { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+    .aud-tempo { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text); }
     .aud-tap { display: inline-flex; align-items: center; gap: 4px; }
     .aud-tap button { min-height: 24px; padding: 2px 9px; }
     .aud-tap input { width: 64px; min-height: 24px; padding: 2px 5px; }
     .aud-tap.is-on #tapBtn { border-color: var(--amber); color: var(--amber); }
-    .aud-beat-dot { width: 8px; height: 8px; border-radius: 50%; background: #3f3f46; transition: background-color 0.16s ease-out; }
-    .aud-beat-dot.is-on { background: var(--amber); transition: none; }
-    .aud-spectrum .eq-canvas-wrap { flex: 1 1 auto; height: auto; min-height: 150px; }
-    .meters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; margin-top: 10px; }
+    .aud-spectrum .eq-canvas-wrap { flex: 1 1 200px; height: auto; min-height: 200px; }
+    .meters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; margin: 10px 0 0; }
     .meter-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
     .meter-label .mono { color: var(--text); }
     .meter-track { position: relative; height: 6px; background: #09090b; border-radius: 99px; overflow: hidden; }
     .meter-fill { height: 100%; width: 0%; transition: width 0.05s linear; }
-    .aud-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--gap); }
-    .aud-canvas-wrap { position: relative; height: 150px; overflow: hidden; border-radius: 4px; background: #0a1218; }
-    .aud-canvas-wrap canvas { display: block; width: 100%; height: 100%; }
-    .aud-readout { font-size: 14px; font-weight: 600; color: var(--text); }
-    .aud-readout-sm { color: var(--muted); }
+    .aud-small { min-height: 24px; padding: 2px 9px; font-size: 11.5px; }
+    .aud-flow { display: grid; gap: 8px; }
+    .aud-flow .aud-head { margin: 0; }
+    .aud-gate-note { color: var(--muted); }
+    .aud-gate-note .mono { color: var(--text); }
+    .aud-gate-note.is-quiet { color: var(--amber); }
+    .aud-lane { display: grid; grid-template-columns: 46px minmax(0, 1fr) 52px; gap: 10px; align-items: center; }
+    .aud-lane-name { font-size: 11.5px; color: var(--muted); }
+    .aud-lane-val { font-size: 11.5px; color: var(--text); text-align: right; white-space: nowrap; }
+    .aud-lane-two { display: grid; grid-template-rows: 1fr 1fr; height: 40px; align-items: center; }
+    .aud-lane-val.aud-readout { font-size: 14px; font-weight: 600; }
+    .aud-gate { position: relative; height: 22px; }
+    /* Half a thumb of inset on each side, so the line sits exactly on its level. */
+    .aud-gate-track { position: absolute; left: 7px; right: 7px; top: 7px; height: 8px; border-radius: 4px; background: #09090b; overflow: hidden; }
+    .aud-gate-fill { height: 100%; width: 0; background: var(--emerald); }
+    .aud-gate-fill.is-quiet { background: #52525b; }
+    .aud-gate input[type="range"] {
+      -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 22px; margin: 0;
+      background: transparent; cursor: ew-resize;
+    }
+    .aud-gate input[type="range"]::-webkit-slider-runnable-track { height: 22px; background: transparent; }
+    .aud-gate input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 14px; height: 22px; border: 0; border-radius: 0;
+      background: linear-gradient(#f4f4f5, #f4f4f5) center / 3px 100% no-repeat;
+    }
+    .aud-gate input[type="range"]::-moz-range-track { height: 22px; background: transparent; }
+    .aud-gate input[type="range"]::-moz-range-thumb {
+      width: 14px; height: 22px; border: 0; border-radius: 0;
+      background: linear-gradient(#f4f4f5, #f4f4f5) center / 3px 100% no-repeat;
+    }
+    .aud-gate input[type="range"]:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; border-radius: 4px; }
+    .aud-canvas-wrap { position: relative; height: 104px; overflow: hidden; border-radius: 4px; background: #0a1218; }
+    .aud-canvas-wrap canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+    .aud-hits { height: 40px; }
+    .aud-shape { height: 84px; margin-top: 10px; }
+    .aud-shape-cap { display: flex; justify-content: space-between; gap: 8px; margin: 5px 0 6px; font-size: 11px; color: var(--muted); }
+    .aud-shape-cap .mono { color: var(--text); }
+    .aud-note { margin: 10px 0 0; padding: 8px 10px; border-radius: 6px; background: rgba(245,158,11,0.1); color: #fcd34d; font-size: 12px; }
+    .aud-more > summary { padding: 2px 0; font-size: 12.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+    .aud-more > summary:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+    .aud-more > summary .aud-source { margin-left: 10px; font-weight: 400; }
+    .aud-more[open] > summary { margin-bottom: 8px; }
+    .aud-edges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 8px; }
+    .aud-edges label { display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+    .aud-edges input { width: 100%; min-width: 0; }
     .aud-side { min-height: 0; overflow-y: auto; padding: 2px 14px 12px; }
     .aud-sec { padding: 12px 0 8px; border-top: 1px solid var(--border); }
-    .aud-sec:first-child { border-top: 0; }
+    .aud-sec:first-child, .aud-note + .aud-sec { border-top: 0; }
     .aud-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .aud-sec-head h3 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
     .aud-sec-note { font-size: 11px; color: var(--muted); }
@@ -1320,17 +1375,27 @@
     .beat-wave-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
     .beat-wave-row .aud-check { margin: 0; }
     .beat-wave-row button { min-height: 24px; padding: 2px 10px; font-size: 11.5px; }
-    .ml-card .ml-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .dj-card { display:grid; gap:10px; font-size:12px; }
+    .ml-card .ml-grid { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+    .dj-card { display:grid; gap:12px; font-size:12px; }
+    .dj-card.aud-more { display:block; }
+    .dj-card.aud-more > * + * { margin-top:10px; }
     .dj-card .aud-head { margin:0; flex-wrap:wrap; }
     .dj-card button { padding:5px 12px; min-height:30px; }
-    .dj-card [aria-pressed=true] { background:#84decd; color:#092723; }
-    .dj-card #djLive[aria-pressed=true] { background:#ffc170; color:#30200d; }
-    .dj-status { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:10px; background:#10151e; border-radius:8px; }
-    #djReason { color:#bdc8da; flex:1 1 145px; }
+    .dj-hero { display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px; }
+    .dj-modes { display:grid; grid-template-columns:repeat(3,minmax(92px,1fr)); gap:6px; }
+    .dj-card .dj-modes button { min-height:46px; font-size:14px; font-weight:600; }
+    .dj-modes [aria-pressed=true] { background:#3f3f46; border-color:#52525b; color:var(--text); }
+    .dj-modes #djPreview[aria-pressed=true] { background:var(--sky); border-color:var(--sky); color:#04151f; }
+    .dj-modes #djLive[aria-pressed=true] { background:var(--amber); border-color:var(--amber); color:#201301; }
+    .dj-status { flex:1 1 200px; min-width:0; display:grid; gap:2px; }
+    #djSection { font-size:19px; line-height:1.2; }
+    #djReason { color:var(--muted); }
+    #djEnergy { font-size:13px; }
+    #djEnergy:empty { display:none; }
+    .dj-history .aud-canvas-wrap { height:170px; }
     .dj-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:12px; }
     .dj-controls label { display:grid; gap:5px; min-width:0; }
-    .dj-controls input,.dj-controls select { width:100%; min-width:0; accent-color:#84decd; }
+    .dj-controls input,.dj-controls select { width:100%; min-width:0; accent-color:var(--sky); }
     .dj-controls output { float:right; font-variant-numeric:tabular-nums; }
     .dj-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
     .dj-actions input[type=text] { flex:1 1 140px; min-width:0; }
@@ -1356,7 +1421,6 @@
     #djRecordStatus { color:#9edfcc; font-variant-numeric:tabular-nums; }
     #djFeedback { color:#ffcf93; overflow-wrap:anywhere; }
     #djFeedback:empty { display:none; }
-    body.layout-compact .dj-card { width:345px; }
     .aud .meter-box { background: transparent; border: 0; border-radius: 0; padding: 0; }
     .meter-peak { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fde68a; opacity: 0.8; }
     .aud-ctl input[type="range"] {
@@ -1392,7 +1456,7 @@
       background: #18181b; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
     }
     .eq-canvas-wrap { position: relative; width: 100%; height: 220px; min-height: 120px; overflow: hidden; border-radius: 4px; background: #0a1218; }
-    #eqCanvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+    #eqCanvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
     .eq-tip {
       position: absolute; z-index: 2; pointer-events: none; white-space: nowrap;
       padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border);
@@ -2232,12 +2296,14 @@
       .inspector-drawer-bar { display: flex; }
       .fps-popover { right: 12px; }
       .aud { display: block; overflow-y: auto; }
+      .aud-strip { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; box-shadow: 0 6px 10px -6px #000; }
+      .aud-view { display: block; margin-top: var(--gap); }
       .aud-side { margin-top: var(--gap); }
       .aud-main, .aud-side { overflow: visible; }
-      .aud-main > * { flex-shrink: 0; }
-      .aud-spectrum .eq-canvas-wrap { flex: 0 0 auto; height: 220px; }
+      .aud-spectrum .eq-canvas-wrap { flex: 0 0 auto; height: 230px; }
       .aud-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; padding-top: 0; }
-      .aud-sec:first-child { grid-column: 1 / -1; }
+      .aud-sec:nth-of-type(-n+2) { border-top: 0; }
+      .aud-note { grid-column: 1 / -1; }
     }
     @media (max-width: 719px) {
       .topbar { gap: 5px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
@@ -2266,11 +2332,21 @@
       }
       .stage-side.is-open { transform: translateY(0); }
       .meters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .aud-row { grid-template-columns: minmax(0, 1fr); }
       .aud-side { grid-template-columns: minmax(0, 1fr); }
-      .aud-spectrum .eq-canvas-wrap { height: 180px; }
-      .aud-head .aud-source { display: none; }
-      .ml-card .ml-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .aud-spectrum .eq-canvas-wrap { height: 190px; min-height: 190px; }
+      .aud-head .aud-source, .aud-more > summary .aud-source { display: none; }
+      .aud-strip { gap: 8px 12px; padding: 8px 10px; }
+      .aud-strip-src .aud-source { display: none; }
+      .aud-strip-src { flex: 1 1 auto; }
+      .aud-strip-beat { gap: 10px; }
+      .aud-lock { min-width: 0; }
+      .aud-presets.aud-views { flex: 1 1 150px; grid-template-columns: 1fr 1fr; }
+      .aud-badge { width: 8px; height: 8px; padding: 0; font-size: 0; line-height: 0; overflow: hidden; display: inline-block; vertical-align: middle; background: var(--sky); }
+      .aud-badge[hidden] { display: none; }
+      .aud-sec:nth-of-type(2) { border-top: 1px solid var(--border); }
+      .aud-views button, .aud-tap button { min-height: 34px; }
+      .aud-lane { grid-template-columns: 38px minmax(0, 1fr) 46px; gap: 7px; }
+      .dj-modes { flex: 1 1 100%; }
       .desk-header { flex-direction: column; align-items: stretch; }
       .desk-controls { justify-content: flex-start; }
       .desk-panel .faders-grid { grid-template-columns: repeat(8, minmax(48px, 1fr)); grid-template-rows: repeat(2, minmax(200px, 1fr)); }
@@ -2609,20 +2685,21 @@
     body.layout-compact .aim-status-row { display: none; }
     body.layout-compact .aim-controls { gap: 4px; overflow: visible; }
     body.layout-compact .aim-cal { padding: 5px; }
-    body.layout-compact .aud { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; }
-    body.layout-compact .aud-main { flex-direction: row; flex: 0 0 auto; gap: 4px; overflow: visible; }
-    body.layout-compact .aud-row { display: flex; gap: 4px; }
-    body.layout-compact .aud-card { padding: 4px 6px; align-self: flex-start; }
+    body.layout-compact .aud { display: block; overflow-y: auto; }
+    body.layout-compact .aud-strip { position: sticky; top: 0; z-index: 5; gap: 4px 12px; padding: 4px 8px; }
+    body.layout-compact .aud-strip-src .aud-source, body.layout-compact .aud-lock { display: none; }
+    body.layout-compact .aud-strip-src { flex: 1 1 auto; }
+    body.layout-compact .aud-bpm { font-size: 18px; }
+    body.layout-compact .aud-view { display: block; margin-top: 4px; }
+    body.layout-compact .aud-main, body.layout-compact .aud-side { overflow: visible; gap: 4px; }
+    body.layout-compact .aud-card { padding: 5px 8px; }
     body.layout-compact .aud-head { margin-bottom: 3px; }
     body.layout-compact .aud-head .aud-source { display: none; }
-    body.layout-compact .aud-spectrum { width: min(92vw, 520px); }
-    body.layout-compact .aud-spectrum .eq-canvas-wrap { height: 130px; min-height: 90px; }
-    body.layout-compact .aud-scope, body.layout-compact .aud-shape, body.layout-compact .ml-card { width: 280px; }
-    body.layout-compact .aud-canvas-wrap { height: 110px; }
-    body.layout-compact .ml-card .ml-grid { grid-template-columns: minmax(0, 1fr); }
+    body.layout-compact .aud-spectrum .eq-canvas-wrap { flex: 0 0 auto; height: 130px; min-height: 90px; }
+    body.layout-compact .aud-canvas-wrap:not(.aud-hits) { height: 80px; }
     body.layout-compact .meters { margin-top: 4px; gap: 4px 8px; }
-    body.layout-compact .aud-side { display: flex; flex: 0 0 auto; gap: 12px; overflow: visible; padding: 4px 8px; }
-    body.layout-compact .aud-sec { width: 230px; border-top: 0; padding: 0; overflow-y: auto; }
+    body.layout-compact .aud-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 16px; margin-top: 4px; padding: 4px 8px; }
+    body.layout-compact .aud-sec { padding: 6px 0; }
     body.layout-compact .aud-sec-head { margin-bottom: 3px; }
     body.layout-compact .aud-ctl { min-height: 24px; gap: 6px; grid-template-columns: 74px minmax(0, 1fr) 40px; }
     body.layout-compact .aud-ctl-select { grid-template-columns: 74px minmax(0, 1fr); }
@@ -3567,34 +3644,50 @@
 
       <section id="tab-audio" class="tab-panel" role="tabpanel" aria-labelledby="tabBtn-audio" data-tab-panel="audio" hidden>
         <div class="aud">
-          <div class="aud-main">
-            <section class="panel aud-card aud-spectrum">
-              <header class="aud-head">
-                <h2>Spectrum</h2>
-                <span id="audSource" class="aud-source">System audio loopback</span>
-                <span class="aud-head-right">
-                  <span id="audState" class="aud-state" data-state="off">Off</span>
-                  <span class="aud-tempo" title="Tempo from the beat tracker"><span id="audBeatDot" class="aud-beat-dot" aria-hidden="true"></span><span id="audBpm" class="mono">-- BPM</span></span>
-                  <span class="aud-tap" role="group" aria-label="Tap tempo">
-                    <button id="tapBtn" type="button" onpointerdown="tapTempo(event)" onkeydown="if (event.key === 'Enter' || event.key === ' ') tapTempo(event)">Tap</button>
-                    <input id="tapBpm" type="number" min="40" max="240" step="0.1" placeholder="BPM" aria-label="Tap tempo BPM"
-                      onchange="setTapBpm(this.value)">
-                    <button id="tapClear" type="button" onclick="clearTapTempo()" disabled>Auto</button>
+          <header class="panel aud-strip">
+            <div class="aud-strip-src">
+              <span id="audState" class="aud-state" data-state="off">Off</span>
+              <span id="audSource" class="aud-source">System audio loopback</span>
+            </div>
+            <div class="aud-strip-beat">
+              <span class="aud-tempo"><span id="audBpm" class="aud-bpm">--</span><span class="aud-bpm-unit">BPM</span></span>
+              <span id="audBeats" class="aud-beats" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              <span id="audBeatLock" class="aud-lock"></span>
+            </div>
+            <span class="aud-tap" role="group" aria-label="Tap tempo">
+              <button id="tapBtn" type="button" onpointerdown="tapTempo(event)" onkeydown="if (event.key === 'Enter' || event.key === ' ') tapTempo(event)">Tap</button>
+              <input id="tapBpm" type="number" min="40" max="240" step="0.1" placeholder="BPM" aria-label="Tap tempo BPM"
+                onchange="setTapBpm(this.value)">
+              <button id="tapClear" type="button" onclick="clearTapTempo()" disabled>Auto</button>
+            </span>
+            <div id="audViews" class="aud-presets aud-views" role="tablist" aria-label="Audio views">
+              <button id="audViewBtn-react" type="button" role="tab" aria-selected="true" aria-controls="audView-react" class="is-active" onclick="audSetView('react')">Reaction</button>
+              <button id="audViewBtn-dj" type="button" role="tab" aria-selected="false" aria-controls="audView-dj" tabindex="-1" onclick="audSetView('dj')">Auto DJ<span id="audDjBadge" class="aud-badge" hidden></span></button>
+            </div>
+          </header>
+
+          <div id="audView-react" class="aud-view" role="tabpanel" aria-labelledby="audViewBtn-react">
+            <div class="aud-main">
+              <section class="panel aud-card aud-spectrum">
+                <header class="aud-head">
+                  <h2>Spectrum</h2>
+                  <span class="aud-source">Drag an edge to set what counts as bass, mid and high</span>
+                  <span class="aud-head-right">
+                    <button id="audBandsReset" type="button" class="aud-small" onclick="audBandsReset()" hidden>Reset bands</button>
+                    <label class="eq-peaks" title="Sharp reacts instantly and redraws only when new audio arrives, the lightest on the CPU. Smooth is the softest.">Shape
+                      <select id="eqShape" onchange="eqSetShape(this.value)">
+                        <option value="sharp">Sharp</option>
+                        <option value="soft">Soft</option>
+                        <option value="smooth">Smooth</option>
+                      </select>
+                    </label>
+                    <label class="eq-peaks"><input id="eqPeaks" type="checkbox" onchange="eqTogglePeaks(this.checked)" /> Peaks</label>
                   </span>
-                  <label class="eq-peaks" title="Sharp reacts instantly and redraws only when new audio arrives, the lightest on the CPU. Smooth is the softest.">Shape
-                    <select id="eqShape" onchange="eqSetShape(this.value)">
-                      <option value="sharp">Sharp</option>
-                      <option value="soft">Soft</option>
-                      <option value="smooth">Smooth</option>
-                    </select>
-                  </label>
-                  <label class="eq-peaks"><input id="eqPeaks" type="checkbox" onchange="eqTogglePeaks(this.checked)" /> Peaks</label>
-                </span>
-              </header>
-              <div id="eqCanvasWrap" class="eq-canvas-wrap">
-                <canvas id="eqCanvas" aria-label="Live audio spectrum"></canvas>
-                <div id="eqTip" class="eq-tip" hidden></div>
-              </div>
+                </header>
+                <div id="eqCanvasWrap" class="eq-canvas-wrap">
+                  <canvas id="eqCanvas" aria-label="Live audio spectrum. The band edges can also be typed under Advanced."></canvas>
+                  <div id="eqTip" class="eq-tip" hidden></div>
+                </div>
               <div class="meters">
                 <div class="meter-box">
                   <div class="meter-label"><span>Bass</span><span id="valBass" class="mono">0%</span></div>
@@ -3613,44 +3706,188 @@
                   <div class="meter-track"><div id="barBeat" class="meter-fill" style="background:var(--amber);"></div><div id="peakBeat" class="meter-peak"></div></div>
                 </div>
               </div>
-            </section>
-
-            <div class="aud-row">
-              <section class="panel aud-card aud-scope">
-                <header class="aud-head">
-                  <h2>Output</h2>
-                  <span class="aud-source">Wash dimmer, last 8 s</span>
-                  <span class="aud-head-right"><span id="audOutVal" class="mono aud-readout">0%</span></span>
-                </header>
-                <div id="audScopeWrap" class="aud-canvas-wrap">
-                  <canvas id="audScope" aria-label="Wash dimmer level over the last 8 seconds"></canvas>
-                </div>
               </section>
-              <section class="panel aud-card aud-shape">
+
+              <section class="panel aud-card aud-flow" aria-label="From sound to light, last 8 seconds">
                 <header class="aud-head">
-                  <h2>Response</h2>
-                  <span class="aud-source">Simulated kick at 120 BPM</span>
-                  <span class="aud-head-right"><span id="audShapeVal" class="mono aud-readout-sm"></span></span>
+                  <h2>Sound to light</h2>
+                  <span class="aud-source">Last 8 s</span>
+                  <span class="aud-head-right"><span id="audGateNote" class="aud-gate-note">Quiet below <span id="lblNoiseGate" class="mono">-48 dB</span></span></span>
                 </header>
-                <div id="audShapeWrap" class="aud-canvas-wrap">
-                  <canvas id="audShape" aria-label="How the current settings respond to a steady kick"></canvas>
+                <div class="aud-lane">
+                  <span class="aud-lane-name">Input</span>
+                  <div class="aud-gate" title="How loud the sound coming in is. Drag the line: anything quieter counts as silence and the lights fade out. Double-click to reset.">
+                    <div class="aud-gate-track"><div id="audInputFill" class="aud-gate-fill"></div></div>
+                    <input id="rngNoiseGate" type="range" min="-72" max="0" step="1" value="-48" data-default="-48" aria-label="Quiet cutoff in dB"
+                      oninput="audGateInput()" onchange="audGateCommit()" />
+                  </div>
+                  <span id="audInputVal" class="mono aud-lane-val">--</span>
+                </div>
+                <div class="aud-lane">
+                  <span class="aud-lane-name aud-lane-two" title="Kick: kick drum hits heard. Snare: snares and claps heard and ignored, so they do not flash the lights."><span>Kick</span><span>Snare</span></span>
+                  <div id="audHitsWrap" class="aud-canvas-wrap aud-hits"><canvas id="audHits" aria-label="Kicks heard and snares ignored over the last 8 seconds"></canvas></div>
+                  <span class="mono aud-lane-val aud-lane-two" title="Hits in the last 8 seconds"><span id="audKickCount">0</span><span id="audSnareCount">0</span></span>
+                </div>
+                <div class="aud-lane">
+                  <span class="aud-lane-name" title="Brightness of the wash lights. Orange marks are kick flashes.">Output</span>
+                  <div id="audScopeWrap" class="aud-canvas-wrap">
+                    <canvas id="audScope" aria-label="Wash dimmer level over the last 8 seconds"></canvas>
+                  </div>
+                  <span id="audOutVal" class="mono aud-lane-val aud-readout">0%</span>
                 </div>
               </section>
             </div>
 
-            <section class="panel aud-card dj-card" aria-label="Auto DJ">
-              <header class="aud-head">
-                <h2>Auto DJ</h2>
-                <button id="djOff" aria-pressed="true" onclick="djSend('mode','off')">Off</button>
-                <button id="djPreview" aria-pressed="false" onclick="djSend('mode','preview')">Preview</button>
-                <button id="djLive" aria-pressed="false" onclick="djSend('mode','live')">Go live</button>
-              </header>
-              <div class="dj-status">
-                <strong id="djSection" aria-live="polite">Off</strong>
-                <span id="djReason">Preview estimates sections without changing lights.</span>
-                <span id="djEnergy" class="mono"></span>
+            <aside class="panel aud-side" aria-label="Audio response controls">
+              <p id="audDjNote" class="aud-note" hidden>Auto DJ is live and sets the look. These settings take over again when you turn it off.</p>
+              <section class="aud-sec">
+                <div class="aud-sec-head"><h3>Feel</h3><span id="audPresetName" class="aud-sec-note"></span></div>
+                <div id="envelopePresets" class="aud-presets" role="group" aria-label="Envelope presets">
+                <button data-envelope="punchy" onclick="applyEnvelopePreset('punchy')">Punchy</button>
+                <button data-envelope="balanced" onclick="applyEnvelopePreset('balanced')">Balanced</button>
+                <button data-envelope="liquid" onclick="applyEnvelopePreset('liquid')">Liquid</button>
+                <button data-envelope="slow_halo" onclick="applyEnvelopePreset('slow_halo')">Slow halo</button>
               </div>
-              <div class="dj-controls">
+                <div id="audShapeWrap" class="aud-canvas-wrap aud-shape">
+                  <canvas id="audShape" aria-label="How the current settings respond to a steady kick"></canvas>
+                </div>
+                <div class="aud-shape-cap"><span>Two seconds of kicks at 120 BPM</span><span id="audShapeVal" class="mono"></span></div>
+              <div class="aud-ctl" title="How fast the light rises to the music. Double-click to reset.">
+                <label for="rngAttack"><span>Attack</span><span id="lblAttack" class="mono">55 ms</span></label>
+                <input id="rngAttack" type="range" min="0.06" max="1.00" step="0.02" value="0.32" data-default="0.32" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="How long the light takes to fall back. Double-click to reset.">
+                <label for="rngDecay"><span>Decay</span><span id="lblDecay" class="mono">0.88</span></label>
+                <input id="rngDecay" type="range" min="0.55" max="0.99" step="0.01" value="0.88" data-default="0.88" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="Holds each peak before it starts to fall. Double-click to reset.">
+                <label for="rngPeakHold"><span>Peak hold</span><span id="lblPeakHold" class="mono">90 ms</span></label>
+                <input id="rngPeakHold" type="range" min="0" max="500" step="10" value="90" data-default="90" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="Holds the lights back to match the sound you hear (speaker, Bluetooth or room delay). Below 0 fires locked beats early, to make up for slow fixtures. Double-click to reset.">
+                <label for="rngLightDelay"><span>Light delay</span><span id="lblLightDelay" class="mono">0 ms</span></label>
+                <input id="rngLightDelay" type="range" min="-100" max="300" step="5" value="0" data-default="0" oninput="pushAudioConfig()" />
+              </div>
+              </section>
+
+              <section class="aud-sec">
+                <div class="aud-sec-head"><h3>Brightness</h3></div>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selAudioMode"><span>Mode</span></label>
+                <select id="selAudioMode" onchange="pushAudioConfig()">
+                  <option value="full">Gentle wash + kick lift</option>
+                  <option value="bass_pulse">Bass kick accent only</option>
+                </select>
+              </div>
+              <div class="aud-ctl" title="Lowest level while music plays. Double-click to reset.">
+                <label for="rngMinGlow"><span>Base glow</span><span id="lblMinGlow" class="mono">30%</span></label>
+                <input id="rngMinGlow" type="range" min="0.05" max="0.75" step="0.01" value="0.30" data-default="0.30" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="Highest level a kick can reach. Double-click to reset.">
+                <label for="rngMaxBright"><span>Max brightness</span><span id="lblMaxBright" class="mono">72%</span></label>
+                <input id="rngMaxBright" type="range" min="0.20" max="1.00" step="0.01" value="0.72" data-default="0.72" oninput="pushAudioConfig()" />
+              </div>
+              </section>
+
+              <section class="aud-sec">
+                <div class="aud-sec-head"><h3>Kick</h3></div>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="mlBeatSource"><span>Kick from</span></label>
+                <select id="mlBeatSource" onchange="mlPush()">
+                  <option value="auto">Kicks</option>
+                  <option value="ml">Every beat (ML)</option>
+                  <option value="onset">Kicks, no ML</option>
+                </select>
+              </div>
+              <div class="aud-ctl" title="Higher catches softer kicks. Double-click to reset.">
+                <label for="rngSens"><span>Sensitivity</span><span id="lblSens" class="mono">1.55</span></label>
+                <input id="rngSens" type="range" min="1.15" max="2.30" step="0.05" value="1.55" data-default="1.55" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="How much each kick lifts the wash. Double-click to reset.">
+                <label for="rngKickLift"><span>Lift</span><span id="lblKickLift" class="mono">35%</span></label>
+                <input id="rngKickLift" type="range" min="0.00" max="0.80" step="0.01" value="0.35" data-default="0.35" oninput="pushAudioConfig()" />
+              </div>
+              <div class="aud-ctl" title="How quickly the kick flash fades. Double-click to reset.">
+                <label for="rngBeatDecay"><span>Release</span><span id="lblBeatDecay" class="mono">0.84</span></label>
+                <input id="rngBeatDecay" type="range" min="0.55" max="0.99" step="0.01" value="0.84" data-default="0.84" oninput="pushAudioConfig()" />
+              </div>
+                <div class="beat-wave-row">
+                <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
+                <button id="btnTestWave" type="button" onclick="testBeatWave()">Test wave</button>
+              </div>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selBeatWave"><span>Wave from</span></label>
+                <select id="selBeatWave" onchange="beatWaveDirChanged()">
+                  <option value="out">Centre out</option>
+                  <option value="in">Outside in</option>
+                  <option value="ltr">Left to right</option>
+                  <option value="rtl">Right to left</option>
+                  <option value="down">Top to down (back bar first)</option>
+                  <option value="up">Down to top (FOH first)</option>
+                </select>
+              </div>
+              <div class="aud-ctl" title="How long the wave takes to cross the lights. Double-click to reset.">
+                <label for="rngBeatWaveMs"><span>Wave time</span><span id="lblBeatWaveMs" class="mono">300 ms</span></label>
+                <input id="rngBeatWaveMs" type="range" min="40" max="1000" step="10" value="300" data-default="300" oninput="pushAudioConfig()" />
+              </div>
+              </section>
+
+              <details id="audAdvanced" class="aud-sec aud-more" ontoggle="audRememberFold(this)">
+                <summary>Advanced</summary>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selDecayCurve"><span>Curve</span></label>
+                <select id="selDecayCurve" onchange="pushAudioConfig()">
+                  <option value="exp">Exponential (natural)</option>
+                  <option value="cubic">Cubic (velvet fade)</option>
+                  <option value="log">Logarithmic (punch hold)</option>
+                  <option value="linear">Linear (constant drop)</option>
+                </select>
+              </div>
+              <div class="aud-ctl aud-ctl-select">
+                <label for="selBandMode"><span>Bands</span></label>
+                <select id="selBandMode" onchange="pushAudioConfig()">
+                  <option value="auto">Auto</option>
+                  <option value="iir">Filters (fastest)</option>
+                  <option value="fft">FFT (classic)</option>
+                </select>
+              </div>
+                <div class="aud-edges" role="group" aria-label="Band edges in Hz">
+                  <label for="audEdge0">Bass from<input id="audEdge0" type="number" min="20" max="20000" step="1" onchange="audEdgeTyped(0, this)"></label>
+                  <label for="audEdge1">Bass to mid<input id="audEdge1" type="number" min="20" max="20000" step="1" onchange="audEdgeTyped(1, this)"></label>
+                  <label for="audEdge2">Mid to high<input id="audEdge2" type="number" min="20" max="20000" step="1" onchange="audEdgeTyped(2, this)"></label>
+                  <label for="audEdge3">High up to<input id="audEdge3" type="number" min="20" max="20000" step="1" onchange="audEdgeTyped(3, this)"></label>
+                </div>
+              </details>
+            </aside>
+          </div>
+
+          <div id="audView-dj" class="aud-view" role="tabpanel" aria-labelledby="audViewBtn-dj" hidden>
+            <div class="aud-main">
+              <section class="panel aud-card dj-card" aria-label="Auto DJ">
+                <div class="dj-hero">
+                  <div class="dj-modes" role="group" aria-label="Auto DJ mode">
+                    <button id="djOff" aria-pressed="true" onclick="djSend('mode','off')">Off</button>
+                    <button id="djPreview" aria-pressed="false" onclick="djSend('mode','preview')">Preview</button>
+                    <button id="djLive" aria-pressed="false" onclick="djSend('mode','live')">Go live</button>
+                  </div>
+                  <div class="dj-status">
+                    <strong id="djSection" aria-live="polite">Off</strong>
+                    <span id="djReason">Preview estimates sections without changing lights.</span>
+                  </div>
+                  <span id="djEnergy" class="mono"></span>
+                </div>
+                <div class="dj-history">
+                  <div class="aud-shape-cap"><span>Energy and song sections, last 3 minutes</span></div>
+                  <div id="djHistoryWrap" class="aud-canvas-wrap">
+                    <canvas id="djHistory" aria-label="Energy and detected song sections over the last 3 minutes"></canvas>
+                    <div id="djHistoryTip" class="eq-tip" hidden></div>
+                  </div>
+                </div>
+                <div id="djEvidence" class="hint" title="Confidence measures stability of the estimate. Genre requires fresh classifier tags."></div>
+              </section>
+              <section class="panel aud-card dj-card" aria-label="Auto DJ settings">
+                <header class="aud-head"><h2>Settings</h2></header>
+                <div class="dj-controls">
                 <label><span>Sensitivity <output id="djSensitivityText">50</output></span>
                   <input id="djSensitivity" type="range" min="0" max="100" value="50" oninput="djLabel(this)" onchange="djSend('sensitivity',+this.value)">
                 </label>
@@ -3679,8 +3916,11 @@
                 <button onclick="djRemember()">Remember settings</button>
                 <button onclick="djRecall()">Recall settings</button>
               </div>
-              <div id="djEvidence" class="hint" title="Confidence measures stability of the estimate. Genre requires fresh classifier tags."></div>
-              <div class="dj-actions">
+                <div id="djFeedback" role="status"></div>
+              </section>
+              <details id="djVenueFold" class="panel aud-card dj-card aud-more" ontoggle="audRememberFold(this)">
+                <summary>Venues<span class="aud-source">Remember a personality per genre for each room</span></summary>
+                <div class="dj-actions">
                 <input id="djVenue" list="djVenues" maxlength="40" type="text" aria-label="Venue name" placeholder="Venue name">
                 <datalist id="djVenues"></datalist>
                 <select id="djGenre" aria-label="Genre to teach"><option>EDM</option><option>Rock</option><option>Acoustic</option><option>Neutral</option></select>
@@ -3688,7 +3928,10 @@
                 <button onclick="djVenueAction('load')">Use venue</button>
                 <button onclick="djVenueAction('off')">Clear active venue</button>
               </div>
-              <div class="dj-actions">
+              </details>
+              <details id="djRecordFold" class="panel aud-card dj-card aud-more" ontoggle="audRememberFold(this)">
+                <summary>Record to a timeline<span class="aud-source">Keep what Auto DJ plays live, up to 5 minutes</span></summary>
+                <div class="dj-actions">
                 <button id="djRecord" onclick="djRecord('start')" disabled>Record</button>
                 <button id="djStop" onclick="djRecord('stop')" disabled>Stop recording</button>
                 <span id="djRecordStatus">No take</span>
@@ -3698,130 +3941,23 @@
                 <button id="djSave" onclick="djRecord('save')" disabled>Save timeline</button>
                 <button id="djDiscard" onclick="djRecord('discard')" disabled>Discard</button>
               </div>
-              <div id="djFeedback" role="status"></div>
-              <div class="hint">Live replaces the audio look and pauses Auto scenes. The cap applies to Auto DJ only. Record captures its channels at 10 Hz before overrides, up to 5 minutes. Save before restarting. Each 25.6 seconds uses one chaser slot.</div>
-            </section>
-            <section class="panel aud-card ml-card">
-              <header class="aud-head"><h2>Music analysis</h2></header>
-              <div class="ml-grid">
+                <div class="hint">Records Auto DJ's own channels at 10 Hz, before overrides. Save before restarting. Each 25.6 seconds uses one chaser slot.</div>
+              </details>
+            </div>
+
+            <aside class="panel aud-side" aria-label="Music analysis">
+              <section class="aud-sec ml-card">
+                <div class="aud-sec-head"><h3>Music analysis</h3></div>
+                <div class="ml-grid">
                 <div class="ml-item"><span class="ml-k">Beat</span><span id="mlBeat">Off</span></div>
                 <div class="ml-item"><span class="ml-k">Tempo</span><span><span id="mlTempo" class="mono">--</span> <span id="mlBar" class="mono ml-bar"></span></span></div>
                 <div class="ml-item"><span class="ml-k">Sound</span><span id="mlTags">--</span></div>
                 <div class="ml-item"><span class="ml-k">Scene</span><span id="mlScene">--</span></div>
               </div>
-              <p id="mlError" class="hint ml-error" hidden></p>
-            </section>
-          </div>
-
-          <aside class="panel aud-side" aria-label="Audio response controls">
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Feel</h3><span id="audPresetName" class="aud-sec-note"></span></div>
-              <div id="envelopePresets" class="aud-presets" role="group" aria-label="Envelope presets">
-                <button data-envelope="punchy" onclick="applyEnvelopePreset('punchy')">Punchy</button>
-                <button data-envelope="balanced" onclick="applyEnvelopePreset('balanced')">Balanced</button>
-                <button data-envelope="liquid" onclick="applyEnvelopePreset('liquid')">Liquid</button>
-                <button data-envelope="slow_halo" onclick="applyEnvelopePreset('slow_halo')">Slow halo</button>
-              </div>
-            </section>
-
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Envelope</h3></div>
-              <div class="aud-ctl" title="How fast the light rises to the music. Double-click to reset.">
-                <label for="rngAttack"><span>Attack</span><span id="lblAttack" class="mono">55 ms</span></label>
-                <input id="rngAttack" type="range" min="0.06" max="1.00" step="0.02" value="0.32" data-default="0.32" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl" title="How long the light takes to fall back. Double-click to reset.">
-                <label for="rngDecay"><span>Decay</span><span id="lblDecay" class="mono">0.88</span></label>
-                <input id="rngDecay" type="range" min="0.55" max="0.99" step="0.01" value="0.88" data-default="0.88" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl" title="Holds each peak before it starts to fall. Double-click to reset.">
-                <label for="rngPeakHold"><span>Peak hold</span><span id="lblPeakHold" class="mono">90 ms</span></label>
-                <input id="rngPeakHold" type="range" min="0" max="500" step="10" value="90" data-default="90" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl aud-ctl-select">
-                <label for="selDecayCurve"><span>Curve</span></label>
-                <select id="selDecayCurve" onchange="pushAudioConfig()">
-                  <option value="exp">Exponential (natural)</option>
-                  <option value="cubic">Cubic (velvet fade)</option>
-                  <option value="log">Logarithmic (punch hold)</option>
-                  <option value="linear">Linear (constant drop)</option>
-                </select>
-              </div>
-            </section>
-
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Timing</h3></div>
-              <div class="aud-ctl" title="Holds the lights back to match the sound you hear (speaker, Bluetooth or room delay). Below 0 fires locked beats early, to make up for slow fixtures. Double-click to reset.">
-                <label for="rngLightDelay"><span>Light delay</span><span id="lblLightDelay" class="mono">0 ms</span></label>
-                <input id="rngLightDelay" type="range" min="-100" max="300" step="5" value="0" data-default="0" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl aud-ctl-select">
-                <label for="selBandMode"><span>Bands</span></label>
-                <select id="selBandMode" onchange="pushAudioConfig()">
-                  <option value="auto">Auto</option>
-                  <option value="iir">Filters (fastest)</option>
-                  <option value="fft">FFT (classic)</option>
-                </select>
-              </div>
-            </section>
-
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Brightness</h3></div>
-              <div class="aud-ctl aud-ctl-select">
-                <label for="selAudioMode"><span>Mode</span></label>
-                <select id="selAudioMode" onchange="pushAudioConfig()">
-                  <option value="full">Gentle wash + kick lift</option>
-                  <option value="bass_pulse">Bass kick accent only</option>
-                </select>
-              </div>
-              <div class="aud-ctl" title="Lowest level while music plays. Double-click to reset.">
-                <label for="rngMinGlow"><span>Base glow</span><span id="lblMinGlow" class="mono">30%</span></label>
-                <input id="rngMinGlow" type="range" min="0.05" max="0.75" step="0.01" value="0.30" data-default="0.30" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl" title="Highest level a kick can reach. Double-click to reset.">
-                <label for="rngMaxBright"><span>Max brightness</span><span id="lblMaxBright" class="mono">72%</span></label>
-                <input id="rngMaxBright" type="range" min="0.20" max="1.00" step="0.01" value="0.72" data-default="0.72" oninput="pushAudioConfig()" />
-              </div>
-            </section>
-
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Kick</h3><span id="audBeatLock" class="aud-sec-note mono" title="Locked: flashes run on the beat grid, so every one lands at the same time. Hold: kicks stopped, the grid waits for them."></span></div>
-              <div class="aud-ctl" title="How quickly the kick flash fades. Double-click to reset.">
-                <label for="rngBeatDecay"><span>Release</span><span id="lblBeatDecay" class="mono">0.84</span></label>
-                <input id="rngBeatDecay" type="range" min="0.55" max="0.99" step="0.01" value="0.84" data-default="0.84" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl" title="How much each kick lifts the wash. Double-click to reset.">
-                <label for="rngKickLift"><span>Lift</span><span id="lblKickLift" class="mono">35%</span></label>
-                <input id="rngKickLift" type="range" min="0.00" max="0.80" step="0.01" value="0.35" data-default="0.35" oninput="pushAudioConfig()" />
-              </div>
-              <div class="beat-wave-row">
-                <label class="aud-check" id="beatWaveToggle"><input id="chkBeatWave" type="checkbox" onchange="pushAudioConfig()" /> Beat wave</label>
-                <button id="btnTestWave" type="button" onclick="testBeatWave()">Test wave</button>
-              </div>
-              <div class="aud-ctl aud-ctl-select">
-                <label for="selBeatWave"><span>Wave from</span></label>
-                <select id="selBeatWave" onchange="beatWaveDirChanged()">
-                  <option value="out">Centre out</option>
-                  <option value="in">Outside in</option>
-                  <option value="ltr">Left to right</option>
-                  <option value="rtl">Right to left</option>
-                  <option value="down">Top to down (back bar first)</option>
-                  <option value="up">Down to top (FOH first)</option>
-                </select>
-              </div>
-              <div class="aud-ctl" title="How long the wave takes to cross the lights. Double-click to reset.">
-                <label for="rngBeatWaveMs"><span>Wave time</span><span id="lblBeatWaveMs" class="mono">300 ms</span></label>
-                <input id="rngBeatWaveMs" type="range" min="40" max="1000" step="10" value="300" data-default="300" oninput="pushAudioConfig()" />
-              </div>
-              <div class="aud-ctl" title="Higher catches softer kicks. Double-click to reset.">
-                <label for="rngSens"><span>Sensitivity</span><span id="lblSens" class="mono">1.55</span></label>
-                <input id="rngSens" type="range" min="1.15" max="2.30" step="0.05" value="1.55" data-default="1.55" oninput="pushAudioConfig()" />
-              </div>
-            </section>
-
-            <section class="aud-sec">
-              <div class="aud-sec-head"><h3>Analysis</h3></div>
-              <label class="aud-check" title="Change the look automatically from the detected style, tempo and energy"><input id="mlScenes" type="checkbox" onchange="mlPush()" /> Auto scenes</label>
+                <p id="mlError" class="hint ml-error" hidden></p>
+              </section>
+              <section class="aud-sec">
+                <div class="aud-sec-head"><h3>Models</h3></div>
               <div class="aud-ctl aud-ctl-select">
                 <label for="mlBeatTracker"><span>Beat tracker</span></label>
                 <select id="mlBeatTracker" onchange="mlPush()">
@@ -3829,14 +3965,6 @@
                   <option value="beatnet">BeatNet</option>
                   <option value="madmom">madmom</option>
                   <option value="off">Off</option>
-                </select>
-              </div>
-              <div class="aud-ctl aud-ctl-select">
-                <label for="mlBeatSource"><span>Kick from</span></label>
-                <select id="mlBeatSource" onchange="mlPush()">
-                  <option value="auto">Kicks</option>
-                  <option value="ml">Every beat (ML)</option>
-                  <option value="onset">Kicks, no ML</option>
                 </select>
               </div>
               <div class="aud-ctl aud-ctl-select">
@@ -3848,8 +3976,17 @@
                   <option value="off">Off</option>
                 </select>
               </div>
-            </section>
-          </aside>
+              </section>
+              <section class="aud-sec">
+                <div class="aud-sec-head"><h3>Auto scenes</h3></div>
+                <label class="aud-check" title="Change the look automatically from the detected style, tempo and energy"><input id="mlScenes" type="checkbox" onchange="mlPush()" /> Change the look with the music</label>
+                <p class="hint">Picks a saved style from the genre, tempo and energy. It pauses while Auto DJ is live.</p>
+              </section>
+              <section class="aud-sec">
+                <p class="hint">Going live replaces the Reaction look on every light that follows the music. The intensity cap applies to Auto DJ only.</p>
+              </section>
+            </aside>
+          </div>
         </div>
       </section>
 
@@ -4917,10 +5054,20 @@
     const AUD_SCOPE_MS = 8000;
     const audUi = {
       samples: [],
+      hits: [],
+      prevHits: null,
+      inputLevel: null,
       prevBeat: 0,
+      beatIdx: -1,
+      barAt: 0,
+      mlBpm: null,
       scopeRaf: 0,
       beatTimer: 0,
       device: "",
+      view: "react",
+      gateDrag: false,
+      djHist: [],
+      djHover: null,
       resizeObs: null
     };
 
@@ -4985,6 +5132,239 @@
         }
       }
       return out;
+    }
+
+    // ---- Input level and quiet cutoff (the engine's noise gate), in dB ----
+    const AUD_DB_MIN = -72;
+    const AUD_GATE_MAX_DB = -20;
+
+    function audDb(level) {
+      const n = Number(level);
+      return n > 0 ? Math.max(-72, Math.min(0, 20 * Math.log10(n))) : -72;
+    }
+
+    function audFromDb(db) {
+      return Math.pow(10, db / 20);
+    }
+
+    // New hits since the last telemetry. A counter that went back (engine
+    // restart) or was not sent (tab was closed) starts over without a burst.
+    function audHitDelta(prev, next) {
+      if (!Array.isArray(next)) return [0, 0];
+      if (!Array.isArray(prev)) return [0, 0];
+      return [0, 1].map(i => {
+        const d = Number(next[i]) - Number(prev[i]);
+        return d > 0 ? Math.min(3, d) : 0;
+      });
+    }
+
+    function audGateInput() {
+      const input = document.getElementById("rngNoiseGate");
+      audUi.gateDrag = true;
+      if (Number(input.value) > AUD_GATE_MAX_DB) input.value = AUD_GATE_MAX_DB;
+      document.getElementById("lblNoiseGate").textContent = `${input.value} dB`;
+    }
+
+    function audGateCommit() {
+      audGateInput();
+      audUi.gateDrag = false;
+      const level = audFromDb(Number(document.getElementById("rngNoiseGate").value));
+      if (sendMsg({ type: "update_audio_config", noise_gate: level })) state.noise_gate = level;
+      audSyncGate();
+    }
+
+    function audSyncGate() {
+      const input = document.getElementById("rngNoiseGate");
+      if (!input || audUi.gateDrag) return;
+      const db = Math.min(AUD_GATE_MAX_DB, Math.round(audDb(state.noise_gate ?? 0.004)));
+      input.value = db;
+      document.getElementById("lblNoiseGate").textContent = `${db} dB`;
+    }
+
+    function audSyncInput() {
+      const level = audUi.inputLevel;
+      const fill = document.getElementById("audInputFill");
+      const note = document.getElementById("audGateNote");
+      const known = level !== null && liveConnected && state.audio_available !== false;
+      const db = known ? audDb(level) : AUD_DB_MIN;
+      const quiet = known && level < (state.noise_gate ?? 0.004);
+      fill.style.width = `${((db - AUD_DB_MIN) / -AUD_DB_MIN) * 100}%`;
+      fill.classList.toggle("is-quiet", quiet);
+      note.classList.toggle("is-quiet", quiet);
+      mlSetText("audInputVal", !known ? "--" : db <= AUD_DB_MIN ? "silent" : `${Math.round(db)} dB`);
+    }
+
+    // ---- Band edges: bass from, bass to mid, mid to high, high up to ----
+    const AUD_DEFAULT_EDGES = [25, 150, 2000, 12000];
+
+    function audBandEdges(bands) {
+      return [bands.bass_hz[0], bands.bass_hz[1], bands.mid_hz[1], bands.high_hz[1]];
+    }
+
+    // The two middle edges are shared, so moving one keeps the bands touching.
+    // Each band stays at least 1.3 times wide (the engine refuses under 1.25).
+    function audMoveEdge(bands, index, hz) {
+      const [b, m, h] = [bands.bass_hz, bands.mid_hz, bands.high_hz].map(x => x.slice());
+      const limits = [[20, b[1] / 1.3], [b[0] * 1.3, m[1] / 1.3], [m[0] * 1.3, h[1] / 1.3], [h[0] * 1.3, 20000]][index];
+      const v = Math.round(Math.max(Math.ceil(limits[0]), Math.min(Math.floor(limits[1]), hz)));
+      if (index === 0) b[0] = v;
+      else if (index === 1) { b[1] = v; m[0] = v; }
+      else if (index === 2) { m[1] = v; h[0] = v; }
+      else h[1] = v;
+      return { bass_hz: b, mid_hz: m, high_hz: h };
+    }
+
+    function audSendBands(bands) {
+      if (sendMsg({ type: "update_audio_config", bands })) state.bands = bands;
+      audSyncBands();
+      eqRequestDraw();
+    }
+
+    function audEdgeTyped(index, input) {
+      const hz = Number(input.value);
+      if (hz > 0) audSendBands(audMoveEdge(state.bands, index, hz));
+      else audSyncBands();
+    }
+
+    function audBandsReset() {
+      const [a, b, c, d] = AUD_DEFAULT_EDGES;
+      audSendBands({ bass_hz: [a, b], mid_hz: [b, c], high_hz: [c, d] });
+    }
+
+    function audSyncBands() {
+      const edges = audBandEdges(state.bands);
+      edges.forEach((hz, i) => {
+        const input = document.getElementById(`audEdge${i}`);
+        if (input) input.value = Math.round(hz);
+      });
+      const reset = document.getElementById("audBandsReset");
+      if (reset) reset.hidden = edges.every((hz, i) => Math.round(hz) === AUD_DEFAULT_EDGES[i]);
+    }
+
+    // ---- Reaction / Auto DJ views and folded groups ----
+    function audSetView(name) {
+      const view = name === "dj" ? "dj" : "react";
+      audUi.view = view;
+      storageSet("lc.audView", view);
+      for (const key of ["react", "dj"]) {
+        const on = key === view;
+        const btn = document.getElementById(`audViewBtn-${key}`);
+        document.getElementById(`audView-${key}`).hidden = !on;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", String(on));
+        btn.tabIndex = on ? 0 : -1;
+      }
+      if (activeTab !== "audio") return;
+      eqUpdateSubscription();
+      eqResize();
+      audOnTabShown();
+      audDrawDjHistory();
+    }
+
+    function audRememberFold(el) {
+      storageSet(`lc.fold.${el.id}`, el.open ? "1" : "0");
+    }
+
+    // ---- Auto DJ energy history (this page only, while Preview or Live) ----
+    const AUD_DJ_MS = 180000;
+
+    // Neighbouring samples of one section, as blocks. A pause of over 2 s
+    // (Auto DJ off, no sound) ends the block.
+    function audDjRuns(samples) {
+      const runs = [];
+      let prev = null;
+      for (const s of samples) {
+        const run = runs[runs.length - 1];
+        if (run && run.section === s.section && s.t - prev.t <= 2000) run.to = s.t;
+        else {
+          if (run && s.t - prev.t <= 2000) run.to = s.t;
+          runs.push({ section: s.section, from: s.t, to: s.t });
+        }
+        prev = s;
+      }
+      return runs;
+    }
+
+    function audDjStatus(dj) {
+      const live = dj.mode === "live";
+      const badge = document.getElementById("audDjBadge");
+      badge.hidden = dj.mode === "off";
+      badge.dataset.mode = dj.mode;
+      badge.textContent = live ? "Live" : "Preview";
+      document.getElementById("audDjNote").hidden = !live || !!dj.blocked;
+      const now = performance.now();
+      const hist = audUi.djHist;
+      if (dj.mode !== "off" && !dj.blocked) hist.push({ t: now, energy: audClamp(dj.energy, 0, 100) / 100, section: String(dj.section || "") });
+      while (hist.length && now - hist[0].t > AUD_DJ_MS) hist.shift();
+      audDrawDjHistory();
+    }
+
+    function audDrawDjHistory() {
+      if (activeTab !== "audio" || document.hidden || audUi.view !== "dj") return;
+      const fit = audFit("djHistory");
+      if (!fit) return;
+      const { ctx, w, h } = fit;
+      const now = performance.now();
+      const top = 22;
+      const base = h - 16;
+      const x = t => w - ((now - t) / AUD_DJ_MS) * w;
+      const y = v => base - v * (base - top - 4);
+      ctx.font = "11px system-ui, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(161,161,170,0.7)";
+      for (const min of [1, 2]) {
+        const xx = Math.round(x(now - min * 60000)) + 0.5;
+        ctx.fillText(`${min} min ago`, xx, h - 4);
+        ctx.fillRect(xx, base, 1, 4);
+      }
+      const hist = audUi.djHist;
+      if (!hist.length) {
+        ctx.font = "12px system-ui, Segoe UI, sans-serif";
+        ctx.fillText("Turn on Preview to see the song's sections here", w / 2, h / 2);
+        return;
+      }
+      const runs = audDjRuns(hist);
+      for (const run of runs) {
+        const x0 = Math.max(0, x(run.from));
+        const x1 = Math.max(x0 + 1, x(run.to) - 2);
+        const drop = run.section === "Drop";
+        ctx.fillStyle = drop ? "rgba(245,158,11,0.16)" : "rgba(161,161,170,0.07)";
+        ctx.fillRect(x0, 0, x1 - x0, base);
+        ctx.fillStyle = drop ? "#f59e0b" : "rgba(161,161,170,0.35)";
+        ctx.fillRect(x0, 0, x1 - x0, 2);
+        if (ctx.measureText(run.section).width + 8 <= x1 - x0) {
+          ctx.fillStyle = drop ? "#fcd34d" : "rgba(228,228,231,0.85)";
+          ctx.fillText(run.section, (x0 + x1) / 2, 15);
+        }
+      }
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      hist.forEach((s, i) => {
+        if (i && s.t - hist[i - 1].t <= 2000) ctx.lineTo(x(s.t), y(s.energy));
+        else ctx.moveTo(x(s.t), y(s.energy));
+      });
+      ctx.stroke();
+      const tip = document.getElementById("djHistoryTip");
+      let near = null;
+      if (audUi.djHover !== null) {
+        const at = now - (1 - audUi.djHover) * AUD_DJ_MS;
+        for (const s of hist) if (!near || Math.abs(s.t - at) < Math.abs(near.t - at)) near = s;
+        if (Math.abs(near.t - at) > 2000) near = null;
+      }
+      tip.hidden = !near;
+      if (!near) return;
+      const nx = x(near.t);
+      ctx.fillStyle = "rgba(228,228,231,0.4)";
+      ctx.fillRect(Math.round(nx), 0, 1, base);
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(nx, y(near.energy), 4, 0, Math.PI * 2);
+      ctx.fill();
+      tip.textContent = `${near.section}  ${Math.round(near.energy * 100)}%  ${Math.round((now - near.t) / 1000)} s ago`;
+      tip.style.left = `${audClamp(nx + 10, 4, Math.max(4, w - tip.offsetWidth - 4))}px`;
+      tip.style.top = "28px";
     }
 
     function audFit(canvasId) {
@@ -5090,6 +5470,7 @@
       const y = audDrawFrame(ctx, w, h, pad);
       const now = performance.now();
       const x = t => w - ((now - t) / AUD_SCOPE_MS) * w;
+      audDrawHits(x);
       const pts = [];
       const kicks = [];
       for (const s of audUi.samples) {
@@ -5102,17 +5483,63 @@
       audDrawKicks(ctx, kicks, h);
     }
 
+    // Same time axis as Output below it: filled = kick heard, hollow = snare
+    // or clap that was ignored.
+    function audDrawHits(x) {
+      const fit = audFit("audHits");
+      if (!fit) return;
+      const { ctx, w, h } = fit;
+      const mid = h / 2;
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      ctx.fillRect(0, Math.round(mid), w, 1);
+      const counts = [0, 0];
+      for (const hit of audUi.hits) {
+        const xx = Math.round(x(hit.t));
+        if (xx < 0) continue;
+        counts[hit.kind] += 1;
+        if (hit.kind === 0) {
+          ctx.fillStyle = "#f59e0b";
+          ctx.fillRect(xx - 4, 4, 4, mid - 8);
+        } else {
+          ctx.strokeStyle = "#a1a1aa";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(xx - 4.5, mid + 4.5, 4, mid - 9);
+        }
+      }
+      mlSetText("audKickCount", String(counts[0]));
+      mlSetText("audSnareCount", String(counts[1]));
+    }
+
     function audRequestScope() {
       if (audUi.scopeRaf || activeTab !== "audio" || document.hidden) return;
       audUi.scopeRaf = requestAnimationFrame(audDrawScope);
     }
 
-    function audFlashBeat() {
-      const dot = document.getElementById("audBeatDot");
-      if (!dot || activeTab !== "audio") return;
-      dot.classList.add("is-on");
+    // Four-beat counter. With the ML beat tracker it follows the real bar;
+    // otherwise it just counts, and no light is marked as the first beat.
+    function audShowBeat(index, known) {
+      audUi.beatIdx = index;
+      const box = document.getElementById("audBeats");
+      if (!box || activeTab !== "audio") return;
+      box.classList.toggle("has-bar", known);
+      [...box.children].forEach((el, i) => el.classList.toggle("is-on", i === index));
       clearTimeout(audUi.beatTimer);
-      audUi.beatTimer = setTimeout(() => dot.classList.remove("is-on"), 90);
+      audUi.beatTimer = setTimeout(() => {
+        audUi.beatIdx = -1;
+        [...box.children].forEach(el => el.classList.remove("is-on"));
+      }, 2000);
+    }
+
+    function audFlashBeat() {
+      if (performance.now() - audUi.barAt < 2000) return;
+      audShowBeat((audUi.beatIdx + 1) % 4, false);
+    }
+
+    function audBarBeat(pos) {
+      if (!Number.isFinite(pos) || pos < 1 || !state.audio_enabled || tapBpmShown !== null) return;
+      const index = (Math.round(pos) - 1) % 4;
+      audUi.barAt = performance.now();
+      if (index !== audUi.beatIdx) audShowBeat(index, true);
     }
 
     // ---- Tap tempo (beatclock.TapTempo on the engine) ----
@@ -5140,16 +5567,25 @@
       if (input && document.activeElement !== input) input.value = value === null ? "" : value.toFixed(1);
     }
 
+    // The tempo the lights follow: tapped, else the beat clock, else the ML
+    // tracker's (which may be all there is before the clock locks).
+    function audTempo(msg, mlBpm) {
+      const num = v => typeof v === "number" && Number.isFinite(v);
+      if (num(msg.tap_bpm)) return { bpm: msg.tap_bpm, lock: "tap", text: "Tapped" };
+      if (num(msg.bpm) && msg.beat_lock === "locked") return { bpm: msg.bpm, lock: "locked", text: "Locked" };
+      if (num(msg.bpm) && msg.beat_lock === "hold") return { bpm: msg.bpm, lock: "hold", text: "Holding" };
+      if (num(mlBpm)) return { bpm: mlBpm, lock: "ml", text: "Estimate" };
+      return { bpm: null, lock: "", text: "" };
+    }
+
     function audSyncBeatLock(msg) {
       const el = document.getElementById("audBeatLock");
       if (!el) return;
-      const bpm = typeof msg.bpm === "number" ? msg.bpm : null;
-      let text = "";
       tapSync(msg.tap_bpm);
-      if (typeof msg.tap_bpm === "number") text = `${msg.tap_bpm.toFixed(1)} BPM tap`;
-      else if (bpm && msg.beat_lock === "locked") text = `${Math.round(bpm)} BPM locked`;
-      else if (bpm && msg.beat_lock === "hold") text = `${Math.round(bpm)} BPM hold`;
-      if (el.textContent !== text) el.textContent = text;
+      const tempo = audTempo(msg, state.audio_enabled ? audUi.mlBpm : null);
+      mlSetText("audBeatLock", tempo.text);
+      mlSetText("audBpm", tempo.bpm === null ? "--" : String(Math.round(tempo.bpm)));
+      if (el.dataset.lock !== tempo.lock) el.dataset.lock = tempo.lock;
     }
 
     function audOnTelemetry(msg) {
@@ -5165,8 +5601,14 @@
       const now = performance.now();
       audUi.samples.push({ t: now, v, k: kick });
       while (audUi.samples.length && now - audUi.samples[0].t > AUD_SCOPE_MS + 500) audUi.samples.shift();
+      const added = audHitDelta(audUi.prevHits, msg.hits);
+      audUi.prevHits = Array.isArray(msg.hits) ? msg.hits : null;
+      added.forEach((n, kind) => { for (let i = 0; i < n; i += 1) audUi.hits.push({ t: now, kind }); });
+      while (audUi.hits.length && now - audUi.hits[0].t > AUD_SCOPE_MS) audUi.hits.shift();
+      audUi.inputLevel = typeof msg.input_level === "number" ? msg.input_level : null;
       if (activeTab !== "audio" || document.hidden) return;
       if (kick) audFlashBeat();
+      if (audUi.view === "react") audSyncInput();
       const out = document.getElementById("audOutVal");
       const text = on ? `${Math.round(v * 100)}%` : "--";
       if (out && out.textContent !== text) out.textContent = text;
@@ -5193,13 +5635,12 @@
         src.textContent = srcText;
         src.title = srcText;
       }
+      audSyncInput();
     }
 
     function audSyncBpm(beat) {
-      const el = document.getElementById("audBpm");
-      if (!el) return;
-      const text = beat && Number.isFinite(beat.bpm) ? `${beat.bpm.toFixed(0)} BPM` : "-- BPM";
-      if (el.textContent !== text) el.textContent = text;
+      audUi.mlBpm = beat && Number.isFinite(beat.bpm) ? beat.bpm : null;
+      if (beat) audBarBeat(beat.bar_pos);
     }
 
     function audSyncSliders() {
@@ -5213,6 +5654,8 @@
 
     function audOnSettingsChanged() {
       audSyncSliders();
+      audSyncGate();
+      audSyncBands();
       audDrawShape();
       audRequestScope();
     }
@@ -5230,15 +5673,37 @@
         const input = event.target;
         if (!(input instanceof HTMLInputElement) || input.type !== "range" || !input.dataset.default) return;
         input.value = input.dataset.default;
-        pushAudioConfig();
+        if (input.id === "rngNoiseGate") audGateCommit();
+        else pushAudioConfig();
       });
+      // A drag that ends where it began sends no change event.
+      const gate = document.getElementById("rngNoiseGate");
+      for (const type of ["pointerup", "pointercancel", "blur"]) {
+        gate.addEventListener(type, () => { audUi.gateDrag = false; });
+      }
+      document.getElementById("audViews").addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        audSetView(audUi.view === "dj" ? "react" : "dj");
+        document.getElementById(`audViewBtn-${audUi.view}`).focus();
+      });
+      const hist = document.getElementById("djHistoryWrap");
+      hist.addEventListener("pointermove", (event) => {
+        const rect = hist.getBoundingClientRect();
+        audUi.djHover = audClamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        audDrawDjHistory();
+      });
+      hist.addEventListener("pointerleave", () => { audUi.djHover = null; audDrawDjHistory(); });
+      for (const el of panel.querySelectorAll("details.aud-more")) el.open = storageGet(`lc.fold.${el.id}`) === "1";
+      audSetView(storageGet("lc.audView"));
       if (window.ResizeObserver) {
         audUi.resizeObs = new ResizeObserver(() => {
           if (activeTab !== "audio") return;
           audDrawShape();
           audRequestScope();
+          audDrawDjHistory();
         });
-        for (const id of ["audShapeWrap", "audScopeWrap"]) {
+        for (const id of ["audShapeWrap", "audScopeWrap", "djHistoryWrap"]) {
           const el = document.getElementById(id);
           if (el) audUi.resizeObs.observe(el);
         }
@@ -5402,19 +5867,23 @@
         pill.classList.toggle("is-warn", connected && !stale && rate > 0 && rate < 20);
         pill.classList.toggle("is-stale", stale);
         const label = pill.querySelector(".live-state");
-        if (label) label.textContent = !connected ? "OFFLINE" : stale ? "NO DATA" : "LIVE";
+        const status = !connected ? "OFFLINE" : stale ? "NO DATA" : "LIVE";
+        if (label && label.textContent !== status) label.textContent = status;
         const fps = pill.querySelector(".live-fps");
-        if (fps) fps.textContent = !connected ? "" : stale ? "0 FPS" : (rateText || "…");
+        const shown = !connected ? "" : stale ? "0 FPS" : (rateText || "…");
+        if (fps && fps.textContent !== shown) fps.textContent = shown;
       }
       const deskText = document.getElementById("deskTelemetryText");
       if (deskText) {
+        let message;
         if (!connected) {
-          deskText.textContent = "Offline. Reconnecting…";
+          message = "Offline. Reconnecting…";
         } else if (stale) {
-          deskText.textContent = "No telemetry for 1 s. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.";
+          message = "No telemetry for 1 s. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.";
         } else {
-          deskText.textContent = `Live ${rateText || "…"} telemetry. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.`;
+          message = `Live ${rateText || "…"} telemetry. Drag any fader to override; double-click a channel label to reset it; right-click a fader to copy another channel onto it.`;
         }
+        if (deskText.textContent !== message) deskText.textContent = message;
       }
       uiStatus.telemetryText = !connected
         ? "Offline"
@@ -5678,7 +6147,7 @@
           if (msg.aim) aimApplySnapshot(msg.aim);
           if (msg.aim_cfg) aimApplyConfig(msg.aim_cfg);
           if (msg.ml_cfg) mlSyncControls(msg.ml_cfg);
-          if (msg.auto_dj) djRender(msg.auto_dj, msg.looks, msg.dj_take);
+          if (msg.auto_dj) { djRender(msg.auto_dj, msg.looks, msg.dj_take); audDjStatus(msg.auto_dj); }
           if (msg.ml) mlRender(msg.ml);
           eqOnSnapshot();
           ioOnSnapshot();
@@ -5761,14 +6230,19 @@
             // Direct output: QLC+ is not used, so show the output instead.
             const badgeEl = document.getElementById("qlcBadge");
             if (badgeEl) {
-              badgeEl.textContent = `${OUTPUT_NAMES[state.output_backend] || state.output_backend}: Direct`;
-              badgeEl.className = "badge ok";
+              const text = `${OUTPUT_NAMES[state.output_backend] || state.output_backend}: Direct`;
+              if (badgeEl.textContent !== text) badgeEl.textContent = text;
+              if (badgeEl.className !== "badge ok") badgeEl.className = "badge ok";
             }
           } else {
             updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
           }
           nodeUiOnTelemetry(msg);
-          if (msg.auto_dj) djRender(msg.auto_dj, null, msg.dj_take);
+          if (typeof msg.health?.iir_available === "boolean" && state.iir_available !== msg.health.iir_available) {
+            state.iir_available = msg.health.iir_available;
+            syncBandModeSelect();
+          }
+          if (msg.auto_dj) { djRender(msg.auto_dj, null, msg.dj_take); audDjStatus(msg.auto_dj); }
           if (msg.ml) mlRender(msg.ml);
           engineErrorsOnTelemetry(msg.loop_errors);
           looksOnTelemetry(msg.look || null);
@@ -5807,9 +6281,9 @@
           }
           if (activeTab === "settings") {
             const deviceEl = document.getElementById("audioDeviceText");
-            if (deviceEl) deviceEl.textContent = uiStatus.audioText;
+            if (deviceEl && deviceEl.textContent !== uiStatus.audioText) deviceEl.textContent = uiStatus.audioText;
             const telemetryEl = document.getElementById("telemetryStatusDetail");
-            if (telemetryEl) telemetryEl.textContent = uiStatus.telemetryText;
+            if (telemetryEl && telemetryEl.textContent !== uiStatus.telemetryText) telemetryEl.textContent = uiStatus.telemetryText;
           }
           if (typeof msg.audio_enabled === "boolean" && msg.audio_enabled !== state.audio_enabled) {
             setAudioEnabled(msg.audio_enabled, !!state.audio_enabled, false);
@@ -6055,8 +6529,11 @@
     function updateBadge(id, ok, label) {
       const el = document.getElementById(id);
       if (!el) return;
-      el.textContent = `${label}: ${ok ? "Connected" : "Disconnected"}`;
-      el.className = `badge ${ok ? "ok" : "err"}`;
+      const text = `${label}: ${ok ? "Connected" : "Disconnected"}`;
+      const cls = `badge ${ok ? "ok" : "err"}`;
+      if (el.textContent === text && el.className === cls && (id !== "qlcBadge" || uiStatus.qlc === !!ok)) return;
+      el.textContent = text;
+      el.className = cls;
       if (id === "qlcBadge") {
         uiStatus.qlc = !!ok;
         refreshSettingsDetails();
@@ -8811,6 +9288,13 @@
           debug.marker = null;
         }
       }
+      recordStageDraw(now, drawMs);
+      maybeAutoStageQuality(now);
+    }
+
+    // Both renderers feed the same FPS and draw-time display. Each keeps
+    // its own quality controller.
+    function recordStageDraw(now, drawMs) {
       stageDrawMs = drawMs;
       stageDrawMsSum += drawMs;
       stageDrawMsN++;
@@ -8826,7 +9310,6 @@
       stageDrawTimes.push(now);
       const cutoff = now - 1400;
       while (stageDrawTimes.length > 2 && stageDrawTimes[0] < cutoff) stageDrawTimes.shift();
-      maybeAutoStageQuality(now);
     }
 
     function computeAchievedFps(now) {
@@ -9416,7 +9899,7 @@
       const tex = new T.DataTexture(data, 4, n, T.RGBAFormat, T.FloatType);
       tex.needsUpdate = true;
       return {
-        data, tex,
+        data, tex, lightRow: new Float32Array(16),
         u: {
           uRigTex: { value: tex },
           uGobo: { value: stage3dGoboTexture(T) },
@@ -9481,6 +9964,7 @@
         sh.gridKey = gridKey;
         sh.grid = g;
         sh.cellCache = new Map();
+        sh.cellIds = undefined;
         if (sh.cellTex) sh.cellTex.dispose();
         sh.cellData = new Uint8Array(g.nx * g.nz * g.ny * STAGE3D_CELL_LIGHTS);
         sh.cellTex = new T.DataTexture(sh.cellData, g.nx * g.nz, g.ny * (STAGE3D_CELL_LIGHTS / 4), T.RGBAFormat, T.UnsignedByteType);
@@ -9493,9 +9977,16 @@
       const ids = [];
       for (let i = 0; i < n; i++) {
         const l = lights[i];
-        const key = [l.o.x, l.o.y, l.o.z, l.d.x, l.d.y, l.d.z, l.k].map((v) => v.toFixed(3)).join(",");
         const had = sh.cellCache.get(l.id);
-        if (!had || had.key !== key) { sh.cellCache.set(l.id, { key, cells: stage3dLightCells(sh.grid, l) }); moved = true; }
+        // Most lights keep their pose even when the colour or camera moves.
+        if (!had || had.x !== l.o.x || had.y !== l.o.y || had.z !== l.o.z ||
+            had.dx !== l.d.x || had.dy !== l.d.y || had.dz !== l.d.z || had.k !== l.k || had.r0 !== l.r0) {
+          const key = [l.o.x, l.o.y, l.o.z, l.d.x, l.d.y, l.d.z, l.k, l.r0].map(v => v.toFixed(3)).join(",");
+          const rebuild = !had || had.key !== key;
+          sh.cellCache.set(l.id, { key, x:l.o.x, y:l.o.y, z:l.o.z, dx:l.d.x, dy:l.d.y, dz:l.d.z, k:l.k, r0:l.r0,
+            cells:rebuild ? stage3dLightCells(sh.grid, l) : had.cells });
+          if (rebuild) moved = true;
+        }
         ids.push(l.id);
       }
       const order = ids.join("|");
@@ -10630,19 +11121,29 @@
 
     // Write the lit fixtures into the shared texture the surfaces read.
     function stage3dUploadLights(lights) {
-      const { data, tex } = stage3d.shared;
+      const { data, tex, lightRow } = stage3d.shared;
+      let changed = false;
       const n = Math.min(STAGE3D_MAX_LIGHTS, lights.length);
       const k = stage3d.cfg.lamp * (stage3dReal() ? STAGE3D_FILM_GAIN : 1);
       for (let i = 0; i < n; i++) {
         const l = lights[i];
-        data.set([
+        lightRow.set([
           l.o.x, l.o.y, l.o.z, l.k,
           l.d.x, l.d.y, l.d.z, l.r0,
           l.r * l.cd * k, l.g * l.cd * k, l.b * l.cd * k, l.soft,
           l.ax.x, l.ax.y, l.ax.z, l.cell
-        ], i * 16);
+        ]);
+        // Compare at GPU precision. The camera can move while the rig stays fixed.
+        const offset = i * 16;
+        for (let j = 0; j < 16; j++) {
+          if (data[offset+j] !== lightRow[j]) {
+            data.set(lightRow, offset);
+            changed = true;
+            break;
+          }
+        }
       }
-      tex.needsUpdate = true;
+      if (changed) tex.needsUpdate = true;
       stage3dUpdateCells(lights);
     }
 
@@ -10821,7 +11322,7 @@
       const t0 = performance.now();
       stage3dRender();
       const ms = performance.now() - t0;
-      stageDrawMs = ms;
+      recordStageDraw(now, ms);
       // Slow GPU: render fewer pixels instead of freezing; recover when fast.
       const want = stage3d.wantInterval || 33;
       const gap = stage3d.prevDrawAt > 0 ? now - stage3d.prevDrawAt : 0;
@@ -15801,7 +16302,7 @@
     function chasersOnTelemetry(status) {
       chaserStatus = status && typeof status === "object" ? status : null;
       const stop = document.getElementById("chaserStopBtn");
-      if (stop) stop.disabled = !chaserStatus;
+      if (stop && stop.disabled !== !chaserStatus) stop.disabled = !chaserStatus;
       const grid = document.getElementById("chasersGrid");
       if (!grid) return;
       grid.querySelectorAll(".chaser-card").forEach((card) => {
@@ -17004,7 +17505,7 @@
       const btn = document.getElementById("btnAllWhite");
       if (!btn) return;
       const on = Array.isArray(universes) && universes.length > 0;
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      if (btn.getAttribute("aria-pressed") !== String(on)) btn.setAttribute("aria-pressed", String(on));
     }
 
     // ---- Grand Master ----
@@ -17026,8 +17527,8 @@
       const text = document.getElementById("masterLevelText");
       const box = document.getElementById("topMaster");
       if (input && Number(input.value) !== pct) input.value = String(pct);
-      if (text) text.textContent = `${pct}%`;
-      if (input) input.setAttribute("aria-valuetext", `${pct}%`);
+      if (text && text.textContent !== `${pct}%`) text.textContent = `${pct}%`;
+      if (input && input.getAttribute?.("aria-valuetext") !== `${pct}%`) input.setAttribute("aria-valuetext", `${pct}%`);
       if (box) box.classList.toggle("is-dimmed", pct < 100);
     }
 
@@ -19440,8 +19941,8 @@
       const el = document.getElementById("aimBlockers");
       if (!el) return;
       if (!blockers) {
-        el.hidden = true;
-        el.textContent = "";
+        if (!el.hidden) el.hidden = true;
+        if (el.textContent) el.textContent = "";
         return;
       }
       const names = Object.keys(blockers).map((id) => {
@@ -19775,6 +20276,8 @@
       lastDataAt: 0,
       pointerDown: false,
       hoverU: null,
+      edge: -1,          // band edge under the pointer
+      edgeDrag: null,    // bands while an edge is dragged, sent on release
       peaksOn: false,
       shape: "soft",
       resizeObserver: null,
@@ -19801,7 +20304,7 @@
     }
 
     function eqBands() {
-      const source = state.bands || {};
+      const source = eqUi.edgeDrag || state.bands || {};
       const fallback = { bass_hz: [25, 150], mid_hz: [150, 2000], high_hz: [2000, 12000] };
       const range = (raw, fb) => {
         if (!Array.isArray(raw) || raw.length < 2) return fb.slice();
@@ -19884,14 +20387,14 @@
     }
 
     function eqWanted() {
-      return activeTab === "audio" && !document.hidden && liveConnected;
+      return activeTab === "audio" && audUi.view === "react" && !document.hidden && liveConnected;
     }
 
     function eqUpdateSubscription() {
       const wanted = eqWanted();
       if (wanted === eqUi.subscribed) {
         if (wanted) eqRequestDraw();
-        else if (activeTab !== "audio" || document.hidden) eqStopLoop();
+        else if (activeTab !== "audio" || audUi.view !== "react" || document.hidden) eqStopLoop();
         return;
       }
       if (!sendMsg({ type: "set_spectrum", enabled: wanted })) return;
@@ -20053,6 +20556,16 @@
         }
       }
 
+      // Draggable band edges, brighter under the pointer.
+      audBandEdges({ bass_hz: eqBands()[0].hz, mid_hz: eqBands()[1].hz, high_hz: eqBands()[2].hz }).forEach((hz, i) => {
+        const x = Math.round(eqFreqToX(hz, cfg, plotW));
+        const hot = eqUi.edge === i;
+        ctx.fillStyle = hot ? "#f4f4f5" : "rgba(226, 232, 240, 0.3)";
+        ctx.fillRect(x - (hot ? 1 : 0), 0, hot ? 2 : 1, plotH);
+        ctx.fillStyle = hot ? "#f4f4f5" : "rgba(226, 232, 240, 0.75)";
+        ctx.fillRect(x - 3, 0, 7, 11);
+      });
+
       // Faint dB grid and right-hand labels.
       ctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
       ctx.lineWidth = 1;
@@ -20153,7 +20666,7 @@
       }
 
       // Hover read-out line; the tooltip HTML follows the pointer.
-      if (eqUi.hoverU !== null) {
+      if (eqUi.hoverU !== null && eqUi.edge < 0) {
         const x = eqUi.hoverU * plotW;
         ctx.strokeStyle = "rgba(205, 222, 232, 0.34)";
         ctx.lineWidth = 1;
@@ -20188,6 +20701,14 @@
         return;
       }
       const { cfg, plotW } = eqLayout();
+      if (eqUi.edge >= 0) {
+        const hz = audBandEdges(eqUi.edgeDrag || state.bands)[eqUi.edge];
+        eqUi.tip.textContent = `${["Bass from", "Bass to mid at", "Mid to high at", "High up to"][eqUi.edge]} ${eqFormatHz(hz)}`;
+        eqUi.tip.hidden = false;
+        eqUi.tip.style.left = `${eqClamp(x + 10, 4, Math.max(4, plotW - eqUi.tip.offsetWidth))}px`;
+        eqUi.tip.style.top = "16px";
+        return;
+      }
       const freq = cfg.minHz * Math.pow(cfg.maxHz / cfg.minHz, eqUi.hoverU);
       const values = eqUi.display.length ? eqUi.display : eqUi.smooth;
       let value = 0;
@@ -20207,13 +20728,39 @@
       eqUi.tip.style.top = `${eqClamp(y - tipH - 6, 4, Math.max(4, eqUi.h - tipH - 4))}px`;
     }
 
+    // The band edge within reach of a pixel, or -1.
+    function eqEdgeAt(x, reach) {
+      const { cfg, plotW } = eqLayout();
+      let best = -1;
+      let bestD = reach;
+      audBandEdges(state.bands).forEach((hz, i) => {
+        const d = Math.abs(eqFreqToX(hz, cfg, plotW) - x);
+        if (d <= bestD) { best = i; bestD = d; }
+      });
+      return best;
+    }
+
+    function eqEndEdgeDrag(keep) {
+      const bands = eqUi.edgeDrag;
+      eqUi.edgeDrag = null;
+      if (bands && keep && JSON.stringify(bands) !== JSON.stringify(state.bands)) audSendBands(bands);
+      eqRequestDraw();
+    }
+
     function eqHoverFromEvent(event) {
       const rect = eqUi.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const x = eqClamp(event.clientX - rect.left, 0, rect.width);
       const y = eqClamp(event.clientY - rect.top, 0, rect.height);
-      const { plotW } = eqLayout();
+      const { cfg, plotW } = eqLayout();
       eqUi.hoverU = eqClamp(x / Math.max(1, plotW), 0, 1);
+      if (eqUi.edgeDrag) {
+        const hz = cfg.minHz * Math.pow(cfg.maxHz / cfg.minHz, eqUi.hoverU);
+        eqUi.edgeDrag = audMoveEdge(eqUi.edgeDrag, eqUi.edge, hz);
+      } else {
+        eqUi.edge = eqEdgeAt(x, event.pointerType === "touch" ? 18 : 7);
+        eqUi.canvas.style.cursor = eqUi.edge >= 0 ? "ew-resize" : "";
+      }
       eqUpdateTip(x, y);
       eqRequestDraw();
     }
@@ -20293,6 +20840,8 @@
         eqUi.pointerDown = true;
         try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
         eqHoverFromEvent(event);
+        // While dragging, the bands are ours; the lights change on release.
+        if (eqUi.edge >= 0 && liveConnected) eqUi.edgeDrag = state.bands;
       });
       canvas.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" && !eqUi.pointerDown) return;
@@ -20302,8 +20851,10 @@
       canvas.addEventListener("pointerup", (event) => {
         if (!eqUi.pointerDown) return;
         eqUi.pointerDown = false;
+        eqEndEdgeDrag(true);
         if (event.pointerType === "touch") {
           eqUi.hoverU = null;
+          eqUi.edge = -1;
           eqUpdateTip(0, 0);
           eqRequestDraw();
           return;
@@ -20312,10 +20863,12 @@
       });
       canvas.addEventListener("pointercancel", () => {
         eqUi.pointerDown = false;
+        eqEndEdgeDrag(false);
       });
       canvas.addEventListener("pointerleave", () => {
         if (eqUi.pointerDown) return;
         eqUi.hoverU = null;
+        eqUi.edge = -1;
         eqUpdateTip(0, 0);
         eqRequestDraw();
       });
@@ -23022,6 +23575,11 @@
       telemetryStatusDetail: ["Telemetry", "Live levels and DMX values from the engine, about 30 times a second."],
       selDecayCurve: ["Decay curve", "Shape of the fall after a peak. Exponential feels natural, Cubic fades softly, Logarithmic holds the punch longer, Linear drops at a constant rate."],
       selBandMode: ["Band analysis", "How the sound is split into bass, mid and high. Filters react fastest. FFT is the classic method. Auto uses Filters when SciPy is installed, otherwise FFT."],
+      rngNoiseGate: ["Quiet cutoff", "Sound under this level counts as silence, and the lights fade out. Raise it when noise or a quiet intro keeps the lights moving. Lower it when soft music goes dark. Double-click to reset."],
+      audEdge0: ["Bass from", "Lowest frequency that counts as bass, in Hz. You can also drag the edge on the spectrum."],
+      audEdge1: ["Bass to mid", "Where bass ends and mid begins, in Hz. Kicks are looked for in the bass."],
+      audEdge2: ["Mid to high", "Where mid ends and high begins, in Hz."],
+      audEdge3: ["High up to", "Highest frequency that counts as high, in Hz."],
       selAudioMode: ["Brightness mode", "Gentle wash + kick lift follows the bass and jumps on kicks. Bass kick accent only stays near the base glow and flashes harder on kicks."],
       mlBeatTracker: ["Beat tracker", "ML model that follows the beat and tempo. Auto uses whichever one is installed (python setup_ml.py). Off saves CPU."],
       mlBeatSource: ["Kick from", "What triggers kick flashes. Kicks flashes on real kick drum hits only (snares and claps are filtered out). Every beat (ML) pulses on every beat the ML tracker finds, snare beats included."],

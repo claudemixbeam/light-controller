@@ -89,6 +89,17 @@ class PerRefStepTests(unittest.TestCase):
 
 
 class BandLatencyTests(unittest.TestCase):
+    def test_broken_scipy_falls_back_at_first_use(self):
+        with mock.patch.multiple(audio_bands, SCIPY_AVAILABLE=True, _butter=None, _sosfilt=None):
+            # Restore the module table before constructing the detector, which
+            # can load NumPy's native FFT extension for the first time.
+            with mock.patch.dict("sys.modules", {"scipy.signal": None}):
+                self.assertEqual(audio_bands.prepare_mode("fft"), "fft")
+                self.assertTrue(audio_bands.SCIPY_AVAILABLE)
+                self.assertEqual(audio_bands.prepare_mode("auto"), "fft")
+            self.assertFalse(audio_bands.SCIPY_AVAILABLE)
+            self.assertEqual(audio_bands.KickDetector(48000).mode, "fft")
+
     OFFSETS = [0.30 + i * 0.0007 for i in range(30)]
 
     def mean_ms(self, mode: str, hop: int) -> float:

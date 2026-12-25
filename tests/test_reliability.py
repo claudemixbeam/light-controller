@@ -98,6 +98,19 @@ class LoopSurvivesErrorsTests(unittest.TestCase):
         self.assertEqual(app.LOOP_ERRORS["DMX"]["count"], 1)
         self.assertIn("boom", app.loop_errors_payload()["DMX"]["last"])
 
+    def test_overdue_frame_yields_to_other_tasks(self):
+        async def run():
+            # Force an overrun, but bound the loop even if the yield regresses.
+            with mock.patch.object(app, "DMX_FRAME_SEC", -1), \
+                    mock.patch.object(app, "build_engine_updates",
+                                      side_effect=[[], asyncio.CancelledError()]) as build:
+                task = asyncio.create_task(app.dmx_loop())
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                self.assertEqual(build.call_count, 1)
+        asyncio.run(run())
+
     def test_error_log_is_throttled(self):
         with mock.patch("builtins.print") as printed, \
                 mock.patch("traceback.print_exception"):

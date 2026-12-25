@@ -48,6 +48,7 @@ def capture(state: Any, now: float) -> dict[str, Any]:
         "white": sorted(state.white_universes),
         "desk": sorted([u, ch, value] for (u, ch), value in state.manual_channels.items()),
         "sliders": {name: getattr(state, name) for name in SLIDERS},
+        "bands": {name: list(getattr(state, name)) for name in ("bass_hz", "mid_hz", "high_hz")},
         "limits": state.output_limits.settings,
         "tap": state.tap.bpm if state.tap.active else None,
         "aim": state.aim.snapshot(),
@@ -98,6 +99,9 @@ def apply(state: Any, data: dict[str, Any], now: float, away_sec: float, replay:
             if name in SLIDERS and _same(value, getattr(state, name)):
                 setattr(state, name, value)
 
+    def bands() -> None:
+        state.set_bands(data["bands"])
+
     def limits() -> None:
         state.output_limits = production.OutputLimits(data["limits"], state.fixtures)
 
@@ -139,7 +143,7 @@ def apply(state: Any, data: dict[str, Any], now: float, away_sec: float, replay:
             if state.timeline_player.state == "playing":
                 done.append(f"Timeline {entry['name']}")
 
-    parts = [audio, master, white, sliders, limits, desk, tap]
+    parts = [audio, master, white, sliders, bands, limits, desk, tap]
     if replay:
         parts += [aiming, look, chaser, show]
     for part in parts:

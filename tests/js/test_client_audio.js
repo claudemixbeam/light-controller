@@ -91,10 +91,54 @@ check("more kick lift = higher peaks", range({ ...balanced, kick_boost: 0.8 }).h
 check("longer decay = higher floor", range({ ...balanced, decay: 0.97 }).lo > r0.lo);
 check("higher base glow = higher floor", range({ ...balanced, min_brightness: 0.5 }).lo > r0.lo);
 
+// Input level, quiet cutoff, hit counts, band edges, tempo, song sections.
+// eslint-disable-next-line no-new-func
+const tab = new Function(
+  ["audDb", "audFromDb", "audHitDelta", "audBandEdges", "audMoveEdge", "audTempo", "audDjRuns"].map(extractFunction).join("\n") +
+  "\nreturn { audDb, audFromDb, audHitDelta, audBandEdges, audMoveEdge, audTempo, audDjRuns };"
+)();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const close = (a, b) => Math.abs(a - b) < 1e-6;
+check("level to dB", close(tab.audDb(0.1), -20) && tab.audDb(0) === -72 && tab.audDb(null) === -72 && tab.audDb(3) === 0);
+check("dB round trip", close(tab.audFromDb(tab.audDb(0.004)), 0.004));
+check("new hits are counted", same(tab.audHitDelta([4, 2], [5, 2]), [1, 0]));
+check("first message draws nothing", same(tab.audHitDelta(null, [900, 40]), [0, 0]));
+check("engine restart draws nothing", same(tab.audHitDelta([900, 40], [0, 0]), [0, 0]));
+check("an older engine sends no hits", same(tab.audHitDelta([4, 2], undefined), [0, 0]));
+check("a long gap is capped", same(tab.audHitDelta([0, 0], [50, 0]), [3, 0]));
+
+const bands = { bass_hz: [25, 150], mid_hz: [150, 2000], high_hz: [2000, 12000] };
+check("four edges", same(tab.audBandEdges(bands), [25, 150, 2000, 12000]));
+check("a middle edge moves both bands", same(tab.audMoveEdge(bands, 1, 120),
+  { bass_hz: [25, 120], mid_hz: [120, 2000], high_hz: [2000, 12000] }));
+check("the original is not changed", bands.bass_hz[1] === 150);
+for (let i = 0; i < 4; i++) {
+  for (const hz of [-5, 1, 26, 149, 151, 1999, 2600, 99999]) {
+    const m = tab.audMoveEdge(bands, i, hz);
+    check(`edge ${i} at ${hz} Hz stays usable`,
+      [m.bass_hz, m.mid_hz, m.high_hz].every(([lo, hi]) => lo >= 20 && hi <= 20000 && hi >= lo * 1.25));
+  }
+}
+const gap = { bass_hz: [30, 100], mid_hz: [300, 2000], high_hz: [3000, 9000] };
+check("dragging closes a gap", same(tab.audMoveEdge(gap, 1, 200).mid_hz, [200, 2000]));
+
+const tempo = (tap_bpm, bpm, beat_lock, ml) => tab.audTempo({ tap_bpm, bpm, beat_lock }, ml);
+check("tapped tempo wins", same(tempo(99.6, 120, "locked", 121), { bpm: 99.6, lock: "tap", text: "Tapped" }));
+check("then the locked clock", tempo(null, 120, "locked", 121).text === "Locked");
+check("then the ML estimate", tempo(null, null, "", 121).bpm === 121);
+check("else no tempo", tempo(null, null, "", null).bpm === null);
+
+check("sections merge into blocks", same(
+  tab.audDjRuns([[0, "Verse"], [250, "Verse"], [500, "Drop"], [750, "Drop"]].map(([t, section]) => ({ t, section }))),
+  [{ section: "Verse", from: 0, to: 500 }, { section: "Drop", from: 500, to: 750 }]));
+check("a pause splits a block", tab.audDjRuns([{ t: 0, section: "Verse" }, { t: 9000, section: "Verse" }]).length === 2);
+
 // Every control the server config uses is still on the page.
 for (const id of ["rngAttack", "rngDecay", "rngPeakHold", "selDecayCurve", "selAudioMode", "rngMinGlow",
   "rngMaxBright", "rngBeatDecay", "rngKickLift", "rngSens", "mlScenes", "mlBeatTracker", "mlBeatSource",
-  "mlClassifier", "eqCanvas", "eqPeaks", "audScope", "audShape", "envelopePresets"]) {
+  "mlClassifier", "eqCanvas", "eqPeaks", "audScope", "audShape", "envelopePresets",
+  "rngLightDelay", "selBandMode", "chkBeatWave", "selBeatWave", "rngBeatWaveMs", "tapBtn", "tapBpm", "tapClear",
+  "rngNoiseGate", "audHits", "audEdge0", "audEdge3", "djHistory"]) {
   check(`#${id} present`, html.includes(`id="${id}"`));
 }
 

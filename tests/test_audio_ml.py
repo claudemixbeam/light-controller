@@ -131,6 +131,14 @@ class ResamplerTests(unittest.TestCase):
 
 
 class AudioTapTests(unittest.TestCase):
+    def test_skip_repeated_window_per_worker(self):
+        tap = audio_ml.AudioTap(seconds=1)
+        tap.write(np.ones(32), 1000, 2.)
+        self.assertEqual(tap.latest(1, previous_end=2.)[0].size, 0)
+        self.assertEqual(tap.latest(1)[0].size, 32)
+        tap.write(np.ones(32), 1000, 2.032)
+        self.assertEqual(tap.latest(1, previous_end=2.)[0].size, 64)
+
     def test_read_since_and_latest(self):
         tap = audio_ml.AudioTap(seconds=1.0)
         tap.write(np.arange(100, dtype=np.float32), 1000, 5.0)

@@ -15,6 +15,17 @@ import run
 
 
 class WindowFlagTests(unittest.TestCase):
+    def test_servers_start_before_loading_window_backend(self):
+        children = run.build_children([], window=True)
+        calls = []
+        with mock.patch.object(run, "ports_in_use", return_value=[]), \
+                mock.patch.object(run, "build_children", return_value=children), \
+                mock.patch.object(run.Child, "start", lambda child: calls.append(child.name)), \
+                mock.patch.object(run, "load_webview", side_effect=lambda: (calls.append("gui"), "")), \
+                mock.patch.object(run, "run_window"):
+            run.main(["--window"])
+        self.assertEqual(calls, ["engine", "web", "gui"])
+
     def test_flag_is_removed_before_engine_args(self):
         args, window = run.split_window_flag(["--window", "-v", "DEBUG"])
         self.assertTrue(window)

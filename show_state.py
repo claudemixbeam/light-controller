@@ -55,6 +55,8 @@ def capture(state: Any, now: float) -> dict[str, Any]:
         "look": state.look_player.memory(now),
         "chaser": state.chaser_player.memory(),
         "timeline": {"show": state.timeline_name, **state.timeline_player.memory(now)},
+        # Only to turn them off again: a search does not go on by itself.
+        "finder": state.finder.lit_channels(),
     }
 
 
@@ -143,7 +145,10 @@ def apply(state: Any, data: dict[str, Any], now: float, away_sec: float, replay:
             if state.timeline_player.state == "playing":
                 done.append(f"Timeline {entry['name']}")
 
-    parts = [audio, master, white, sliders, bands, limits, desk, tap]
+    def finder() -> None:
+        state.finder.darken(data.get("finder", []), now)
+
+    parts = [finder, audio, master, white, sliders, bands, limits, desk, tap]
     if replay:
         parts += [aiming, look, chaser, show]
     for part in parts:

@@ -1100,7 +1100,7 @@
       border-radius: var(--radius);
       scrollbar-width: thin;
     }
-    /* Stage side panel: Rig / Light / Test sub-tabs */
+    /* Stage side panel: Rig / Light / Find / Test sub-tabs */
     .side-tabs { position: sticky; top: 0; z-index: 2; padding: 0 4px; }
     .side-tabs .subtab .muted { margin-left: 4px; font-weight: 500; }
     .side-pane[hidden] { display: none !important; }
@@ -1192,6 +1192,22 @@
 
     .color-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
     .color-presets button { padding: 4px 2px; font-size: 11px; min-height: 28px; }
+    /* Find lights (Stage > Find) */
+    .finder { padding: 10px; }
+    .finder #finderBody { display: flex; flex-direction: column; gap: 10px; font-size: 12px; line-height: 1.5; }
+    .finder h2, .finder p { margin: 0; }
+    .finder .finder-ask { font-size: 14px; font-weight: 600; }
+    .finder .finder-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .finder .finder-row button { flex: 1 1 80px; min-height: 32px; }
+    .finder .finder-yes-no button { min-height: 48px; font-size: 14px; }
+    .finder .finder-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    .finder .finder-kinds button { min-height: 34px; padding: 2px 4px; font-size: 11.5px; }
+    .finder .finder-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .finder .finder-chips button { min-height: 26px; padding: 2px 7px; font-size: 11px; }
+    .finder .finder-error { color: var(--rose); }
+    .finder input[type="range"] { width: 100%; }
+    .stage-wrap.finder-placing canvas { cursor: crosshair !important; }
+
     .aim-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); }
     .aim-setup input { width: 62px; }
     .aim-setup select { flex: 1 1 150px; min-width: 0; font-size: 11px; }
@@ -3369,6 +3385,7 @@
             <nav id="stageSideTabs" class="subtabbar side-tabs" role="tablist" aria-label="Stage panel">
               <button id="sideTabBtn-rig" class="subtab is-active" role="tab" aria-selected="true" aria-controls="sidePane-rig" data-side-tab="rig" onclick="setStageSideTab('rig')">Rig <span id="rigCount" class="muted mono">0</span></button>
               <button id="sideTabBtn-light" class="subtab" role="tab" aria-selected="false" aria-controls="sidePane-light" data-side-tab="light" onclick="setStageSideTab('light')">Light</button>
+              <button id="sideTabBtn-find" class="subtab" role="tab" aria-selected="false" aria-controls="sidePane-find" data-side-tab="find" onclick="setStageSideTab('find')" title="Find a light's address and what its channels do">Find</button>
               <button id="sideTabBtn-test" class="subtab" role="tab" aria-selected="false" aria-controls="sidePane-test" data-side-tab="test" onclick="setStageSideTab('test')">Test</button>
             </nav>
             <div id="sidePane-rig" class="side-pane" role="tabpanel" data-side-pane="rig">
@@ -3387,6 +3404,9 @@
               <div id="fixtureInspectorFields"></div>
             </section>
 
+            </div>
+            <div id="sidePane-find" class="side-pane finder" role="tabpanel" data-side-pane="find" hidden>
+              <div id="finderBody" aria-live="polite"></div>
             </div>
             <div id="sidePane-test" class="side-pane" role="tabpanel" data-side-pane="test" hidden>
             <section id="testerSection" class="tester-section" aria-labelledby="testerTitle">
@@ -6100,6 +6120,14 @@
           chasersOnResult(msg);
           return;
         }
+        if (msg.type === "finder") {
+          finderOnStatus(msg.finder);
+          return;
+        }
+        if (msg.type === "finder_error") {
+          finderOnError(msg.error);
+          return;
+        }
         if (msg.type === "timeline") {
           tlOnPayload(msg);
           return;
@@ -6171,6 +6199,7 @@
           if ((!selectedFixtureId || !state.fixtures.some(f => f.id === selectedFixtureId)) && state.fixtures.length > 0) {
             selectedFixtureId = state.fixtures[0].id;
           }
+          finderOnStatus(msg.finder);
           looksRender();
           chasersRender();
           tlOnPayload(msg.timeline);
@@ -6248,6 +6277,7 @@
           looksOnTelemetry(msg.look || null);
           chasersOnTelemetry(msg.chaser || null);
           tlOnStatus(msg.timeline);
+          finderOnStatus(msg.finder);
           showTelemetry(msg);
           // Live Aim target for the Stage view (pop-outs included). The
           // server omits the key while Aim is off.
@@ -7881,6 +7911,7 @@
       for (const pane of document.querySelectorAll("#stageSide [data-side-pane]")) {
         pane.hidden = pane.dataset.sidePane !== tab;
       }
+      finderRender();
       if (tab === "rig") {
         const row = document.querySelector(`#trussStrip .rig-row.selected`);
         if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
@@ -11798,6 +11829,11 @@
         stage3d.down = null;
         canvas.style.cursor = "";
         if (!d || d.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+        if (finderPlacing()) {
+          const spot = finderRoomSpot(stage3dRay(e, canvas).ray);
+          if (spot) finderPlace(spot.truss, spot.x);
+          return;
+        }
         // A click (not a drag): pick a light, or clear the selection.
         const fx = stage3dFixtureAt(e, canvas);
         if (fx) { selectFixture(fx); requestStageDraw(); } else if (!stage3d.point) deselectFixture();
@@ -13879,6 +13915,7 @@
     // Pointer events while picking a point or in the plan editor. Return
     // true when handled, so the live view's own drag stays out of it.
     function stageEditPointerDown(e, canvas) {
+      if (finderStageClick(e)) return true;
       if (stageEdit.pick) {
         if (e.button !== 0) return true;
         seCommitPick(sePointerUv(e), e.shiftKey);
@@ -14092,6 +14129,226 @@
       seCommitRig();
     }
     // --- end STAGE-EDITOR ---
+
+    // --- FINDER-START: Find lights (engine: finder.py) ---
+    // The engine asks one question at a time and sends its status; every
+    // answer carries that question's seq, so a double tap is ignored.
+    const FINDER_KINDS = [
+      ["dimmer", "Dimmer"], ["shutter", "Shutter"], ["strobe", "Strobe"],
+      ["r", "Red"], ["g", "Green"], ["b", "Blue"],
+      ["w", "White"], ["colour", "Colour wheel"], ["gobo", "Gobo"],
+      ["pan", "Pan"], ["pan_fine", "Pan fine"], ["other", "Other"],
+      ["tilt", "Tilt"], ["tilt_fine", "Tilt fine"], ["nothing", "Nothing"]
+    ];
+    // Yes/No waits this long: the light of the question before is still fading
+    // out (finder.py FADE_SEC), and would be answered for this one.
+    const FINDER_SETTLE_MS = 800;
+    const finderUi = { st: { phase: "off", seq: 0 }, error: "", drawn: "", placed: -1, universe: 0, block: 128, avoid: "", name: "" };
+
+    function finderAct(action, extra = {}) {
+      finderUi.error = "";
+      if (!sendMsg({ type: "finder", action, seq: finderUi.st.seq, ...extra })) {
+        finderUi.error = "Not connected to the engine.";
+        finderRender();
+      }
+    }
+
+    function finderStart() {
+      finderUi.universe = Number(document.getElementById("finderUniverse").value);
+      finderUi.block = Number(document.getElementById("finderBlock").value);
+      finderUi.avoid = document.getElementById("finderAvoid").value;
+      finderAct("start", { universe: finderUi.universe, block: finderUi.block, avoid: finderUi.avoid });
+    }
+
+    function finderSave() {
+      finderUi.name = document.getElementById("finderName").value.trim();
+      finderAct("save", {
+        name: finderUi.name,
+        first: Number(document.getElementById("finderFirst").value),
+        width: Number(document.getElementById("finderWidth").value)
+      });
+    }
+
+    function finderByHand(value) {
+      const label = document.getElementById("finderValue");
+      if (label) label.textContent = value === null ? "moving" : value;
+      finderAct("value", { value });
+    }
+
+    function finderOnStatus(st) {
+      if (!st) return;
+      if (st.seq !== finderUi.st.seq) finderUi.error = "";
+      finderUi.st = st;
+      finderRender();
+    }
+
+    function finderOnError(text) {
+      finderUi.error = String(text || "That did not work.");
+      finderRender();
+    }
+
+    function finderPlacing() {
+      const pane = document.getElementById("sidePane-find");
+      return finderUi.st.phase === "place" && !!pane && !pane.hidden;
+    }
+
+    // Hang the light that is lit now on a bar, x 0-1 across the stage.
+    function finderPlace(truss, x) {
+      const st = finderUi.st;
+      if (!truss || !finderPlacing() || finderUi.placed === st.seq) return;
+      finderUi.placed = st.seq;
+      sePushUndo();
+      const fx = {
+        id: `fx_${Date.now()}`,
+        label: `${finderUi.name || "Light"} ${st.found + 1}`,
+        universe: st.universe, start_addr: st.start, mode: st.type,
+        truss_id: truss.id, x: Number(aimClamp(x, 0.06, 0.94).toFixed(3)), y: truss.y,
+        audio_sync: true
+      };
+      state.fixtures.push(fx);
+      selectedFixtureId = fx.id;
+      selectedTrussId = truss.id;
+      syncTesterFromFixture(fx);
+      seCommitRig();
+      finderAct("placed");
+    }
+
+    function finderPlaceOnBar() {
+      const truss = state.trusses.find((t) => t.id === selectedTrussId) || state.trusses[0];
+      const count = state.fixtures.filter((f) => f.truss_id === truss.id).length;
+      finderPlace(truss, 0.16 + (count * 0.17) % 0.76);
+    }
+
+    // A click on the stage: which bar, and how far along it.
+    function finderStageClick(e) {
+      if (!finderPlacing()) return false;
+      const p = seVirtualPoint(e);
+      if (e.button !== 0 || !p) return true;
+      if (stageEdit.on) {
+        if (!stageEdit.view) return true;
+        const m = seFromScreen(stageEdit.view, p.x, p.y);
+        finderPlace(seNearestBar(m.zm), seMToUv(m.xm, m.zm).u);
+        return true;
+      }
+      const truss = state.trusses.reduce((best, t) => (
+        !best || Math.abs(t.y * STAGE_VH - p.y) < Math.abs(best.y * STAGE_VH - p.y) ? t : best), null);
+      finderPlace(truss, stageToScale() ? stageBarU(truss, p.x, stageView.vw) : p.x / stageView.vw);
+      return true;
+    }
+
+    // The 3D view: the spot on a bar that looks closest to the pointer. The
+    // floor or wall behind it would give another bar.
+    function finderRoomSpot(ray) {
+      const o = ray.origin;
+      const d = ray.direction;
+      let best = null;
+      for (const truss of state.trusses) {
+        const on = state.fixtures.filter((f) => f.truss_id === truss.id);
+        const y = 0.4 + (on.length ? Math.max(...on.map(aimHeadHeight)) : aimInheritedHeight({ truss_id: truss.id }));
+        for (let i = 6; i <= 94; i++) {
+          const p = stage3dPoint(i / 100, aimTrussPlanV(truss), y);
+          const v = [p.x - o.x, p.y - o.y, p.z - o.z];
+          const along = v[0] * d.x + v[1] * d.y + v[2] * d.z;
+          if (along <= 0) continue;
+          const off = Math.hypot(v[0] - d.x * along, v[1] - d.y * along, v[2] - d.z * along) / along;
+          if (!best || off < best.off) best = { off, truss, x: i / 100 };
+        }
+      }
+      return best;
+    }
+
+    function finderChips(st) {
+      if (!st.channels.length) return "";
+      const names = Object.fromEntries(FINDER_KINDS);
+      return `<div class="finder-chips" role="group" aria-label="Channels so far, tap one to change it">${st.channels.map(([ch, kind, hold]) =>
+        `<button onclick="finderAct('pick', { channel: ${Number(ch)} })" title="Try channel ${Number(ch)} again"${ch === st.channel ? ' class="active"' : ""}>${Number(ch)} ${escapeHtml(names[kind])}${hold === null ? "" : ` at ${Number(hold)}`}</button>`).join("")}</div>`;
+    }
+
+    function finderHtml(st) {
+      const stop = `<button onclick="finderAct('stop')">Stop</button>`;
+      const back = `<button onclick="finderAct('back')" ${st.back ? "" : "disabled"}>Back</button>`;
+      const again = `<button onclick="finderAct('again')">Show again</button>`;
+      const yesNo = `<div class="finder-row finder-yes-no"><button class="primary" disabled onclick="finderAct('answer', { yes: true })">Yes</button><button disabled onclick="finderAct('answer', { yes: false })">No</button></div>`;
+      const run = (from, to) => from === to ? `channel ${from}` : `channels ${from} to ${to}`;
+      if (st.phase === "off") {
+        const universe = finderUi.universe || currentUniverse;
+        const option = (value, label, on) => `<option value="${value}"${on ? " selected" : ""}>${label}</option>`;
+        return `<h2>Find lights</h2>
+          <p>For a light with an unknown address or no manual. The app brings channels up, you say what you see. It works out the address and what each channel does.</p>
+          <div class="field-grid">
+            <div class="field"><label for="finderUniverse">Universe</label><select id="finderUniverse">${[1, 2, 3, 4].map((u) => option(u, u, u === universe)).join("")}</select></div>
+            <div class="field"><label for="finderBlock">Channels at a time</label><select id="finderBlock">${[[32, "32"], [64, "64"], [128, "128"], [512, "All (quickest)"]].map(([v, l]) => option(v, l, v === finderUi.block)).join("")}</select></div>
+            <div class="field full"><label for="finderAvoid">Never touch (channels, such as 17, 200-216)</label><input id="finderAvoid" type="text" value="${escapeHtml(finderUi.avoid)}" autocomplete="off" /></div>
+          </div>
+          <p class="hint">Lights may flash, move or go to full, and an unknown reset or lamp channel can restart a light or switch its lamp off. Keep people clear, and list relays and anything else that must not switch under Never touch. Patched lights are left alone.</p>
+          <div class="finder-row"><button class="primary" onclick="finderStart()">Start</button></div>`;
+      }
+      const head = `<h2>Find lights <span class="muted">U${Number(st.universe)}</span></h2>`;
+      if (st.phase === "search") {
+        return `${head}<p class="finder-ask">Did ${st.step === "block" ? "anything" : "a light"} light up?</p>
+          <p class="muted">Up now: ${run(st.up[0], st.up[1])}.${st.step === "block" ? "" : ` About ${Number(st.left)} more question${st.left === 1 ? "" : "s"}.`}</p>
+          ${yesNo}<div class="finder-row">${again}${back}${stop}</div>`;
+      }
+      if (st.phase === "identify") {
+        return `${head}<p class="finder-ask">Channel ${Number(st.channel)} is moving. What changes?</p>
+          <p class="muted">Pick a colour whether it appears or fades. Light goes out and comes back: Dimmer if it fades, Shutter if it cuts.</p>
+          <div class="finder-kinds">${FINDER_KINDS.map(([key, label]) => `<button onclick="finderAct('kind', { kind: '${key}' })">${label}</button>`).join("")}</div>
+          <div class="field"><label for="finderHand">Move it by hand: <span id="finderValue">${st.value === null ? "moving" : Number(st.value)}</span></label>
+            <input id="finderHand" type="range" min="0" max="255" value="${Number(st.value) || 0}" oninput="finderByHand(Number(this.value))" /></div>
+          <p class="hint">For Shutter, Strobe, wheels and Other, the light keeps the value you leave the slider at.</p>
+          <div class="finder-row"><button onclick="finderAct('last')">Another light, or no more channels</button></div>
+          ${finderChips(st)}<div class="finder-row">${again}${back}${stop}</div>`;
+      }
+      if (st.phase === "review") {
+        return `${head}<p class="finder-ask">Found a light at ${Number(st.first)}.</p>
+          <p class="muted">Tap a channel to change it. If the light shows its channel count on its display, enter that number.</p>
+          ${finderChips(st)}
+          <div class="field-grid">
+            <div class="field full"><label for="finderName">Name this type of light</label><input id="finderName" type="text" maxlength="40" value="${escapeHtml(finderUi.name)}" placeholder="Such as Stage par" autocomplete="off" /></div>
+            <div class="field"><label for="finderFirst">First channel</label><input id="finderFirst" type="number" min="1" max="512" value="${Number(st.first)}" /></div>
+            <div class="field"><label for="finderWidth">Channels</label><input id="finderWidth" type="number" min="1" max="512" value="${Number(st.width)}" /></div>
+          </div>
+          <div class="finder-row"><button class="primary" onclick="finderSave()">Save type and place it</button></div>
+          <div class="finder-row"><button onclick="finderAct('skip')">Skip this light</button>${back}${stop}</div>`;
+      }
+      if (st.phase === "place") {
+        return `${head}<p class="finder-ask">Click where the lit light hangs on the stage.</p>
+          <p class="muted">Address ${Number(st.start)}, ${Number(st.width)} channels. You can drag it later.</p>
+          <div class="finder-row"><button onclick="finderPlaceOnBar()">Put it on the selected bar</button></div>
+          <div class="finder-row"><button onclick="finderAct('finish')">Do not add it</button>${stop}</div>`;
+      }
+      if (st.phase === "repeat") {
+        return `${head}<p class="finder-ask">Did one more light like the last one come on?</p>
+          <p class="muted">Trying address ${Number(st.start)}. Say No if it looks different or nothing came on.</p>
+          ${yesNo}<div class="finder-row"><button onclick="finderAct('finish')">No more of these</button>${again}${back}${stop}</div>`;
+      }
+      return `${head}<p class="finder-ask">${st.found ? `Added ${Number(st.found)} light${st.found === 1 ? "" : "s"}.` : "No more lights found."}</p>
+        <p class="muted">${st.found ? "Press Save next to Layout to keep them in the rig." : "Check power, cables and that the universe is right. Some lights need two channels far apart: try All channels at a time."}</p>
+        <div class="finder-row"><button class="primary" onclick="finderAct('next')">Look for another kind</button>${stop.replace("Stop", "Finish")}</div>`;
+    }
+
+    // Drawn again only for a new question, so typing and dragging are kept.
+    function finderRender() {
+      const body = document.getElementById("finderBody");
+      if (!body) return;
+      const st = finderUi.st;
+      document.getElementById("stageWrap")?.classList.toggle("finder-placing", finderPlacing());
+      const key = JSON.stringify([st.phase, st.seq, st.note, finderUi.error]);
+      if (key === finderUi.drawn) return;
+      const typed = {};
+      const sameStep = finderUi.drawn && JSON.parse(finderUi.drawn)[0] === st.phase && ["off", "review"].includes(st.phase);
+      if (sameStep) for (const el of body.querySelectorAll("input[id], select[id]")) typed[el.id] = el.value;
+      finderUi.drawn = key;
+      const note = finderUi.error || st.note;
+      body.innerHTML = `${note ? `<p class="${finderUi.error ? "finder-error" : "muted"}" role="alert">${escapeHtml(note)}</p>` : ""}${finderHtml(st)}`;
+      for (const [id, value] of Object.entries(typed)) {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+      }
+      const answers = body.querySelectorAll(".finder-yes-no button");
+      setTimeout(() => { for (const el of answers) el.disabled = false; }, FINDER_SETTLE_MS);
+    }
+    // --- FINDER-END ---
 
     // --- Manual Fixture Tester ---
     function onTesterModeChange() {

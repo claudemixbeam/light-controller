@@ -159,6 +159,7 @@ All runtime data lives in `config/`:
 | `config/presets.json` | Saved looks |
 | `config/looks.json`, `config/chasers.json` | Built-in Looks and Chasers (created on first save, git-ignored) |
 | `config/timelines.json` | Timeline shows (created on first edit, git-ignored) |
+| `config/light_types.json` | Light types made with Find lights (created on first save, git-ignored) |
 | `config/nodes.json` | Saved node graph (written by the app when you edit the Node tab) |
 
 Fixture modes: `RGB` (3 ch), `DRGBW` (5 ch), `MOVING` (7 ch), `DIMMER` (1 ch on a
@@ -172,6 +173,28 @@ engine drives dimmer, red/green/blue/white and pan/tilt (+ fine) channels and
 holds every other channel at the file's ON value (shutter open, wheels home,
 lamp and reset idle). Drop another `.R20` in that folder and restart the engine
 to add a mode.
+
+### Find lights
+
+For a light with an unknown address or no manual, open **Stage > Find**. DMX
+only goes one way, so the app cannot see the light: it brings channels up and
+you say what you see.
+
+1. **Find**: answer Yes or No until the light's channels are found.
+2. **Identify**: one channel moves at a time; tap what it does (Dimmer, Red,
+   Pan, Shutter...). Tap a channel later to correct it.
+3. **Place**: name the type, then click where the light hangs. The type is
+   added to the fixture modes.
+4. **Repeat**: the app tries the next addresses for lights of the same type.
+
+Press **Save** next to Layout afterwards to keep the lights in the rig. Before
+starting, turn Audio Reactive off and stop any Look, chaser or timeline. Patched
+lights, protected channels and channels raised on the Desk are left alone.
+
+Unknown lights may flash, move or go to full, and a reset or lamp channel
+cannot be recognised beforehand. Keep people clear, and list relays and
+anything else that must not switch under **Never touch**. Stop, Blackout,
+closing the page or ten minutes without an answer turns the channels off.
 
 ## Timeline
 
@@ -616,6 +639,7 @@ light-controller/
 ├── webstatic.py        Static UI file serving shared by app.py and web.py
 ├── aim.py              Moving-head aiming maths
 ├── nodegraph.py        Node graph engine
+├── finder.py           Find lights: address and channels of an unknown light, by questions
 ├── spectrum.py         Audio spectrum analysis
 ├── audio_ml.py         Optional ML beat tracking, sound tagging and auto scenes
 ├── audio_bands.py      Low-latency bass/mid/high analysis and the Light delay line

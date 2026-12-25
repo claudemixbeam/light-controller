@@ -116,6 +116,9 @@ def library(name, value):
         unchanged(value, looks.to_json(looks.normalize_looks(value)), name)
     elif name == "chasers.json":
         unchanged(value, chasers.to_json(chasers.normalize_chasers(value)), name)
+    elif name == "light_types.json":
+        types = fixture_profiles.normalize_types(value)
+        unchanged(value, fixture_profiles.types_to_json(types), name)
     elif name == "timelines.json":
         require(value.get("shows") and value.get("current"), "timeline selection")
         shows, current = timeline.normalize_file(value)

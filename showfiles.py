@@ -8,7 +8,7 @@ import tempfile
 import time
 import show_validation
 
-FILES = ("config.json", "presets.json", "nodes.json", "looks.json", "chasers.json", "timelines.json")
+FILES = ("config.json", "presets.json", "nodes.json", "looks.json", "chasers.json", "timelines.json", "light_types.json")
 ROOT = Path(__file__).resolve().parent / "config"
 
 
@@ -59,7 +59,7 @@ def import_show(root, source):
     if data.get("light_controller") != 1 or not isinstance(files, dict) or not files:
         raise ValueError("Invalid show")
     for name, value in files.items():
-        if name not in FILES or not isinstance(value, list if name in ("looks.json", "chasers.json") else dict):
+        if name not in FILES or not isinstance(value, list if name in ("looks.json", "chasers.json", "light_types.json") else dict):
             raise ValueError(f"Invalid file: {name}")
         show_validation.library(name, value)
     if "config.json" in files:

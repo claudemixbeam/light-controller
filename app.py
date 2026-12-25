@@ -38,6 +38,7 @@ import showfiles
 import show_state
 import smart
 import show_validation
+import finder
 import fixture_profiles
 import looks
 import ml_process
@@ -80,6 +81,8 @@ LOOKS_FILE = CONFIG_DIR / "looks.json"
 CHASERS_FILE = CONFIG_DIR / "chasers.json"
 # Timeline shows (timeline.py). Created on the first edit.
 TIMELINES_FILE = CONFIG_DIR / "timelines.json"
+# Light types made by Find lights (finder.py). Created on the first save.
+LIGHT_TYPES_FILE = CONFIG_DIR / "light_types.json"
 NODES_FILE = CONFIG_DIR / "nodes.json"
 # Real fixture personalities (Avolites .R20, as used by the hall's KingKong desk).
 FIXTURES_DIR = CONFIG_DIR / "fixtures"
@@ -603,6 +606,21 @@ def load_presets_from_disk(
     }
     write_json_atomic(PRESETS_FILE, default_presets)
     return default_presets
+
+
+def load_light_types() -> None:
+    """Register the types Find lights saved (before the fixtures use them)."""
+    if not LIGHT_TYPES_FILE.exists():
+        return
+    try:
+        saved = fixture_profiles.normalize_types(json.loads(LIGHT_TYPES_FILE.read_text(encoding="utf-8")))
+    except Exception as exc:
+        print(f"[Fixtures] Failed to read {LIGHT_TYPES_FILE}: {exc}")
+        # The next save would replace them: keep the file instead.
+        set_aside_unreadable(LIGHT_TYPES_FILE, exc)
+        return
+    for warning in fixture_profiles.register_found(saved):
+        print(f"[Fixtures] {warning}")
 
 
 def load_looks_from_disk() -> list[dict[str, Any]]:
@@ -1426,6 +1444,9 @@ class RigState:
         # Test wave button: one hand-fired wave, and the channels it lit.
         self.test_wave = beatwave.TestWave()
         self.test_wave_lit: set[int] = set()
+        # Find lights: the search, and the page that started it.
+        self.finder = finder.Finder()
+        self.finder_owner: Any = None
         self.active_preset: str = next(iter(self.presets.keys()))
 
         self.nodes = nodegraph.NodeRuntime(
@@ -1784,6 +1805,7 @@ class RigState:
             self.config_error = None
 
 
+load_light_types()
 state = RigState()
 # Worker threads start in lifespan; until then (and in tests) it is inert.
 state.nodes.write = save_json
@@ -3787,6 +3809,37 @@ def apply_manual_channels(
 # Protected channels: channels the app must never drive
 # ---------------------------------------------------------------------------
 
+def finder_blocker() -> str:
+    """Why Find lights cannot run now ("" when it can)."""
+    if state.audio_enabled:
+        return "Turn Audio Reactive off first (top bar)."
+    if state.chaser_player.chaser is not None:
+        return "Stop the chaser first."
+    if state.timeline_player.outputting():
+        return "Stop the timeline first."
+    if state.look_player.name is not None:
+        return "Release the Look first."
+    if state.white_universes:
+        return "Turn All White off first."
+    if state.aim.mode != "off":
+        return "Turn Aim off first."
+    return ""
+
+
+def finder_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
+    """Lay the channels Find lights is trying over the frame. They belong to
+    no patched light, so the Grand Master and All White do not reach them."""
+    if state.finder.active:
+        blocker = finder_blocker()
+        if blocker:
+            state.finder.stop(f"Stopped because a show started. {blocker}")
+    values = state.finder.frame(now)
+    if values:
+        mine = {ch for ch, _value in values}
+        updates = [(ch, value) for ch, value in updates if ch not in mine] + values
+    return updates
+
+
 def build_engine_updates(now: float, phase: float) -> list[tuple[int, int]]:
     """One DMX frame from the node graph, or the existing look as fallback."""
     if not state.audio_enabled:
@@ -4176,6 +4229,7 @@ async def dmx_loop() -> None:
                 updates = apply_all_white(
                     updates, state.fixtures, state.white_universes
                 )
+                updates = finder_frame(updates, now)
                 # Channel Copy runs after every writer so a target always equals
                 # its source's final value. Protected channels still win below.
                 updates = channel_copy.apply(
@@ -4254,6 +4308,7 @@ async def telemetry_loop() -> None:
     next_dj = 0.0
     last_spectrum: tuple[int, ...] | None = None
     last_ml: dict[str, Any] | None = None
+    last_finder = 0
 
     while True:
         next_push += interval
@@ -4333,6 +4388,9 @@ async def telemetry_loop() -> None:
             if chaser_status is not None:
                 payload["chaser"] = chaser_status
             payload["timeline"] = state.timeline_player.status(now)
+            if state.finder.seq != last_finder:
+                last_finder = state.finder.seq
+                payload["finder"] = state.finder.status()
             aim_payload = aim_telemetry_payload()
             if aim_payload is not None:
                 payload["aim"] = aim_payload
@@ -4478,6 +4536,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "chasers": chasers.payload(state.chasers),
         "chaser": state.chaser_player.status(),
         "timeline": timeline_payload(),
+        "finder": state.finder.status(),
         "remote": {"lan": bool(webstatic.active_key(state.config.get("server", {})))},
         "look": state.look_player.status(time.monotonic()),
         "audio_enabled": state.audio_enabled,
@@ -5096,6 +5155,63 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     return {"ok": True}
 
 
+def finder_used(universe: int) -> set[int]:
+    """Channels of patched lights in one universe."""
+    return {channel for u, channel in fixture_channel_keys(state.fixtures) if u == universe}
+
+
+async def handle_finder_message(msg: dict[str, Any], page: Any) -> str | None:
+    """One Find lights command; returns what was wrong with it, if anything."""
+    search, action, now = state.finder, str(msg.get("action")), time.monotonic()
+    if action == "stop":
+        search.stop()
+        return None
+    try:
+        if action == "start":
+            universe = msg.get("universe")
+            if type(universe) is not int or not 1 <= universe <= 4:
+                raise ValueError("Pick universe 1 to 4.")
+            blocker = finder_blocker()
+            if blocker:
+                raise ValueError(blocker)
+            first = (universe - 1) * 512 + 1
+            if direct_output.qlc_carries(first):
+                if not state.qlc_connected:
+                    raise ValueError("QLC+ is not connected, so no light would react.")
+            elif universe not in direct_output.routes:
+                raise ValueError(f"Universe {universe} has no output. Set one in Input/Output.")
+            # Protected channels, copies and raised desk faders have an owner.
+            owned = {*qlc.protected_map(), *state.copy_sources}
+            avoid = finder.parse_channels(msg.get("avoid")) | {
+                ch - first + 1 for ch in owned if first <= ch < first + 512
+            } | {ch for u, ch in state.manual_channels if u == universe}
+            search.start(universe, finder_used(universe), avoid, msg.get("block"), now)
+            state.finder_owner = page
+        elif action == "save":
+            if not search.active:
+                raise ValueError("Find lights is not running.")
+            if msg.get("seq") != search.seq:
+                return None  # a double tap
+            first = msg.get("first")
+            profile = search.build_type(msg.get("name"), first, msg.get("width"), finder_used(search.universe))
+            profile = fixture_profiles.add_found(profile)
+            save_json(LIGHT_TYPES_FILE, fixture_profiles.types_to_json(fixture_profiles.found_types()))
+            search.saved(profile, first, now)
+            await ui_hub.broadcast(get_full_snapshot())  # pages learn the new type
+        else:
+            search.act(action, msg, finder_used(search.universe), now)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def finder_page_closed(page: Any) -> None:
+    """Nobody is left to answer: turn the channels off."""
+    if state.finder.active and state.finder_owner is page:
+        state.finder.stop("Stopped because the page that started it was closed.")
+        state.finder_owner = None
+
+
 CHASER_MESSAGES = (
     "make_chaser", "new_chaser", "update_chaser", "delete_chaser", "move_chaser",
     "add_chaser_step", "delete_chaser_step", "move_chaser_step",
@@ -5548,6 +5664,7 @@ async def blackout_universe(target: int) -> None:
         state.timeline_player.halt(time.monotonic())
         state.test_wave.start(0.0, {})
         state.flash.clear()
+        zeros.extend(state.finder.kill("Stopped by Blackout."))
         for key in [key for key in state.manual_channels if key[0] == target]:
             del state.manual_channels[key]
             if key[1] > count:
@@ -6163,6 +6280,12 @@ async def dashboard_ws(ws: WebSocket):
                     if apply_preset(name):
                         await ui_hub.broadcast(get_full_snapshot())
 
+                elif mtype == "finder":
+                    error = await handle_finder_message(msg, ws)
+                    if error:
+                        await ws.send_text(json.dumps({"type": "finder_error", "error": error}))
+                    await ui_hub.broadcast({"type": "finder", "finder": state.finder.status()})
+
                 elif mtype in CHASER_MESSAGES:
                     result = await handle_chaser_message(mtype, msg)
                     await ws.send_text(json.dumps({"type": "chaser_result", "action": mtype, **result}))
@@ -6254,6 +6377,7 @@ async def dashboard_ws(ws: WebSocket):
     finally:
         _ws_errors.pop(id(ws), None)
         ui_hub.disconnect(ws)
+        finder_page_closed(ws)
         if not ui_hub.clients:
             state.nodes.buttons.clear()
 

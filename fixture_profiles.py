@@ -19,8 +19,9 @@ is called by ``app.py`` at startup.
 from __future__ import annotations
 
 import math
+import re
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,95 @@ def load_directory(folder: Path) -> list[str]:
             continue
         _registry[profile.key] = profile
     return warnings
+
+
+# ---------------------------------------------------------------------------
+# Types made by Find lights (finder.py), kept in config/light_types.json
+# ---------------------------------------------------------------------------
+
+MAX_TYPES = 200
+
+
+def clean_type_name(raw: Any) -> str:
+    """One line of plain text: names end up in menus on every page."""
+    text = re.sub(r"[\x00-\x1f\x7f<>&\"'`]", " ", raw) if isinstance(raw, str) else ""
+    return " ".join(text.split())[:40].strip()
+
+
+def _type_from_json(item: Any) -> Profile | None:
+    if not isinstance(item, dict):
+        return None
+    key, label, count = item.get("key"), clean_type_name(item.get("label")), item.get("width")
+    roles, holds, names = item.get("roles"), item.get("holds"), item.get("channels")
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Z0-9_]{1,48}", key) or not label:
+        return None
+    if type(count) is not int or not 1 <= count <= 512:
+        return None
+    if not isinstance(roles, dict) or not roles or not isinstance(holds, list) or not isinstance(names, list):
+        return None
+    if not set(roles) <= set(ROLES) or ("pan" in roles) != ("tilt" in roles) or len(names) != count:
+        return None
+    if any(f"{axis}_fine" in roles and axis not in roles for axis in ("pan", "tilt")):
+        return None
+    if not all(isinstance(h, (list, tuple)) and len(h) == 2 and all(type(v) is int for v in h) for h in holds):
+        return None
+    if not all(0 <= value <= 255 for _offset, value in holds):
+        return None
+    offsets = [*roles.values(), *(offset for offset, _value in holds)]
+    if not all(type(o) is int and 0 <= o < count for o in offsets) or len(set(offsets)) != len(offsets):
+        return None
+    return Profile(
+        key=key, label=label, width=count, roles=dict(roles),
+        defaults=tuple((offset, value) for offset, value in holds),
+        channel_names=tuple(clean_type_name(name) for name in names), source="found",
+    )
+
+
+def normalize_types(raw: Any) -> list[Profile]:
+    """The usable types of a light_types.json list; the rest is dropped."""
+    out: dict[str, Profile] = {}
+    for item in raw if isinstance(raw, list) else []:
+        profile = _type_from_json(item)
+        if profile is not None and profile.key not in out and len(out) < MAX_TYPES:
+            out[profile.key] = profile
+    return list(out.values())
+
+
+def types_to_json(profiles: list[Profile]) -> list[dict[str, Any]]:
+    return [
+        {
+            "key": p.key, "label": p.label, "width": p.width, "roles": dict(p.roles),
+            "holds": [list(item) for item in p.defaults], "channels": list(p.channel_names),
+        }
+        for p in profiles
+    ]
+
+
+def found_types() -> list[Profile]:
+    return [p for p in _registry.values() if p.source == "found"]
+
+
+def register_found(profiles: list[Profile]) -> list[str]:
+    """Add saved types; one named like another mode is left out (a warning)."""
+    warnings = []
+    for profile in profiles:
+        if profile.key in _registry and _registry[profile.key].source != "found":
+            warnings.append(f"{profile.label}: {profile.key} is already another fixture mode")
+        else:
+            _registry[profile.key] = profile
+    return warnings
+
+
+def add_found(profile: Profile) -> Profile:
+    """Register a new type under a key nothing else uses."""
+    if len(found_types()) >= MAX_TYPES:
+        raise ValueError(f"At most {MAX_TYPES} light types.")
+    base, key, number = profile.key[:40], profile.key[:40], 2
+    while key in _registry:
+        key, number = f"{base}_{number}", number + 1
+    profile = replace(profile, key=key)
+    _registry[key] = profile
+    return profile
 
 
 def register(profile: Profile) -> None:

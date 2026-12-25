@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import aim
 import app
@@ -183,6 +184,46 @@ class AimTests(unittest.TestCase):
         self.assertNotIn(1, result)  # colour wheel never written by Aim
         self.assertEqual(layer.last_channels, {12, 13, 14, 15})
         self.assertEqual(aim.pan_tilt_channels(beam()), (12, 14))
+
+
+class FoundTypeTests(unittest.TestCase):
+    """Types saved by Find lights (config/light_types.json)."""
+
+    GOOD = {"key": "PAR", "label": "7ch Par", "width": 3, "roles": {"dimmer": 0, "r": 1},
+            "holds": [[2, 0]], "channels": ["Dimmer", "Red", "Strobe"]}
+
+    def setUp(self):
+        patcher = mock.patch.dict(fixture_profiles._registry)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_round_trip(self):
+        types = fixture_profiles.normalize_types([self.GOOD])
+        self.assertEqual(fixture_profiles.types_to_json(types), [self.GOOD])
+
+    def test_broken_types_are_dropped(self):
+        for change in ({"key": "a b"}, {"key": None}, {"label": ""}, {"width": 0}, {"width": True}, {"width": 600},
+                       {"roles": {}}, {"roles": {"laser": 0}}, {"roles": {"dimmer": 3}}, {"roles": {"r": 0, "g": 0}},
+                       {"roles": {"dimmer": 0, "pan": 1}}, {"roles": {"dimmer": 0, "pan_fine": 1}},
+                       {"holds": [[2]]}, {"holds": [[2, 256]]}, {"holds": [[0, 1]]}, {"holds": [["2", 0]]},
+                       {"channels": ["Dimmer"]}, {"channels": None}):
+            with self.subTest(change=change):
+                self.assertEqual(fixture_profiles.normalize_types([{**self.GOOD, **change}]), [])
+        for junk in (None, {}, "x", [None, 3, []]):
+            self.assertEqual(fixture_profiles.normalize_types(junk), [])
+        self.assertEqual(len(fixture_profiles.normalize_types([self.GOOD, self.GOOD])), 1)
+
+    def test_never_replaces_another_mode(self):
+        rgb = fixture_profiles.normalize_types([{**self.GOOD, "key": "RGB"}])
+        self.assertEqual(len(fixture_profiles.register_found(rgb)), 1)
+        self.assertEqual(fixture_profiles.get("RGB").source, "builtin")
+        first = fixture_profiles.add_found(rgb[0])
+        self.assertEqual((first.key, fixture_profiles.add_found(rgb[0]).key), ("RGB_2", "RGB_3"))
+        self.assertEqual(fixture_profiles.width("RGB_2"), 3)
+
+    def test_name_is_plain_text(self):
+        self.assertEqual(fixture_profiles.clean_type_name(' <img "x">\n Par  '), "img x Par")
+        self.assertEqual(fixture_profiles.clean_type_name("\u0e44\u0e1f 1"), "\u0e44\u0e1f 1")
 
 
 if __name__ == "__main__":

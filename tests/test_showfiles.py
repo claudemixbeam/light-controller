@@ -11,6 +11,8 @@ class TransferTests(unittest.TestCase):
     def test_bad_nested_data_never_replaces_existing_files(self):
         cases = {"looks.json": [{"name": "Bad", "channels": {"1": 256}}],
                  "chasers.json": [{"name": "Bad", "steps": [None]}],
+                 "light_types.json": [{"key": "PAR", "label": "<b>Par</b>", "width": 1, "roles": {"dimmer": 0},
+                                       "holds": [], "channels": ["Dimmer"]}],
                  "nodes.json": {"version": 1, "nodes": [None], "links": []},
                  "presets.json": {"A": {"fixtures": [{"universe": 17}]}},
                  "config.json": {"audio": {"bands": {"bass_hz": [150, 25]}}},

@@ -34,4 +34,7 @@ config/chasers.json
 # Timeline shows the user makes (created on first edit)
 config/timelines.json
 
+# Light types the user makes with Find lights (created on first save)
+config/light_types.json
+
 config/backups/

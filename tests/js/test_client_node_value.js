@@ -2,7 +2,7 @@
  * Client-side tests for the Blender-style Value node field (input.value).
  *
  * The repo has no Playwright/browser test infrastructure, so these tests run the
- * REAL pure helpers extracted from static/index.html under plain Node. They
+ * REAL pure helpers extracted from the Node widget script under plain Node. They
  * cover the formatting (exactly 3 decimals, never "-0.000", compact extremes),
  * the typed-edit parser (empty/invalid rejected) and the scrub step rules.
  *
@@ -12,7 +12,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const html = fs.readFileSync(path.join(__dirname, "..", "..", "static", "index.html"), "utf8");
+const html = ["index.html", "ui/node-widgets.js"].map(file =>
+  fs.readFileSync(path.join(__dirname, "..", "..", "static", file), "utf8")).join("\n");
 
 function extractFunction(name) {
   const start = html.indexOf(`function ${name}(`);
@@ -29,7 +30,7 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
-// The functions under test: exact source from static/index.html.
+// Use the same functions as the editor.
 eval(extractFunction("nodeCompactValue"));
 eval(extractFunction("nodeFormatValue"));
 eval(extractFunction("nodeParseValue"));

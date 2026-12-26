@@ -63,7 +63,7 @@ def worker():
         original_start(child, *args, **kwargs)
     run.Child.start = launch
     original_show = run.show_window
-    def show(webview, url, stop):
+    def show(webview, url, stop, ready=None):
         mark("webview")
         create = webview.create_window
         def hidden(*args, **kwargs):
@@ -72,7 +72,8 @@ def worker():
                 try:
                     if not window.events.loaded.wait(60):
                         return
-                    mark("splash")
+                    stats["direct"] = window.real_url == url
+                    mark("dashboard_loaded" if stats["direct"] else "splash")
                     deadline = time.monotonic()+60
                     while time.monotonic() < deadline:
                         try:
@@ -80,6 +81,11 @@ def worker():
                                state.fixtures?.length===16 && (!document.getElementById('bootSplash') ||
                                document.getElementById('bootSplash').classList.contains('boot-done'))"""):
                                 mark("ready")
+                                stats["page_ms"] = window.evaluate_js("""
+                                    Object.fromEntries(performance.getEntriesByType("mark")
+                                      .filter(m => m.name.startsWith("lc-"))
+                                      .map(m => [m.name, Math.round(m.startTime)]))
+                                """)
                                 if "--filters" in sys.argv:
                                     while time.monotonic() < deadline:
                                         try:
@@ -97,7 +103,7 @@ def worker():
             threading.Thread(target=check, daemon=True).start()
             return window
         webview.create_window = hidden
-        original_show(webview,url,stop)
+        original_show(webview,url,stop,ready=ready)
     run.show_window = show
     def fail(url, reason):
         raise RuntimeError(reason)

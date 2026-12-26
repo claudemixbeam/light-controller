@@ -1,3 +1,4 @@
+import gzip
 import re
 import tempfile
 import unittest
@@ -11,6 +12,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class VersionTests(unittest.TestCase):
+    def test_dashboard_revalidates_only_the_same_representation(self):
+        page = webstatic.dashboard_response("gzip")
+        tag = page.headers["etag"]
+        cached = webstatic.dashboard_response("gzip", tag)
+        self.assertEqual((cached.status_code, cached.body), (304, b""))
+        self.assertEqual(webstatic.dashboard_response("", tag).status_code, 200)
+        with mock.patch.object(webstatic.version, "app_version", return_value="changed"):
+            self.assertEqual(webstatic.dashboard_response("gzip", tag).status_code, 200)
+
     def test_version_without_git(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(version.app_version(Path(td)), f"v{version.__version__}")
@@ -47,6 +57,21 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(Path(served.path), ROOT / "static" / "vendor" / name)
             self.assertEqual(served.headers["cache-control"], "no-cache")
         self.assertEqual(webstatic.vendor_response("x~../../run.py").status_code, 404)
+
+    def test_dashboard_compression_and_lazy_editor(self):
+        page = webstatic.dashboard_response("br, gzip")
+        self.assertEqual(page.headers["content-encoding"], "gzip")
+        self.assertEqual(page.headers["vary"], "Accept-Encoding")
+        plain = webstatic.dashboard_response("gzip;q=0")
+        self.assertNotIn("content-encoding", plain.headers)
+        self.assertEqual(gzip.decompress(page.body), plain.body)
+        html = plain.body.decode()
+        self.assertNotRegex(html, r'<(?:link|script) [^>]*(?:href|src)="[^"]*litegraph')
+        url = re.search(r'"/ui/([a-f0-9]+~node-widgets.js)"', html).group(1)
+        response = webstatic.ui_response(url)
+        self.assertIn("immutable", response.headers["cache-control"])
+        self.assertEqual(Path(response.path), ROOT / "static/ui/node-widgets.js")
+        self.assertEqual(webstatic.ui_response("../index.html").status_code, 404)
 
     def test_new_bundle_content_gets_a_new_address(self) -> None:
         with tempfile.TemporaryDirectory() as td:

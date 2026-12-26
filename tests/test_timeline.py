@@ -32,6 +32,16 @@ def show(*tracks, **extra):
 
 
 class NormalizeTests(unittest.TestCase):
+    def test_group_and_cue_times(self):
+        s = show([clip(group="g_1"), clip(start=2000, group="invalid group")],
+                 cues=[{"ref": "Red", "fade_ms": 90000, "follow_ms": 0},
+                       {"ref": "Blue", "follow_ms": -1}])
+        self.assertEqual(s["tracks"][0]["clips"][0]["group"], "g_1")
+        self.assertNotIn("group", s["tracks"][0]["clips"][1])
+        self.assertEqual(s["cues"][0]["fade_ms"], 60000)
+        self.assertEqual(s["cues"][0]["follow_ms"], 0)
+        self.assertNotIn("follow_ms", s["cues"][1])
+
     def test_bad_input_is_dropped_or_clamped(self):
         s = timeline.normalize_show({
             "name": "  A  b ", "length_ms": 5, "loop": "yes", "bpm": 9999,
@@ -130,8 +140,41 @@ class PlayerTests(unittest.TestCase):
         fixed = {**RUN, "sync": "bpm"}  # its own 60 BPM
         self.assertEqual(timeline.step_seconds(fixed, 120), 1.0)
 
+    def test_split_chaser_keeps_phase_and_random_order(self):
+        whole = show([clip("Run", kind="chaser", id="orig", length=5000)])
+        split = show([clip("Run", kind="chaser", id="orig", length=750),
+                      clip("Run", 750, 4250, "chaser", id="tail", offset_ms=750, seed_id="orig")])
+        for order in ("loop", "random", "once", "bounce"):
+            with mock.patch.dict(RUN, order=order):
+                for ms in (749, 750, 999, 1000, 2750, 4700):
+                    self.assertEqual(self.at(split, ms), self.at(whole, ms))
+
     def test_missing_look_plays_nothing(self):
         self.assertEqual(self.at(show([clip("Gone")]), 0), {})
+
+    def test_keyframes_interpolate_before_track_mix_without_mutating_source(self):
+        points = [[7500, 180], [2500, 0], [2500, 20]]
+        s = show([clip(label="Custom", curves={"1": points, "2": points, "3": points})])
+        kinds = {1: timeline.LEVEL, 2: timeline.SNAP, 3: timeline.SOFT}
+        self.assertEqual(self.at(s, 500, kinds=kinds), {1: 100, 2: 100})
+        self.assertEqual(self.at(s, 900, kinds=kinds)[1], 180)
+        self.assertEqual(self.at(s, 0, kinds=kinds)[1], 20)
+        self.assertEqual(self.at(s, 500, kinds={1: timeline.SOFT})[1], 100)
+        s["tracks"][0]["level"] = .5
+        self.assertEqual(self.at(s, 500, kinds=kinds)[1], 50)
+        self.assertEqual(RED["channels"][1], 200)
+        self.assertEqual(timeline.normalize_show(s), s)
+
+    def test_malformed_keyframes(self):
+        c = timeline.normalize_clip(clip(curves={"0": [[0, 7]], "1": [None, [0], ["bad", 1]],
+                                                "2": [[20000, 300]], "9999": [[0, 7]]}))
+        self.assertEqual(c["curves"], {"2": [[10000, 255]]})
+
+    def test_cubic_controls_survive_roundtrip_and_scrubbing(self):
+        s = show([clip(curves={"1": [[0, 0, 0, 200], [10000, 200]]})])
+        self.assertEqual(timeline.normalize_show(s), s)
+        self.assertEqual([self.at(s, ms, kinds={1: timeline.LEVEL})[1]
+                          for ms in (750, 500, 250)], [169, 100, 31])
 
     def test_blind_moves_but_sends_nothing(self):
         self.assertEqual(self.at(show([clip()]), 0, mode="blind"), {})
@@ -209,6 +252,16 @@ class EngineTests(unittest.TestCase):
     def edit(self, *tracks, **extra):
         return self.run_msg("timeline_edit", rev=app.state.timeline_rev, show=show(*tracks, **extra))
 
+    def test_studio_effects_only_save(self):
+        msg = {"action": "effect", "boot": app.ENGINE_BOOT_ID, "rev": 1}
+        for name in ("Pulse", "Rainbow", "Sweep"):
+            result = asyncio.run(app.production_command({**msg, "name": name}))
+            self.assertTrue(chasers.find(app.state.chasers, result["name"])["steps"])
+            self.assertIsNone(app.state.chaser_player.chaser)
+        app.state.timeline_player.mode = "live"
+        with self.assertRaises(ValueError):
+            asyncio.run(app.production_command({**msg, "name": "Pulse"}))
+
     def transport(self, action, **msg):
         return self.run_msg("timeline_transport", action=action, **msg)
 
@@ -272,6 +325,56 @@ class EngineTests(unittest.TestCase):
         for action in ("delete_chaser", "update_chaser", "delete_chaser_step"):
             self.assertFalse(self.run_msg(action, app.handle_chaser_message, name="Run", index=0)["ok"])
         self.assertTrue(self.run_msg("update_look", app.handle_look_message, name="Blue", fade_ms=200)["ok"])
+
+    def test_follow_waits_for_fade_and_pause_and_stops_at_last_cue(self):
+        self.edit([], cues=[{"ref": "Red", "fade_ms": 1000, "follow_ms": 500},
+                            {"ref": "Blue", "follow_ms": 0}])
+        rev = app.state.timeline_rev
+        self.assertTrue(app.start_cue(0, rev, 10)["ok"])
+        player = app.state.look_player
+        app.step_look_fade(10.5)
+        self.assertEqual(app.state.manual_channels[1, 1], 100)
+        player.set_paused(True, 10.5)
+        app.step_look_fade(20)
+        self.assertEqual(player.status(20)["follow_ms"], 1000)
+        self.assertEqual(app.state.manual_channels[1, 1], 100)
+        player.set_paused(False, 20)
+        app.step_look_fade(20.9)
+        self.assertEqual(player.name, "Red")
+        app.step_look_fade(21)
+        app.step_look_fade(21.1)
+        self.assertEqual(player.name, "Blue")
+        self.assertEqual(app.state.manual_channels[1, 1], 50)
+        self.assertIsNone(player.follow_at)
+
+    def test_follow_disarms_on_revision_change_blind_or_blackout(self):
+        self.edit([], cues=[{"ref": "Red", "follow_ms": 100}, {"ref": "Blue"}])
+        for reason in ("revision", "blind", "blackout"):
+            app.state.timeline_player.mode = "edit"
+            self.assertTrue(app.start_cue(0, app.state.timeline_rev, 10)["ok"])
+            if reason == "revision":
+                app.state.timeline_rev += 1
+            elif reason == "blind":
+                app.state.timeline_player.mode = "blind"
+            else:
+                with mock.patch.object(app.qlc, "set_channels", self.sent):
+                    asyncio.run(app.blackout_universe(1))
+            app.step_look_fade(11)
+            self.assertNotEqual(app.state.look_player.name, "Blue")
+            self.assertIsNone(app.state.look_player.follow_at)
+
+    def test_pause_request_checks_current_cue(self):
+        self.edit([], cues=[{"ref": "Red", "follow_ms": 1000}, {"ref": "Blue"}])
+        rev = app.state.timeline_rev
+        self.run_msg("go_look", app.handle_look_message, name="Red", cue=0, rev=rev)
+        request = {"name": "Red", "cue": 0, "rev": rev, "paused": True}
+        self.assertTrue(self.run_msg("cue_pause", app.handle_look_message, **request)["ok"])
+        self.assertIsNotNone(app.state.look_player.paused_at)
+        request["paused"] = False
+        self.assertTrue(self.run_msg("cue_pause", app.handle_look_message, **request)["ok"])
+        self.assertIsNone(app.state.look_player.paused_at)
+        self.run_msg("go_look", app.handle_look_message, name="Blue", cue=1, rev=rev)
+        self.assertFalse(self.run_msg("cue_pause", app.handle_look_message, **request)["ok"])
 
     def test_linked_palette_and_stale_cue(self):
         self.edit([], cues=[{"ref": "Red", "palette": "Cool"}],

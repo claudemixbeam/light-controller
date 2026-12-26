@@ -8,6 +8,44 @@ import showfiles
 
 
 class TransferTests(unittest.TestCase):
+    def test_project_checkpoint_rotation_and_restore(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "config.json").write_text('{"server":{"remote_key":"private"},"fixtures":[]}')
+            (root / "timelines.json").write_text('{"current":"T","shows":[{"name":"T","tracks":[]}]}')
+            showfiles.checkpoint(root)
+            showfiles.checkpoint(root)
+            self.assertEqual(len(showfiles.project_versions(root)), 1)
+            for i in range(11):
+                (root / "looks.json").write_text(json.dumps([{"name": str(i), "channels":{"1":120}}]))
+                showfiles.checkpoint(root, force=True)
+            versions = showfiles.project_versions(root)
+            self.assertEqual(len(versions), 10)
+            self.assertNotIn("private", versions[0].read_text())
+            with self.assertRaises(ValueError):
+                showfiles.stage_version(root, "../config")
+            showfiles.stage_version(root, versions[-1].stem[8:])
+            showfiles.apply_pending(root)
+            self.assertEqual(json.loads((root / "looks.json").read_text())[0]["name"], "1")
+            self.assertIn("private", (root / "config.json").read_text())
+
+    def test_project_waits_for_full_launch_and_keeps_machine_settings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = root / "config.json"
+            config.write_text('{"server":{"remote_key":"local"},"fixtures":[]}')
+            files = {"config.json": {"server": {"remote_key": "other"}, "fixtures": [{"id": "fx"}]},
+                     "timelines.json": {"current": "Demo", "shows": [{"name": "Demo", "tracks": []}]}}
+            showfiles.stage_project(root, json.dumps({"light_controller": 1, "files": files}).encode())
+            self.assertEqual(json.loads(config.read_text())["fixtures"], [])
+            with self.assertRaises(ValueError):
+                showfiles.stage_project(root, b"{}")
+            showfiles.apply_pending(root)
+            self.assertEqual(json.loads(config.read_text())["server"]["remote_key"], "local")
+            self.assertEqual(json.loads(config.read_text())["fixtures"], [{"id": "fx"}])
+            self.assertFalse((root / "pending-project.json").exists())
+            self.assertNotIn("server", showfiles.project_data(root)["files"]["config.json"])
+
     def test_bad_nested_data_never_replaces_existing_files(self):
         cases = {"looks.json": [{"name": "Bad", "channels": {"1": 256}}],
                  "chasers.json": [{"name": "Bad", "steps": [None]}],

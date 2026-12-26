@@ -260,7 +260,9 @@ def wait_for_web(url: str, timeout: float = 20.0) -> bool:
             # On Windows a refused connection only fails at the timeout, so
             # look for the port with a short one before asking for the page.
             socket.create_connection((parts.hostname, parts.port or 80), timeout=0.2).close()
-            with urllib.request.urlopen(url, timeout=1.0):
+            # Populate the UI cache without transferring a second dashboard.
+            request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"}, method="HEAD")
+            with urllib.request.urlopen(request, timeout=1.0):
                 return True
         except Exception:
             time.sleep(0.1)
@@ -330,11 +332,13 @@ def splash_html() -> str:
     )
 
 
-def open_dashboard(window, api, url: str, stop: threading.Event) -> None:
+def open_dashboard(window, api, url: str, stop: threading.Event, direct=False) -> None:
     """Swap the splash for the dashboard as soon as the web server answers."""
     # A page asked for before the splash is in would be replaced by it.
-    window.events.loaded.wait(20.0)
+    loaded = window.events.loaded.wait(20.0)
     api._hide_splash()
+    if (direct or getattr(window, "real_url", None) == url) and loaded:
+        return
     while not stop.is_set():
         if wait_for_web(url):
             if not stop.is_set():
@@ -346,7 +350,7 @@ def open_dashboard(window, api, url: str, stop: threading.Event) -> None:
         )
 
 
-def run_window(children: list[Child], url: str, webview, reason: str) -> None:
+def run_window(children: list[Child], url: str, webview, reason: str, ready=None) -> None:
     """Show the UI in a native window; the supervisor runs in a thread.
 
     pywebview must own the main thread (a Windows/macOS GUI rule), so the
@@ -358,7 +362,7 @@ def run_window(children: list[Child], url: str, webview, reason: str) -> None:
     try:
         if webview is not None:
             try:
-                show_window(webview, url, stop)
+                show_window(webview, url, stop, ready=ready)
                 return
             except Exception as exc:  # no GUI backend, display, etc.
                 reason = f"app window failed ({exc})"
@@ -373,19 +377,20 @@ def run_window(children: list[Child], url: str, webview, reason: str) -> None:
         loop.join(timeout=2.0)
 
 
-def show_window(webview, url: str, stop: threading.Event) -> None:
+def show_window(webview, url: str, stop: threading.Event, ready=None) -> None:
     """Open the frameless app window and block until it is closed.
 
-    It opens at once on a loading screen; ``open_dashboard`` moves it on. The
+    Slow server starts use a loading screen until the page is ready. The
     page draws its own title bar buttons (see appwindow.WindowApi).
     """
     import appwindow
 
     appwindow.set_app_user_model_id()
     api = appwindow.WindowApi(url)
+    direct = bool(ready and ready.is_set())
     window = webview.create_window(
         WINDOW_TITLE,
-        html=splash_html(),
+        **({"url": url} if direct else {"html": splash_html()}),
         js_api=api,
         width=1400,
         height=900,
@@ -396,6 +401,14 @@ def show_window(webview, url: str, stop: threading.Event) -> None:
         text_select=True,
     )
     api._attach(window)
+    if not direct and ready and sys.platform == "win32":
+        # EdgeChromium reads real_url when the WebView2 control initializes,
+        # after WinForms raises before_show. Keep the splash on other backends.
+        def select_page():
+            if ready.is_set() and hasattr(window, "real_url"):
+                window.real_url = url
+
+        window.events.before_show += select_page
     print("[run] App window open. Closing it stops the engine and web server.", flush=True)
     # private_mode=False keeps localStorage (UI prefs) between runs;
     # storage_path keeps that profile inside the repo folder.
@@ -406,7 +419,7 @@ def show_window(webview, url: str, stop: threading.Event) -> None:
     except (AttributeError, KeyError, TypeError):
         pass
     threading.Thread(
-        target=open_dashboard, args=(window, api, url, stop), name="open-dashboard", daemon=True
+        target=open_dashboard, args=(window, api, url, stop, direct), name="open-dashboard", daemon=True
     ).start()
     webview.start(
         private_mode=False,
@@ -422,6 +435,12 @@ def main(argv: list[str] | None = None) -> None:
     if busy:
         report_already_running(busy)
         raise SystemExit(1)
+    # A watchdog restart must never apply a pending project mid-show.
+    if (BASE_DIR / "config" / "pending-project.json").is_file():
+        import fixture_profiles
+        import showfiles
+        fixture_profiles.load_directory(showfiles.ROOT / "fixtures")
+        showfiles.apply_pending(showfiles.ROOT)
     children = build_children(args, window=window)
     # Where the engine keeps the running show (show_state.py), so a restarted
     # engine carries on with it. Gone when the app closes.
@@ -434,9 +453,18 @@ def main(argv: list[str] | None = None) -> None:
     threading.Thread(target=Watchdog(children[0]).run, args=(closing,), name="watchdog", daemon=True).start()
     try:
         if window:
+            # Warm the compressed dashboard while WinForms and WebView2 import.
+            url = dashboard_url()
+            ready = threading.Event()
+
+            def warm_dashboard():
+                if wait_for_web(url, timeout=10):
+                    ready.set()
+
+            threading.Thread(target=warm_dashboard, name="warm-dashboard", daemon=True).start()
             # Keep GUI imports on the main thread while both servers initialize.
             webview, reason = load_webview()
-            run_window(children, dashboard_url(), webview, reason)
+            run_window(children, url, webview, reason, ready)
         else:
             stop = threading.Event()
             supervise(children, stop)

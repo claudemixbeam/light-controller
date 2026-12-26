@@ -84,6 +84,7 @@ def engine_status_message(connected: bool) -> str:
 async def lifespan(_app: FastAPI):
     # Windows logs a traceback each time a browser drops its socket.
     webstatic.quiet_connection_resets()
+    asyncio.get_running_loop().run_in_executor(None, webstatic.dashboard_response, "gzip")
     yield
 
 
@@ -136,14 +137,19 @@ async def serve_remote():
     return webstatic.remote_response()
 
 
+@app.head("/")
 @app.get("/")
-async def serve_dashboard():
-    return webstatic.dashboard_response()
+async def serve_dashboard(request: Request):
+    return await asyncio.to_thread(webstatic.dashboard_response, request.headers.get("accept-encoding", ""),
+                                   request.headers.get("if-none-match", ""))
 
 
 @app.get("/sw.js")
 async def serve_service_worker():
     return webstatic.service_worker_response()
+
+
+app.get("/ui/{name}")(webstatic.ui_response)
 
 
 @app.get("/vendor/{name}")
@@ -374,9 +380,6 @@ def main() -> None:
     host = str(srv["host"]) if tls else "127.0.0.1"
     SERVING_HOST = host
     SERVING_PORT = port = int(args.port or srv["port"])
-    if srv.get("open_browser", True) and not args.no_browser and not os.environ.get("LC_NO_BROWSER"):
-        local = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-        threading.Timer(1.0, lambda: webbrowser.open(f"{scheme}://{local}:{port}")).start()
     print(f"[Web] Dashboard on {scheme}://{host}:{port} (engine on port {ENGINE_PORT})")
     config = uvicorn.Config(
         app,
@@ -392,6 +395,9 @@ def main() -> None:
         timeout_graceful_shutdown=2,
     )
     WEB_SERVER = uvicorn.Server(config)
+    if srv.get("open_browser", True) and not args.no_browser and not os.environ.get("LC_NO_BROWSER"):
+        local = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+        webstatic.open_when_ready(WEB_SERVER, f"{scheme}://{local}:{port}", webbrowser.open)
     WEB_SERVER.run()
 
 

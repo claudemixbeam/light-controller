@@ -71,6 +71,7 @@ def prepare(folder):
 class Listener:
     def __init__(self):
         self.packets = 0
+        self.payload_bytes = 0
         self.max_gap = 0
         self.last = time.monotonic()
 
@@ -80,6 +81,7 @@ class Listener:
             self.max_gap = max(self.max_gap, now-self.last)
             self.last = now
             self.packets += 1
+            self.payload_bytes += len(packet.encode("utf-8"))
 
 
 def setup_rig(app, n):
@@ -191,6 +193,10 @@ async def exercise(app, folder, seconds, info):
                     log.write(json.dumps(row)+"\n")
                     tier = info["tiers"].setdefault(str(count), {"n":0,"hz_sum":0,"min_hz":1000,"peak_ms":0,"p95_max_ms":0})
                     tier["n"] += 1
+                    if rss and elapsed >= 60:
+                        tier.setdefault("baseline_rss_mb", rss)
+                        tier["rss_delta_mb"] = round(rss - tier["baseline_rss_mb"], 2)
+                        tier["peak_rss_mb"] = max(rss, tier.get("peak_rss_mb", 0))
                     tier["hz_sum"] = round(tier["hz_sum"]+s.loop_hz,1)
                     tier["mean_hz"] = round(tier["hz_sum"]/tier["n"],2)
                     tier["min_hz"] = min(tier["min_hz"],s.loop_hz)
@@ -204,6 +210,7 @@ async def exercise(app, folder, seconds, info):
                     next_status = elapsed + (2 if focus or elapsed < 60 else 10)
                     info.update(updated=timestamp(), seconds=round(elapsed,2), fixtures=count,
                                 late_total=s.late_frames, telemetry=listener.packets,
+                                telemetry_bytes=listener.payload_bytes,
                                 telemetry_max_gap_s=round(listener.max_gap,3),
                                 cpu_seconds=round(time.process_time()-cpu_start,2))
                     write_status(folder,info)

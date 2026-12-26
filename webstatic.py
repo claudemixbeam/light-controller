@@ -7,11 +7,14 @@ its own) and ``web.py`` (the separate web server started by ``run.py``).
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import hmac
 import ipaddress
 import json
+import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,7 @@ import version
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
+NODE_WIDGETS = "node-widgets.js"
 
 VENDOR_FILES = {
     "litegraph.min.js": "text/javascript",
@@ -50,7 +54,7 @@ def service_worker_build_id() -> str:
     produces a new service-worker cache name.
     """
     parts: list[str] = []
-    for name in ("index.html", "sw.js"):
+    for name in ("index.html", "sw.js", "ui/" + NODE_WIDGETS):
         path = static_file_path(name)
         if path is None:
             continue
@@ -80,12 +84,31 @@ def service_worker_response() -> Response:
     )
 
 
-def vendor_tag(name: str) -> str:
-    """Short content hash of a vendored file ("" when it is missing)."""
+@lru_cache(maxsize=32)
+def _content_tag(path: Path, modified_ns: int, size: int) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+
+
+def asset_tag(path: Path) -> str:
     try:
-        return hashlib.sha256((STATIC_DIR / "vendor" / name).read_bytes()).hexdigest()[:10]
+        info = path.stat()
+        return _content_tag(path, info.st_mtime_ns, info.st_size)
     except OSError:
         return ""
+
+
+def vendor_tag(name: str) -> str:
+    return asset_tag(STATIC_DIR / "vendor" / name)
+
+
+def ui_response(name: str) -> Response:
+    path = STATIC_DIR / "ui" / NODE_WIDGETS
+    if name.rpartition("~")[2] != NODE_WIDGETS or not path.is_file():
+        return Response("", status_code=404)
+    tagged = name == f"{asset_tag(path)}~{NODE_WIDGETS}"
+    return FileResponse(path, media_type="text/javascript", headers={
+        "Cache-Control": "public, max-age=31536000, immutable" if tagged else "no-cache",
+    })
 
 
 def tag_vendor_urls(html: str) -> str:
@@ -100,6 +123,9 @@ def tag_vendor_urls(html: str) -> str:
         tag = vendor_tag(name)
         if tag:
             html = html.replace(f'"/vendor/{name}"', f'"/vendor/{tag}~{name}"')
+    tag = asset_tag(STATIC_DIR / "ui" / NODE_WIDGETS)
+    if tag:
+        html = html.replace(f'"/ui/{NODE_WIDGETS}"', f'"/ui/{tag}~{NODE_WIDGETS}"')
     return html
 
 
@@ -114,17 +140,45 @@ def vendor_response(name: str) -> Response:
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
 
-def dashboard_response() -> Response:
+@lru_cache(maxsize=2)
+def _dashboard_bytes(index: Path, stamp: tuple, app_version: str, compressed: bool) -> bytes:
+    html = tag_vendor_urls(index.read_text(encoding="utf-8"))
+    data = html.replace("__APP_VERSION__", app_version).encode("utf-8")
+    return gzip.compress(data, compresslevel=1, mtime=0) if compressed else data
+
+
+def open_when_ready(server, url, opener):
+    """Wait for the listening socket without delaying the server or its event loop."""
+    def launch():
+        deadline = time.monotonic() + 30
+        while not server.should_exit and time.monotonic() < deadline:
+            if server.started:
+                opener(url)
+                return
+            time.sleep(.025)
+
+    threading.Thread(target=launch, daemon=True, name="dashboard-browser").start()
+
+
+def dashboard_response(accept_encoding: str = "", if_none_match: str = "") -> Response:
     index = dashboard_index_path()
     if index is not None:
         try:
-            html = index.read_text(encoding="utf-8")
+            info = index.stat()
+            stamp = (info.st_mtime_ns, info.st_size, *(vendor_tag(n) for n in VENDOR_FILES),
+                     asset_tag(STATIC_DIR / "ui" / NODE_WIDGETS))
+            compressed = "gzip" in (item.strip().lower() for item in accept_encoding.split(","))
+            app_version = version.app_version()
+            tag = hashlib.sha256(repr((stamp, app_version, compressed)).encode()).hexdigest()
+            headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding", "ETag": f'W/"{tag}"'}
+            if headers["ETag"] in (v.strip() for v in if_none_match.split(",")):
+                return Response(status_code=304, headers=headers)
+            body = _dashboard_bytes(index, stamp, app_version, compressed)
         except OSError:
             return JSONResponse({"error": "index.html unavailable"}, status_code=500)
-        return HTMLResponse(
-            tag_vendor_urls(html).replace("__APP_VERSION__", version.app_version()),
-            headers={"Cache-Control": "no-cache"},
-        )
+        if compressed:
+            headers["Content-Encoding"] = "gzip"
+        return HTMLResponse(body, headers=headers)
     return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
 
 

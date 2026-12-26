@@ -202,9 +202,85 @@ The Timeline tab plays a whole show from a clock: drag your saved Looks and
 Chasers from the bar at the bottom onto tracks. It works on every output, and
 the engine keeps the time, so a show goes on if the page is closed.
 
+### Studio workspace
+
+The **Studio** layout puts a simulated 3D stage between the source library
+and timing inspector. Drag the dividers to resize the panels. Choose
+**Inspector left** to swap the side panels or **Tracks only** to hide the
+preview. The layout and sizes persist in this browser.
+
+The preview samples the timeline at the playhead, including in Blind, at
+up to 15 frames per second. It excludes other output layers, physical
+fixture behaviour and master controls. Use Blind to program without
+sending timeline frames to fixtures.
+
+Drag **Rainbow**, **Pulse**, **Sweep**, **Orbit** or **Figure eight** onto a
+track. Each drop saves a reusable Chaser in Scenes. Motion effects need
+moving heads and control position only. Layer them over a lit Look.
+Undo removes the clip and keeps the saved Chaser.
+
+In **Audio & sync**, attach a local file, select sources for quiet and
+loud sections and set the phrase length. **Generate track** uses the
+recording's peak envelope and estimated beat grid, falling back to the show
+tempo. It skips near-silent sections and adds a hidden track. Enable it
+with the eye in Blind to review. Generation leaves the show BPM unchanged.
+
+**Locate** accepts HH:MM:SS:FF at 24, 25, 29.97 drop-frame or 30 fps. Pause
+to step by individual frames. For incoming MIDI timecode, adjust the offset
+and drift tolerance separately. **Set next** in the cue stack and the
+selector in Perform change the next cue without firing it. Press GO to recall.
+
+**Project** downloads the current libraries and configuration. Import a trusted
+bundle up to 4 MiB while stopped outside Live. The next full launch with
+`python run.py` replaces matching files after backing them up in
+`config/backups`. A watchdog restart does not apply an import. To cancel
+before launching, remove `config/pending-project.json`. Use the offline
+`showfiles.py` workflow for larger projects up to 32 MiB. Server, output
+and QLC connection settings stay local. Transfer reference audio and
+installed fixture personalities separately.
+
+### Editing
+
 - **Clips**: drag to move (also to another track), drag an end to change the
   length, drag the white dots for fade in and out. Notches mark where a chaser
   starts over. Double-click opens the exact times.
+- **Select clips** with Ctrl-click (Cmd-click on Mac), Shift-click for a
+  range, or drag a box from an empty lane. Drag the group or use the arrow
+  keys. Ctrl+C/X/V, Ctrl+D and Delete work on the selection. Ctrl+Z undoes
+  a group edit in one step. Duplicate skips ahead to free space.
+- **Group clips** with Ctrl+G. Clicking a member selects its group across
+  tracks. Ctrl+Shift+G unlinks the selection. Copies get independent groups.
+  Dragging snaps the grabbed clip's nearer end to other clips, markers or
+  the grid. Beats mode also snaps to nearby estimated waveform beats.
+  Hold Alt to reverse snapping for one drag.
+- **Clip templates** live in this browser. Right-click a selection, enter a
+  name and save it. Right-click a lane to insert a template at that point.
+  The first track lands on the chosen lane. Other tracks keep their spacing.
+  The destination needs enough unlocked tracks and matching sources. The
+  browser keeps up to 24 templates within one million JSON characters.
+- **Undo across workspaces** uses Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y for the
+  latest Stage or Timeline edit, including cues, groups and palettes. The
+  toolbar buttons stay local. Text fields, dialogs and Nodes keep their own
+  keys. Live, playback controls and mixer changes are outside shared undo.
+- **Right-click** a clip to change its display name or colour. Split at the
+  playhead with Shift+K between the fades, at least 100 ms from each end.
+  Right-click an empty lane to paste there.
+- **Keyframes** in the clip menu set DMX values at percentages of clip length.
+  Set two points for a linear change, for example dimmer 0 at 0% and 255 at
+  100%. Drag white points to move them. Select an easing preset and drag
+  the gold Bézier handles vertically to adjust the shape. Each clip can
+  have 32 channel curves with 64 points each. A curve
+  only affects a patched dimmer, RGBW or movement channel already driven by
+  the source at that moment. Review channel assignments after repatching.
+  **Reverse time** mirrors the curve including its handles. **Invert values**
+  maps each DMX value to 255 minus that value.
+- **Minimap** shows the full arrangement and playhead. Click outside the
+  highlighted window to centre the view, drag it to pan or drag an end to zoom.
+  Gold lines mark show markers. Double-click to fit the selection or, with
+  nothing selected, the entire show.
+- **Find** (Ctrl+K) searches clips, tracks, tools and workspaces. Use the
+  arrows and Enter to open a result, or Alt+P to pin it. The last five
+  searches you opened are stored locally and can be cleared from Find.
 - **Tracks**: where two tracks use the same channels, the upper one wins. The
   eye hides a track (its clips stop playing), the padlock protects it.
 - **EDIT / blind / LIVE**: Edit shows changes on the lights while the timeline
@@ -229,7 +305,11 @@ the engine keeps the time, so a show goes on if the page is closed.
    still control the rig.
 2. **Audio & sync** reads a local audio file for this browser session
    (1 second to 4 hours, up to 100 MB). Match the end marker to the file,
-   select the Beats grid and set the BPM. Monitoring is optional. If audio
+   select the Beats grid and set the BPM. For a steady tempo, gold waveform
+   marks show estimated beats. **Align** applies the estimated BPM and moves
+   selected clip starts (all unlocked clips if nothing is selected). Check
+   the estimate first. Clip lengths stay fixed and overlaps cancel the edit.
+   Monitoring is optional. If audio
    loopback is enabled it can pick up monitored sound. The audio file stays
    on this device. Reattach it after reopening the page or changing shows.
 3. Use **+ Marker** at the playhead. Drag clips to snap to a marker, or
@@ -239,6 +319,10 @@ the engine keeps the time, so a show goes on if the page is closed.
    Palette channels use the current patch. Review them after repatching.
    Add Looks with an optional linked palette. Recapturing the same name
    updates every linked cue in this show.
+   Quick selection picks all fixtures, a horizontal third of the stage or a
+   fixture mode. Set **Fade** in seconds to override the saved Look fade.
+   Leave **Follow** blank for manual advance. Zero advances at fade completion.
+   A positive value adds a wait in seconds after the fade.
 5. **Check show** lists missing sources, empty steps and clips past the
    end. Click the engine status or search for diagnostics with Ctrl+K.
    The panel samples frame processing time, audio age and route status
@@ -249,8 +333,15 @@ the engine keeps the time, so a show goes on if the page is closed.
    disconnect, check the show name, duration and timestamp before choosing
    **Restore position in Blind**. This only moves the stopped playhead.
    A different show with the same name and duration can match.
-6. Open **Perform** for playback. GO takes over from the timeline and advances
-   the local cue pointer on success. Reset stack selects cue one. Group
+6. Open **Perform** for playback. **Enter Live fullscreen** requests browser
+   fullscreen and locks timeline editing. Leave Blind first. Closing Perform
+   leaves Live selected. GO recalls the selected cue and Back recalls the
+   previous cue. Pause freezes both the fade and follow countdown. Resume
+   continues them. Reset stack changes the next manual selection only.
+   **Timed follows keep running in the engine when the page closes.** Release
+   the desk to end the stack. Blackout, switching to another playback source,
+   entering Blind, changing the show revision or an engine restart disarms
+   automatic advance. Group
    levels write Desk overrides. On RGB-only lights the fader sets all colour
    channels equally. Release the group to hand those channels back.
    Arrange pads moves a pad or section to the front. Layout is browser-local.
@@ -277,6 +368,13 @@ The app keeps up to 20 previous versions per JSON file in
 `config/backups/`. To restore, close the controller, copy the desired
 backup over the matching file in `config/` and restart. Treat backups as
 private because a config backup can contain the LAN key.
+
+The saver also takes a project snapshot after a successful background save
+when both configuration and timelines exist, at most once every 15 minutes.
+**Timeline → Project** shows the last ten snapshots. Choose a timestamp and
+**Restore on next launch** while stopped outside Live. The next full launch
+replaces matching files. Local server, output and QLC settings stay in place.
+Reference audio and browser-local templates are separate.
 
 With Python installed and the controller closed, use a new export filename.
 
@@ -610,6 +708,21 @@ node tests/js/test_client_help_tips.js
 `tests/js/test_playwright_node_value.cjs` is an optional browser check that needs a
 running server and Playwright.
 
+### Check performance
+
+Open the FPS control on Stage or the preview section of Settings to see
+engine CPU (100% means one logical core), process memory, DMX loop rate,
+processing time at the 95th percentile, late frames and preview statistics.
+The engine checks for changes 30 times per second. Identical frames are
+skipped between heartbeats, so an idle connection may show **Adaptive**.
+The DMX loop runs independently.
+**Timeline → Check show** graphs CPU, memory, loop rate and peak processing
+time over the latest 300 engine samples. Hover over a bar for its value.
+
+On Windows, `python tools/startup_probe.py` times an isolated WebView2 launch
+with output disabled. A direct launch loads the dashboard in the first
+navigation. A slower web server gets a standalone loading page first.
+
 ### Watch a stress test in the browser
 
 Run these commands in separate terminals from the project root. Use a new
@@ -625,6 +738,8 @@ python tools/soak_monitor.py stress-01
 
 The countdown pauses if the monitor loses contact or the report goes stale.
 The runner records the final result in `build/stress-01/status.json`.
+After the first minute the report tracks memory change and peak memory
+per fixture count. Use a fixed count for a long run to check for growth.
 To finish early, create an empty `STOP` file in that directory.
 The dashboard closes automatically about 30 minutes after the test ends.
 

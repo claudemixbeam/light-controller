@@ -429,8 +429,11 @@ class UniverseRouter:
         if buf is None:
             buf = bytearray(DMX_CHANNELS)
             self.app_buffers[universe] = buf
-        buf[index % DMX_CHANNELS] = max(0, min(255, int(value)))
-        self._route_slot(universe, index % DMX_CHANNELS)
+        slot = index % DMX_CHANNELS
+        value = int(value)
+        buf[slot] = 0 if value < 0 else 255 if value > 255 else value
+        if self.routes:
+            self._route_slot(universe, slot)
 
     def flush(self) -> None:
         for route in self.routes.values():

@@ -507,6 +507,11 @@ def note_save(path: Path, error: OSError | None) -> None:
         print(f"[Config] {state.config_error}")
     elif str(state.config_error or "").startswith(SAVE_FAILED + path.name):
         state.config_error = None
+    if error is None and path.name in showfiles.FILES:
+        try:
+            showfiles.checkpoint(path.parent)
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+            state.config_error = f"Project backup failed: {exc}"
 
 
 DISK = saver.Saver(write_text_atomic, note_save)
@@ -2045,6 +2050,10 @@ class QlcBridge:
             self._reported_holds.clear()
         protected = self.protected_map()
         updates = state.output_limits.exclude(updates, state.channels)
+        # Poll replies run on this event loop. Only an awaited QLC+ send
+        # can introduce new holds during this loop.
+        check_holds = not force and self._detector.has_holds()
+        uses_qlc = direct_output.uses_qlc
         for ch, val in updates:
             clamped_ch = int(ch)
             clamped_val = int(val)
@@ -2064,7 +2073,7 @@ class QlcBridge:
                     if hold is None:
                         continue
                     clamped_val = int(hold)
-            if not force and self.is_held(clamped_ch):
+            if check_holds and self.is_held(clamped_ch):
                 # A poll reply can create the hold while this frame is already
                 # being sent; re-check each channel so the rest of the frame
                 # cannot overwrite the pending edit.
@@ -2073,7 +2082,7 @@ class QlcBridge:
             # Direct Art-Net/sACN output takes every value exactly; the
             # dead-band below only thins QLC+ WebSocket traffic.
             direct_output.set_channel(clamped_ch, clamped_val)
-            if not direct_output.qlc_carries(clamped_ch):
+            if not uses_qlc or not direct_output.qlc_carries(clamped_ch):
                 # Input/Output tab: this universe's output is not QLC+.
                 continue
             observed = self._observed_at.get(clamped_ch)
@@ -2116,6 +2125,7 @@ class QlcBridge:
                 self._remember_sent(clamped_ch, clamped_val, now)
                 if await self.send_raw(f"CH|{clamped_ch}|{clamped_val}") and VERBOSE >= 1:
                     phase0_stats.note_send_delta(delta)
+                check_holds = not force and self._detector.has_holds()
 
     async def request_channels(
         self,
@@ -2631,7 +2641,7 @@ class ConnectionManager:
                 self.perf_frames = 0
                 self.perf_gap_max = 0.0
                 self.perf_report = now
-        text = json.dumps(payload)
+        text = json.dumps(payload, separators=(",", ":"))
         clients = list(self.clients)
         # Send concurrently with a hard deadline: a half-closed tab must not
         # delay the other clients or the 30 Hz telemetry loop.
@@ -3487,9 +3497,17 @@ def dj_fixture_channels(fx: dict[str, Any], index: int, rgb_cache=None) -> list[
                 value = round(value + (saved - value) * dj.mix)
             frame.append((ch, value))
         return frame
-    colour = dj.colour_at(place)
-    beat, _bass = wave_beat_bass(fx)
-    dim = min(limit, level + pulse * auto_dj.unit(beat))
+    # Heads stacked at one position share the wave and colour for this tick.
+    # Motion, calibration and fallback levels remain per fixture.
+    delay = state.wave_delays.get(str(fx.get("id")), 0.) if state.beat_wave != "off" else 0.
+    key = ("wash", place, delay)
+    wash = rgb_cache.get(key) if rgb_cache is not None else None
+    if wash is None:
+        beat, _bass = wave_beat_bass(fx)
+        wash = dj.colour_at(place), min(limit, level + pulse * auto_dj.unit(beat))
+        if rgb_cache is not None:
+            rgb_cache[key] = wash
+    colour, dim = wash
     pan, tilt = 128., 140.
     profile = fixture_profiles.get(fx.get("mode"))
     if profile.moving:
@@ -3789,19 +3807,15 @@ def apply_manual_channels(
     """Overlay manual per-channel values on an audio frame, in place."""
     if not manual:
         return updates
-    # Index the frame once so each override is O(1) instead of a scan of the
-    # whole frame (a full desk of faders made this O(manual * frame)).
-    positions: dict[int, list[int]] = {}
+    # Index only the desk overrides. Keep duplicates in the frame and append
+    # missing channels in desk order without allocating a list per DMX slot.
+    overrides = {(u - 1) * 512 + ch: value for (u, ch), value in manual.items()}
+    found = set()
     for i, (ch, _old) in enumerate(updates):
-        positions.setdefault(ch, []).append(i)
-    for (universe, channel), value in manual.items():
-        global_ch = (universe - 1) * 512 + channel
-        found = positions.get(global_ch)
-        if found:
-            for i in found:
-                updates[i] = (updates[i][0], value)
-        else:
-            updates.append((global_ch, value))
+        if ch in overrides:
+            updates[i] = (ch, overrides[ch])
+            found.add(ch)
+    updates.extend((ch, value) for ch, value in overrides.items() if ch not in found)
     return updates
 
 
@@ -3964,14 +3978,50 @@ def manual_globals() -> dict[int, int]:
     }
 
 
+def start_cue(index, rev, now, expected=None):
+    """Called under frame_lock for both GO and timed follows."""
+    if state.timeline_player.mode == "blind":
+        return {"ok": False, "error": "Blind mode: switch to Edit or Live to run cues."}
+    show = current_timeline()
+    if rev != state.timeline_rev or type(index) is not int or not 0 <= index < len(show["cues"]):
+        return {"ok": False, "error": "Cue changed. Check the stack."}
+    cue = show["cues"][index]
+    look = looks.find(state.looks, cue["ref"])
+    if not look or (expected is not None and expected != cue["ref"]):
+        return {"ok": False, "error": "Missing or changed Look. Check the stack."}
+    if cue["palette"]:
+        layer = next((p for p in show["palettes"] if p["name"] == cue["palette"]), None)
+        if not layer:
+            return {"ok": False, "error": "Missing palette."}
+        look = {**look, "channels": {**look["channels"], **layer["channels"]}}
+    state.chaser_player.stop()
+    if state.timeline_player.outputting():
+        state.timeline_player.halt(now)
+    player = state.look_player
+    fade = cue.get("fade_ms", look["fade_ms"])
+    player.go(look, manual_globals(), show_output(), now, fade)
+    player.cue = (index, rev)
+    if "follow_ms" in cue and index + 1 < len(show["cues"]):
+        player.follow_at = now + (fade + cue["follow_ms"]) / 1000
+    return {"ok": True, "name": look["name"], "cue": index}
+
+
 def step_look_fade(now: float) -> list[tuple[int, int]]:
     """Advance a Look fade; returns zeroes for released channels nothing drives."""
-    values, release = state.look_player.step(now)
+    player = state.look_player
+    if player.cue and (player.cue[1] != state.timeline_rev or state.timeline_player.mode == "blind"):
+        player.cue = player.follow_at = None
+    values, release = player.step(now)
     for channel, value in values.items():
         state.set_manual_channel(channel, value)
-    if release:
-        return state.release_manual_channels(sorted(release))
-    return []
+    zeros = state.release_manual_channels(sorted(release)) if release else []
+    if player.follow_at is not None and player.paused_at is None and now >= player.follow_at:
+        index, rev = player.cue
+        player.follow_at = None
+        result = start_cue(index + 1, rev, now)
+        if not result["ok"]:
+            note_loop_error("Cue follow", ValueError(result["error"]))
+    return zeros
 
 
 def chaser_frame(updates: list[tuple[int, int]], now: float) -> list[tuple[int, int]]:
@@ -4296,8 +4346,26 @@ def aim_telemetry_payload() -> dict[str, Any] | None:
     return state.aim.snapshot()
 
 
+class TelemetryCadence:
+    """Sample every tick, keeping one previous frame and a 250 ms heartbeat."""
+
+    def __init__(self):
+        self.previous = None
+        self.sent_at = 0.0
+        self.skipped = 0
+
+    def due(self, payload, now):
+        if self.previous == payload and now - self.sent_at < .25:
+            self.skipped += 1
+            return False
+        self.previous = payload
+        self.sent_at = now
+        return True
+
+
 async def telemetry_loop() -> None:
-    """Pushes UI telemetry at a steady 30 Hz, independent of DMX sends."""
+    """Push changed frames at up to 30 Hz, independent of DMX sends."""
+    cadence = TelemetryCadence()
     interval = 1.0 / 30.0
     next_push = time.monotonic()
     # The snapshot carries the initial list; telemetry only resends it after a
@@ -4417,7 +4485,12 @@ async def telemetry_loop() -> None:
             if ml_status != last_ml:
                 payload["ml"] = ml_status
                 last_ml = ml_status
-            await ui_hub.broadcast(payload)
+            if cadence.due(payload, now):
+                # Keep the comparison frame free of delivery metadata.
+                if cadence.skipped:
+                    payload = dict(payload, skipped=cadence.skipped)
+                    cadence.skipped = 0
+                await ui_hub.broadcast(payload)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the UI live
@@ -4800,9 +4873,8 @@ async def lifespan(app: FastAPI):
     scene_task = asyncio.create_task(ml_scene_loop())
     show_task = asyncio.create_task(show_memory_loop())
 
-    srv = state.config["server"]
-    if srv.get("open_browser", True) and not ENGINE_MODE:
-        threading.Timer(1.0, lambda: webbrowser.open(f"http://{srv['host']}:{srv['port']}")).start()
+    if not ENGINE_MODE:
+        asyncio.get_running_loop().run_in_executor(None, webstatic.dashboard_response, "gzip")
 
     yield
 
@@ -4836,6 +4908,9 @@ async def serve_service_worker():
     return webstatic.service_worker_response()
 
 
+app.get("/ui/{name}")(webstatic.ui_response)
+
+
 @app.get("/vendor/{name}")
 async def serve_vendor(name: str):
     return webstatic.vendor_response(name)
@@ -4853,8 +4928,9 @@ app.add_middleware(access.Limits)
 
 
 @app.get("/")
-async def serve_dashboard():
-    return webstatic.dashboard_response()
+async def serve_dashboard(request: Request):
+    return await asyncio.to_thread(webstatic.dashboard_response, request.headers.get("accept-encoding", ""),
+                                   request.headers.get("if-none-match", ""))
 
 
 @app.get("/remote")
@@ -4938,6 +5014,48 @@ async def api_alive():
 @app.get("/api/state")
 async def api_get_state():
     return JSONResponse(get_full_snapshot())
+
+
+@app.get("/api/project")
+async def api_project():
+    if not await asyncio.to_thread(DISK.flush):
+        return JSONResponse({"error": "Saves are still pending."}, status_code=409)
+    data = await asyncio.to_thread(showfiles.project_data, CONFIG_DIR)
+    state.persist_runtime_to_config(write_to_disk=False)
+    files = data["files"]
+    files["config.json"] = {k: v for k, v in state.config.items() if k not in ("server", "output", "qlc")}
+    files["timelines.json"] = {"current": state.timeline_name, "shows": state.timelines}
+    files["looks.json"] = looks.to_json(state.looks)
+    files["chasers.json"] = chasers.to_json(state.chasers)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/project/backups")
+async def project_backups():
+    versions = await asyncio.to_thread(showfiles.project_versions, CONFIG_DIR)
+    return JSONResponse([p.stem[8:] for p in versions], headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/project/backups/{key}")
+async def restore_project_backup(key: str):
+    if state.timeline_player.mode == "live" or state.timeline_player.state != "stopped":
+        return JSONResponse({"error": "Stop the timeline and leave Live first."}, status_code=409)
+    try:
+        await asyncio.to_thread(showfiles.stage_version, CONFIG_DIR, key)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return {"ok": True}
+
+
+@app.post("/api/project")
+async def api_stage_project(request: Request):
+    if state.timeline_player.mode == "live" or state.timeline_player.state != "stopped":
+        return JSONResponse({"error": "Stop the timeline and leave Live first."}, status_code=409)
+    try:
+        await asyncio.to_thread(showfiles.stage_project, CONFIG_DIR, await request.body())
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return {"ok": True}
 
 
 @app.get("/api/config")
@@ -5052,6 +5170,15 @@ async def apply_channel_copies(copies: list[dict[str, int]]) -> None:
 async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
     """Save / recall / edit built-in Looks. Bad input is answered, never fatal."""
     now = time.monotonic()
+    if mtype == "cue_pause":
+        async with qlc.frame_lock:
+            player = state.look_player
+            if not player.name or player.name != msg.get("name") or type(msg.get("paused")) is not bool or (
+                    not player.cue and player.paused_at is None) or player.cue != (
+                    (msg.get("cue"), msg.get("rev")) if "cue" in msg else None):
+                return {"ok": False, "error": "The current cue changed."}
+            player.set_paused(msg["paused"], time.monotonic())
+            return {"ok": True}
     if mtype == "release_look":
         # Stop the Look: every desk override goes back to the show.
         async with qlc.frame_lock:
@@ -5096,19 +5223,8 @@ async def handle_look_message(mtype: str, msg: dict[str, Any]) -> dict[str, Any]
     if mtype == "go_look":
         fade = msg.get("fade_ms")
         if "cue" in msg:
-            if state.timeline_player.mode == "blind":
-                return {"ok": False, "error": "Blind mode: switch to Edit or Live to run cues."}
-            show = current_timeline()
-            index = msg["cue"]
-            if (msg.get("rev") != state.timeline_rev or type(index) is not int
-                    or not 0 <= index < len(show["cues"]) or show["cues"][index]["ref"] != name):
-                return {"ok": False, "error": "Cue changed. Check the stack."}
-            palette = show["cues"][index]["palette"]
-            if palette:
-                layer = next((p for p in show["palettes"] if p["name"] == palette), None)
-                if not layer:
-                    return {"ok": False, "error": "Missing palette."}
-                look = {**look, "channels": {**look["channels"], **layer["channels"]}}
+            async with qlc.frame_lock:
+                return start_cue(msg["cue"], msg.get("rev"), time.monotonic(), name)
         async with qlc.frame_lock:
             # One show at a time: a Look takes over from a running chaser
             # or timeline (one playing blind drives nothing, so it goes on).
@@ -5703,6 +5819,27 @@ def note_ws_message_error(ws: Any, raw: str, exc: BaseException) -> bool:
 
 async def production_command(msg):
     action = msg.get("action")
+    if action == "effect":
+        if (state.timeline_player.mode == "live" or msg.get("rev") != state.timeline_rev
+                or msg.get("boot") != ENGINE_BOOT_ID):
+            raise ValueError("Show changed or locked. Reopen the editor.")
+        effects = {
+            "Rainbow": ("gradient", ["#ff0044", "#ffca00", "#00ed9a", "#005aff", "#ae28ff"], 100),
+            "Pulse": ("colours", ["#ffffff", "#000000"], 95),
+            "Sweep": ("chase", ["#48dfff"], 60),
+            "Orbit": ("circle", [], 100),
+            "Figure eight": ("figure8", [], 100),
+        }
+        name = msg.get("name")
+        pattern, colours, fade = effects[name]
+        result = await handle_chaser_message("make_chaser", {
+            "name": name, "pattern": pattern, "colours": colours,
+            "fade": fade, "beats": 0.25 if pattern in chasers.MOTION_PATTERNS else 1,
+            "sync": "music", "go": False,
+        })
+        if not result["ok"]:
+            raise ValueError(result["error"])
+        return {"name": result["name"], "changed": True}
     if action == "compare":
         settings = state.dj.settings()
         settings["limit"] = min(settings["limit"], round(100 * auto_dj.unit(state.max_brightness)))
@@ -6309,7 +6446,7 @@ async def dashboard_ws(ws: WebSocket):
                     elif not result.get("quiet"):
                         await ui_hub.broadcast({"type": "timeline", **timeline_payload()})
 
-                elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look"):
+                elif mtype in ("save_look", "go_look", "update_look", "delete_look", "move_look", "release_look", "cue_pause"):
                     result = await handle_look_message(mtype, msg)
                     await ws.send_text(json.dumps({"type": "look_result", "action": mtype, **result}))
                     if result.get("ok"):
@@ -6445,6 +6582,10 @@ def main() -> None:
     )
     ask_for_steady_timing()
     ENGINE_SERVER = uvicorn.Server(config)
+    if not ENGINE_MODE and srv_cfg.get("open_browser", True) and not os.environ.get("LC_NO_BROWSER"):
+        local = "127.0.0.1" if config.host in ("0.0.0.0", "::", "") else config.host
+        scheme = "https" if config.ssl_certfile else "http"
+        webstatic.open_when_ready(ENGINE_SERVER, f"{scheme}://{local}:{port}", webbrowser.open)
     ENGINE_SERVER.run()
 
 

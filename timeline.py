@@ -90,6 +90,41 @@ def _unique_id(value: Any, seen: set[str], prefix: str) -> str:
     return text
 
 
+def _curves(raw: Any) -> dict[str, list[list[int]]]:
+    """Absolute DMX channels, with positions in hundredths of clip percent."""
+    curves = {}
+    if isinstance(raw, dict):
+        for key, points in list(raw.items())[:32]:
+            channel = _int(key, 0, 0, looks.MAX_CHANNEL + 1)
+            if not 1 <= channel <= looks.MAX_CHANNEL or not isinstance(points, list):
+                continue
+            valid = {}
+            for point in points[:64]:
+                if isinstance(point, list) and len(point) in (2, 4):
+                    x = _int(point[0], -1, 0, 10000)
+                    y = _int(point[1], -1, 0, 255)
+                    if x >= 0 and y >= 0:
+                        valid[x] = [x, y, *(_int(v, y, 0, 255) for v in point[2:])]
+            if valid:
+                curves[str(channel)] = [valid[x] for x in sorted(valid)]
+    return curves
+
+
+def _sample(points: list[list[int]], x: float) -> int:
+    i = bisect_right(points, x, key=itemgetter(0))
+    if not i or i == len(points):
+        return points[0 if not i else -1][1]
+    a, v = points[i - 1][:2]
+    b, w = points[i][:2]
+    t = (x - a) / (b - a)
+    if len(points[i - 1]) == 4:
+        # Cubic Bézier with control times at one and two thirds.
+        c, d = points[i - 1][2:]
+        u = 1 - t
+        return round(u**3*v + 3*u*u*t*c + 3*u*t*t*d + t**3*w)
+    return round(v + (w - v) * t)
+
+
 def normalize_clip(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or raw.get("kind") not in KINDS:
         return None
@@ -101,7 +136,21 @@ def normalize_clip(raw: Any) -> dict[str, Any] | None:
         return None
     fade_in = _int(raw.get("fade_in_ms"), 0, 0, length)
     colour = str(raw.get("colour") or "")
+    curves = _curves(raw.get("curves"))
+    label = looks.clean_name(raw.get("label"))
+    phase = {}
+    if raw["kind"] == "chaser":
+        offset = _int(raw.get("offset_ms"), 0, 0, MAX_LENGTH_MS)
+        if offset:
+            phase["offset_ms"] = offset
+            seed_id = str(raw.get("seed_id") or "")
+            if _ID.match(seed_id):
+                phase["seed_id"] = seed_id
     return {
+        **phase,
+        **({"label": label} if label else {}),
+        **({"curves": curves} if curves else {}),
+        **({"group": raw["group"]} if isinstance(raw.get("group"), str) and _ID.fullmatch(raw["group"]) else {}),
         "id": str(raw.get("id") or ""),
         "kind": raw["kind"],
         "ref": ref,
@@ -150,8 +199,17 @@ def _program(raw):
         channels = looks.normalize_channels(item.get("channels"))
         if name and channels:
             palettes.append({"name": name, "channels": channels})
-    cues = [{"ref": looks.clean_name(c.get("ref")), "palette": looks.clean_name(c.get("palette"))}
-            for c in _items(raw, "cues") if looks.clean_name(c.get("ref"))]
+    cues = []
+    for c in _items(raw, "cues"):
+        ref = looks.clean_name(c.get("ref"))
+        if not ref:
+            continue
+        cue = {"ref": ref, "palette": looks.clean_name(c.get("palette"))}
+        # Missing values retain the Look's fade and manual GO respectively.
+        for key, ceiling in (("fade_ms", looks.MAX_FADE_MS), ("follow_ms", 3600000)):
+            if type(c.get(key)) is int and c[key] >= 0:
+                cue[key] = min(ceiling, c[key])
+        cues.append(cue)
     return {"markers": sorted(markers, key=lambda m: m["ms"]), "groups": groups,
             "palettes": palettes, "cues": cues}
 
@@ -373,6 +431,13 @@ class TimelinePlayer:
             level = envelope(clip, pos)
             if level is not None:
                 values = self._clip_values(clip, pos, show, all_looks, all_chasers, wave_map)
+                if clip.get("curves"):
+                    values = values.copy()
+                    x = (pos - clip["start_ms"]) * 10000 / clip["length_ms"]
+                    for key, points in clip["curves"].items():
+                        ch = int(key)
+                        if ch in values and kinds.get(ch) in (LEVEL, SOFT):
+                            values[ch] = _sample(points, x)
                 mix(out, below, values, level * track["level"], kinds)
         return out
 
@@ -389,10 +454,10 @@ class TimelinePlayer:
         step = step_seconds(chaser, show["bpm"])
         return self._player.at(
             chaser,
-            (pos - clip["start_ms"]) / 1000.0 / step,
+            (pos - clip["start_ms"] + clip.get("offset_ms", 0)) / 1000.0 / step,
             step,
             # A random chaser plays the same order every time it is run.
-            seed=zlib.crc32(clip["id"].encode()) % 1_000_000 + 1,
+            seed=zlib.crc32(clip.get("seed_id", clip["id"]).encode()) % 1_000_000 + 1,
             wave_map=wave_map(chaser) if wave_map else None,
         )
 

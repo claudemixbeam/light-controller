@@ -130,6 +130,9 @@ class LookPlayer:
         self._t0 = 0.0
         self._duration = 0.0
         self.fading = False
+        self.cue = None
+        self.follow_at = None
+        self.paused_at = None
 
     def go(
         self,
@@ -149,9 +152,22 @@ class LookPlayer:
         fade = look["fade_ms"] if fade_ms is None else clamp_fade_ms(fade_ms)
         self._duration = fade / 1000.0
         self.name = look["name"]
+        self.cue = self.follow_at = self.paused_at = None
         self.fading = True
 
+    def set_paused(self, paused: bool, now: float) -> None:
+        if paused and self.paused_at is None:
+            self.paused_at = now
+        elif not paused and self.paused_at is not None:
+            delay = now - self.paused_at
+            self._t0 += delay
+            if self.follow_at is not None:
+                self.follow_at += delay
+            self.paused_at = None
+
     def progress(self, now: float) -> float:
+        if self.paused_at is not None:
+            now = self.paused_at
         if not self.fading:
             return 1.0
         if self._duration <= 0:
@@ -182,6 +198,7 @@ class LookPlayer:
             self._release.discard(ch)
 
     def cancel(self, forget: bool = True) -> None:
+        self.cue = self.follow_at = self.paused_at = None
         self.fading = False
         self._start, self._target, self._release = {}, {}, set()
         if forget:
@@ -196,6 +213,7 @@ class LookPlayer:
             "fading": self.fading,
             "left_ms": round((1.0 - self.progress(now)) * self._duration * 1000.0),
             "target": sorted(self._target.items()),
+            "paused": self.paused_at is not None,
         }
 
     def resume(self, kept: dict[str, Any], manual: dict[int, int], now: float) -> None:
@@ -204,9 +222,18 @@ class LookPlayer:
         if kept["fading"]:
             target = {int(ch): int(value) for ch, value in kept["target"]}
             self.go({"name": name, "fade_ms": max(0, int(kept["left_ms"])), "channels": target}, manual, {}, now)
+            self.set_paused(bool(kept.get("paused")), now)
         self.name = name
 
     def status(self, now: float) -> dict[str, Any] | None:
         if self.name is None:
             return None
-        return {"name": self.name, "progress": round(self.progress(now), 3), "fading": self.fading}
+        status = {"name": self.name, "progress": round(self.progress(now), 3), "fading": self.fading}
+        if self.cue is not None:
+            status["cue"], status["rev"] = self.cue
+        if self.paused_at is not None:
+            status["paused"] = True
+            now = self.paused_at
+        if self.follow_at is not None:
+            status["follow_ms"] = max(0, round((self.follow_at - now) * 1000))
+        return status

@@ -38,3 +38,4 @@ config/timelines.json
 config/light_types.json
 
 config/backups/
+config/pending-project.json

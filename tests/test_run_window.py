@@ -21,6 +21,7 @@ class WindowFlagTests(unittest.TestCase):
         with mock.patch.object(run, "ports_in_use", return_value=[]), \
                 mock.patch.object(run, "build_children", return_value=children), \
                 mock.patch.object(run.Child, "start", lambda child: calls.append(child.name)), \
+                mock.patch.object(run, "wait_for_web", return_value=True), \
                 mock.patch.object(run, "load_webview", side_effect=lambda: (calls.append("gui"), "")), \
                 mock.patch.object(run, "run_window"):
             run.main(["--window"])
@@ -118,6 +119,23 @@ class SplashTests(unittest.TestCase):
 
     def test_dashboard_loads_only_after_the_splash_is_in(self):
         self.assertEqual(self._open([True]), ["splash_loaded", "hide_native", "load_url"])
+
+    def test_direct_start_hides_native_splash_without_reloading(self):
+        window, api = mock.MagicMock(), mock.MagicMock()
+        with mock.patch.object(run, "wait_for_web") as probe:
+            run.open_dashboard(window, api, "http://x", run.threading.Event(), direct=True)
+        api._hide_splash.assert_called_once()
+        window.load_url.assert_not_called()
+        probe.assert_not_called()
+
+    def test_dashboard_ready_during_webview_init_is_not_reloaded(self):
+        window, api = mock.MagicMock(), mock.MagicMock()
+        window.real_url = "http://x"
+        window.events.loaded.wait.return_value = True
+        with mock.patch.object(run, "wait_for_web") as probe:
+            run.open_dashboard(window, api, window.real_url, run.threading.Event())
+        window.load_url.assert_not_called()
+        probe.assert_not_called()
 
     def test_slow_web_server_says_so_and_keeps_trying(self):
         self.assertEqual(

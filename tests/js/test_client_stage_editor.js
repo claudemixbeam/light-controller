@@ -53,6 +53,9 @@ function extractFunction(name) {
   assert.deepStrictEqual([uploads,builds],[3,2]);
   upload([]);
   assert.strictEqual(stage.shared.cellData[0],255);
+  for (let i=0;i<100;i++) upload([{...lamp,id:String(i)}]);
+  assert.ok(stage.shared.cellCache.size <= 2);
+  assert.strictEqual(stage.shared.cellData[0],0);
 }
 
 // No GPU required. The mixer must see cleared textures for empty beam passes.
@@ -72,6 +75,9 @@ function extractFunction(name) {
     extractFunction("stage3dRender")+";return stage3dRender;")(stage,()=>false,()=>{},0);
   draw();
   assert.deepStrictEqual(calls, ["room","heads","clear"]);
+  calls.length=0;
+  draw();
+  assert.deepStrictEqual(calls, ["room","heads"]);
   calls.length=0;
   stage.beams.children.length=0;
   stage.washes.children[0].visible=true;

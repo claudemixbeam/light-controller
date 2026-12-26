@@ -30,11 +30,24 @@ const api = new Function("sendMsg", "storageGet", "storageSet", "document", "win
   `${html.slice(start, end)}
    const liveConnected = true, looksEsc = text => String(text).replaceAll("<","&lt;");
    return { tl, showQuarter, showIssues, tlTimeText, tlParseTime, tlTicks, tlSnapTime, tlFit, tlResized, tlNotches, tlOnPayload, tlOnConnect, tlOnStatus, tlPos,
-     tlCommit, tlUndo, tlRedo, tlSetTrackOn, rememberPlayback, savedPosition, showDesk, renderHealth, patchWarnings };`)(
+     tlCommit, tlSplit, tlUndo, tlRedo, tlSetTrackOn, rememberPlayback, savedPosition, showDesk, renderHealth, patchWarnings, findMatches,
+     tlSelect, tlDuplicate, tlDeleteSelected, tlGroupMove, tlCopy, tlPaste, showBeatGrid, tlSplitCurves,
+     studioSequence, studioTimecode, curvePreset, tlLink, tlTemplates, tlSaveTemplate, tlSelected };`)(
   (m) => { if (online) sent.push(JSON.parse(JSON.stringify(m))); return online; },
   key => storage.get(key), (key,value) => storage.set(key,value), { getElementById: id => id==="engineHealth" ? healthBox : null, querySelector: () => null, querySelectorAll: () => [] },
   { addEventListener() {} }, { now: () => clock }, { looks: [], chasers: [] }, "stage", false);
 const { tl } = api;
+const findItems = [
+  {group:"Timeline", kind:"Clip", label:"Ocean blue", detail:"Front · 01m05s00"},
+  {group:"Scenes", kind:"look", label:"Ocean"},
+  {group:"Fixtures", kind:"Fixture", label:"Deep ocean"}
+];
+const matches = (query,group="All") => api.findMatches(findItems,query,group).map(item=>item.label);
+same("find ranks exact, prefix and substring",matches(" OCEAN "),["Ocean","Ocean blue","Deep ocean"]);
+same("find clip by track and name",matches("front blue"),["Ocean blue"]);
+same("find filter",matches("ocean","Scenes"),["Ocean"]);
+same("find empty query",matches("","Timeline"),["Ocean blue"]);
+same("find no results",matches("ocean","Tools"),[]);
 const patch = [{id:"A",start_addr:1},{id:"B",start_addr:3},{id:"C",start_addr:1,universe:2},{id:"D",start_addr:511}];
 const warnings = api.patchWarnings(patch,[{universe:1,output:{running:true,plugin:"qlc"}}],()=>4);
 same("overlap, unpatched universe, address past 512",warnings.length,3);
@@ -155,5 +168,68 @@ same("incomplete MTC", api.showQuarter([],0x71), null);
 same("bad MTC", decode([0,0,0,4,0,0,0,2]), null);
 const broken = {length_ms:500,tracks:[{name:"A",clips:[clip("x",0,600)]}],cues:[{ref:"Missing"}]};
 same("check missing sources and past end",api.showIssues(broken,[]).length,3);
+const original = clip("run", 1000, 3000, {kind:"chaser", fade_in_ms:300, fade_out_ms:400});
+Object.assign(tl, {show:show(1,[original]), clip:"run", mode:"edit", state:"paused", undo:[], pos:1200});
+online = true;
+api.tlSplit();
+same("reject a cut during fade in", tl.undo.length, 0);
+tl.pos = 2250;
+api.tlSplit();
+const halves = tl.show.tracks[0].clips;
+same("split keeps outside fades", halves.map(c=>[c.start_ms,c.length_ms,c.fade_in_ms,c.fade_out_ms]),
+  [[1000,1250,300,0],[2250,1750,0,400]]);
+same("continue chaser", [halves[1].offset_ms,halves[1].seed_id], [1250,"run"]);
+api.tlUndo();
+same("undo split",tl.show.tracks[0].clips,[original]);
+const curveClip={length_ms:2000,curves:{"1":[[0,20],[10000,220]]}}, tail={};
+const smooth={length_ms:2000,curves:{"1":api.curvePreset([[0,0],[10000,200]],"smooth")}}, second={};
+api.tlSplitCurves(smooth,second,1000);
+same("cubic split preserves the left handles",smooth.curves["1"],[[0,0,0,50],[10000,100]]);
+same("cubic split preserves the right handles",second.curves["1"],[[0,100,150,200],[10000,200]]);
+same("frame locate at 25 fps",api.studioTimecode("00:00:01:03",25),1120);
+same("invalid drop frame",api.studioTimecode("00:01:00;01",29.97),null);
+same("10 minute drop-frame locate",api.studioTimecode("00:10:00;00",29.97),599999);
+const wave={ms:6000,rate:0.1,peaks:new Float32Array(600).fill(.2,200,400).fill(.9,400)};
+const sequence=api.studioSequence(wave,[{ref:"Calm"},{ref:"Peak"}],120,4,100);
+same("silent intro and two energy levels",sequence.map(c=>[c.ref,c.start_ms]),[["Calm",2000],["Peak",4000]]);
+same("generation respects capacity",api.studioSequence(wave,[{ref:"A"}],120,4,1).length,1);
+api.tlSplitCurves(curveClip,tail,500);
+same("split interpolates the shared boundary",[curveClip.curves["1"],tail.curves["1"]],
+  [[[0,20],[10000,70]],[[0,70],[10000,220]]]);
+const peaks=new Float32Array(800);
+same("no beat from silence",api.showBeatGrid(peaks,0.1),null);
+for (let i=0;i<peaks.length;i+=50) peaks[i]=0.8;
+same("regular onsets",api.showBeatGrid(peaks,0.1),{bpm:120,period:500,offset:0});
+Object.assign(tl,{show:show(1,[clip("a",0,500),clip("b",750,500),clip("c",1500,500)]),undo:[],a:0,b:10000});
+api.tlSelect(["a","b"]);
+api.tlGroupMove(500,0);
+same("collision leaves whole group in place",tl.undo.length,0);
+api.tlDuplicate();
+const starts=()=>tl.show.tracks[0].clips.map(c=>c.start_ms);
+same("group duplicate skips occupied range",starts(),[0,750,1500,2000,2750]);
+api.tlUndo();
+same("single undo removes both copies",starts(),[0,750,1500]);
+tl.show.tracks.push({...tl.show.tracks[0],id:"t2",locked:true,clips:[]});
+api.tlSelect(["a","b"]);
+api.tlGroupMove(0,1);
+same("locked destination refuses group",starts(),[0,750,1500]);
+tl.show.tracks[1].locked=false;
+api.tlGroupMove(100,1);
+same("move to another track",tl.show.tracks[1].clips.map(c=>c.start_ms),[100,850]);
+api.tlCopy();
+api.tlDeleteSelected();
+same("delete both clips",tl.show.tracks[1].clips,[]);
+api.tlPaste(2000);
+same("paste maintains relative timing",tl.show.tracks[1].clips.map(c=>c.start_ms),[2000,2750]);
+api.tlLink(true);
+const linked=tl.show.tracks[1].clips;
+api.tlSelect([linked[1].id]);
+same("linked selection survives a new click",api.tlSelected().length,2);
+api.tlSaveTemplate("Pair");
+same("template preserves offsets",api.tlTemplates()[0].items.map(i=>i.clip.start_ms),[2000,2750]);
+api.tlDuplicate();
+check("duplicate has an independent group",api.tlSelected().every(i=>i.clip.group && i.clip.group!==linked[0].group));
+api.tlLink(false);
+check("unlink removes group metadata",api.tlSelected().every(i=>!i.clip.group));
 if (failures) { console.log(`${failures} failed`); process.exit(1); }
 console.log("All timeline client tests passed");

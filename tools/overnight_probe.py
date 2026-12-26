@@ -96,16 +96,34 @@ def browser_check(base, folder):
                 return call("Runtime.evaluate",expression=expression,returnByValue=True)["result"].get("value")
 
             wait_for(lambda: js("typeof liveConnected!=='undefined' && liveConnected && !!state.fixtures?.length"))
-            js("""window.writes={};window.observer=new MutationObserver(rows=>{
+            def timings():
+                return js("""(()=>{const nav=performance.getEntriesByType('navigation')[0];
+                  const mark=performance.getEntriesByName('lc-interactive')[0];
+                  return mark && typeof liveConnected!=='undefined' && liveConnected && state.fixtures?.length
+                    ? {type:nav.type,transfer:nav.transferSize,response_ms:Math.round(nav.responseEnd),
+                       interactive_ms:Math.round(mark.startTime)} : null})()""")
+            cold = wait_for(timings)
+            call("Page.reload", ignoreCache=False)
+            def reloaded():
+                value = timings()
+                return value if value and value["type"] == "reload" else None
+            warm = wait_for(reloaded)
+            js("""window.idlePackets=0;window.idleBytes=0;
+              window.countPacket=e=>{idlePackets++;idleBytes+=e.data.length};
+              ws.addEventListener('message',countPacket);
+              window.writes={};window.observer=new MutationObserver(rows=>{
               for(const row of rows){const id=row.target.id||row.target.nodeName;
               writes[id]=(writes[id]||0)+1}});
               observer.observe(document.body,{attributes:true,childList:true,subtree:true});void 0""")
             time.sleep(5)
             writes=js("observer.disconnect();writes")
+            idle=js("ws.removeEventListener('message',countPacket);[idlePackets,idleBytes]")
             js("activateTab('stage');setPreviewTarget(30,false);setStage3d(true);stage3dSetReal(false);void 0")
             wait_for(lambda: js("!!stage3d.renderer || !!stage3d.failed"))
             data = {"fixtures":js("state.fixtures.length"),"error":js("stage3d.failed")}
+            data["startup"] = [cold, warm]
             data["idle_writes_5s"]=writes
+            data["idle_packets_5s"],data["idle_chars_5s"]=idle
             if not data["error"]:
                 data["renderer"] = js("(()=>{const gl=stage3d.renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');return gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER)})()")
                 js("window.drawCount=0;window.originalDraw=stage3dRender;stage3dRender=(...args)=>{window.drawCount++;return window.originalDraw(...args)};void 0")
